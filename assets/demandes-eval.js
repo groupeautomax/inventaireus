@@ -344,11 +344,8 @@
     var inTel = h('input.saisie', { type: 'tel', placeholder: 'Téléphone (facultatif)', value: prefill.telephone || '' });
     var inNote = h('textarea.saisie', { rows: '2', placeholder: 'Note pour l\'évaluateur (facultatif) : options, dommages, ce que le client espère…' });
     inNote.value = prefill.note || '';
-    var inPhotos = h('input', { type: 'file', accept: 'image/*', multiple: true, style: { display: 'none' } });
-    var elPhotos = h('span.mini', { text: 'aucune photo' });
-    var btnPhotos = h('button.btn.de-photos-btn', { type: 'button', html: I.photo + '<span>Prendre ou ajouter des photos</span>', onclick: function () { inPhotos.click(); } });
+    var choix = choixPhotos();
     var detail = formDetail(prefill.detail);
-    inPhotos.onchange = function () { var n = inPhotos.files.length; elPhotos.textContent = n ? n + ' photo' + (n > 1 ? 's' : '') + ' prête' + (n > 1 ? 's' : '') : 'aucune photo'; };
     var elEval = h('div.de-evaluateurs'), elAvis = h('div.mini.de-avis-eval'), elChoixRes = null;
     var resumeChoix = function () {
       if (!elChoixRes) return;
@@ -387,7 +384,7 @@
       codes.length > 1 && !cie ? h('label.champ.large', [h('span', 'Concession'), selCie]) : null,
       h('label.champ', [h('span', 'NIV'), inVin, elVeh]),
       h('label.champ', [h('span', 'Kilométrage'), inKm]),
-      h('div.champ.large', [h('span', 'Photos'), h('div.de-photos-ligne', [btnPhotos, elPhotos, inPhotos])]),
+      h('div.champ.large', [h('span', 'Photos'), choix.el]),
       h('label.champ', [h('span', 'Client'), inClient]),
       h('label.champ', [h('span', 'Téléphone'), inTel]),
       h('div.large', [elDetails, elChoix])
@@ -399,7 +396,7 @@
       if (!selCie.value) { AMX.toast('Choisissez la concession.', 'attention'); return false; }
       if (!vinValide(vin)) { AMX.toast('NIV invalide : 17 caractères (sans I, O ni Q).', 'attention'); inVin.focus(); return false; }
       if (!sansChoix && !(d.evaluateurs[selCie.value] || []).length) { AMX.toast('Aucun évaluateur pour cette concession.', 'erreur'); return false; }
-      var fichiers = [].slice.call(inPhotos.files || []);
+      var fichiers = choix.fichiers();
       var choisis = picker ? picker.valeur() : ['disponible'];
       if (!sansChoix) AMX.memo.ecrire('evalDemande_evaluateur', choisis.join(','));
       return AMX.post({ action: 'evalDemander', compagnie: selCie.value, vin: vin, km: inKm.value, client: inClient.value, telephone: inTel.value, note: inNote.value, photos: fichiers.length,
@@ -416,6 +413,32 @@
     if (m.boutons) m.boutons([{ texte: 'Annuler' }, { texte: 'Envoyer la demande', classe: 'primaire', action: function () { return envoyer(); } }]);
     setTimeout(function () { (prefill.vin ? inKm : inVin).focus(); }, 50);
   }
+  /* 30 nov. (Eric Morin, VW : « les vendeurs se plaignent de devoir retourner dans l'éval à chaque photo ») : chaque choix
+     s'AJOUTE aux photos déjà prises (avant, un 2e choix remplaçait le premier ; sur iPhone, « Prendre une photo » n'en donne
+     qu'une) ; vignettes avec × pour en retirer une ; le bouton devient « Prendre une autre photo ». */
+  function choixPhotos(texteVide) {
+    var liste = [];
+    var inp = h('input', { type: 'file', accept: 'image/*', multiple: true, style: { display: 'none' } });
+    var compte = h('span.mini', { text: texteVide || 'aucune photo' });
+    var lib = h('span', { text: 'Prendre ou ajouter des photos' });
+    var btn = h('button.btn.de-photos-btn', { type: 'button', onclick: function () { inp.click(); } });
+    btn.innerHTML = I.photo; btn.appendChild(lib);
+    var bande = h('div.de-photos-pretes');
+    var dessiner = function () {
+      AMX.vider(bande);
+      liste.forEach(function (f, i) {
+        var url = URL.createObjectURL(f);
+        var img = h('img', { src: url, alt: 'Photo ' + (i + 1) });
+        img.addEventListener('load', function () { URL.revokeObjectURL(url); });
+        bande.appendChild(h('div.de-photo-pret', [img, h('button', { type: 'button', 'aria-label': 'Retirer la photo ' + (i + 1), text: '×', onclick: function () { liste.splice(i, 1); dessiner(); } })]));
+      });
+      compte.textContent = liste.length ? liste.length + ' photo' + (liste.length > 1 ? 's' : '') + ' prête' + (liste.length > 1 ? 's' : '') : (texteVide || 'aucune photo');
+      lib.textContent = liste.length ? 'Prendre une autre photo' : 'Prendre ou ajouter des photos';
+    };
+    inp.onchange = function () { [].forEach.call(inp.files || [], function (f) { liste.push(f); }); inp.value = ''; dessiner(); };
+    return { el: h('div.de-photos-bloc', [h('div.de-photos-ligne', [btn, compte, inp]), bande]), fichiers: function () { return liste.slice(); } };
+  }
+
   function envoyerPhotos(vin, fichiers) {
     var n = 0, suite = Promise.resolve();
     fichiers.forEach(function (f, i) {
@@ -465,6 +488,15 @@
   /* 12 nov. (Maxime : « ça doit être facile de faire la demande, la consulter, l'envoyer, la recevoir ») : chaque demande a
      au plus UN geste pour la personne qui la regarde — le gros bouton de sa ligne et de sa fiche. Tout le reste est dans
      « Actions ». null = rien à faire pour moi. */
+  /* L'évaluation complète d'une demande (null si elle n'existe pas encore ou si la personne ne voit pas les évaluations).
+     Lecture seule, sauf l'évaluateur de la demande tant qu'elle est ouverte. */
+  function ouvrirComplete(x, portail) {
+    if (portail || !x.vin || !(AMX.voitEvaluations && AMX.voitEvaluations()) || (AMX.representantEval && AMX.representantEval())) return null;
+    if (['encours', 'aconfirmer', 'faite'].indexOf(x.etat) < 0 && !x.faiteLe) return null;
+    var p = { vin: x.vin, demande: x.id };
+    if (!(x.pourMoi && estOuverte(x))) p.lecture = 1;
+    return function () { AMX.aller('outils', 'evaluation', p); };
+  }
   function monAction(x, d, portail) {
     var dr = droits(x, d, portail);
     if (dr.approuver) return { texte: 'Approuver', faire: function () { approuver(x, d); } };
@@ -520,9 +552,7 @@
     var inTel = h('input.saisie', { type: 'tel', placeholder: 'Téléphone (facultatif)', value: x.telephone || '' });
     var inNote = h('textarea.saisie', { rows: '3', placeholder: 'Note pour l\'évaluateur : options, dommages, ce que le client espère…' });
     inNote.value = x.note || '';
-    var inPhotos = h('input', { type: 'file', accept: 'image/*', multiple: true, style: { display: 'none' } });
-    var elPhotos = h('span.mini', { text: x.photos ? x.photos + ' photo' + (x.photos > 1 ? 's' : '') + ' déjà jointe' + (x.photos > 1 ? 's' : '') : 'aucune photo' });
-    inPhotos.onchange = function () { var n = inPhotos.files.length; elPhotos.textContent = n ? n + ' photo' + (n > 1 ? 's' : '') + ' à ajouter' : (x.photos ? x.photos + ' déjà jointe(s)' : 'aucune photo'); };
+    var choix = choixPhotos(x.photos ? x.photos + ' photo' + (x.photos > 1 ? 's' : '') + ' déjà jointe' + (x.photos > 1 ? 's' : '') : 'aucune photo');
     var detail = formDetail(x.detail);
     var valeurDonnee = x.etat === 'faite' || x.etat === 'aconfirmer';
     AMX.modale({ titre: 'Modifier la demande — ' + (x.vehicule || x.vin), large: true, corps: h('div.de-demande', [
@@ -533,11 +563,10 @@
         h('label.champ', [h('span', 'Client'), inClient]),
         h('label.champ', [h('span', 'Téléphone du client'), inTel]),
         detail ? detail.el : null,
-        h('div.champ.large', [h('span', 'Ajouter des photos'), h('div.actions-ligne', { style: { alignItems: 'center', gap: '10px' } }, [
-          h('button.btn.petit', { type: 'button', html: I.photo + '<span>Choisir des photos</span>', onclick: function () { inPhotos.click(); } }), elPhotos, inPhotos])]),
+        h('div.champ.large', [h('span', 'Ajouter des photos'), choix.el]),
         h('label.champ.large', [h('span', 'Note pour l\'évaluateur'), inNote])])]),
       boutons: [{ texte: 'Annuler' }, { texte: 'Enregistrer les changements', classe: 'primaire', action: function () {
-        var fichiers = [].slice.call(inPhotos.files || []);
+        var fichiers = choix.fichiers();
         var corps = { km: inKm.value, client: inClient.value, telephone: inTel.value, note: inNote.value, photosAjoutees: fichiers.length };
         if (detail) corps.detail = detail.get();
         return action(x.id, 'modifier', corps).then(function (r) {
@@ -741,18 +770,20 @@
       AMX.vider(el);
       if (!liste.length) { el.appendChild(h('div.fe-sans-photo', { text: x.photos ? x.photos + ' photo(s) prise(s) — chargement…' : 'Aucune photo pour ce NIV' })); return; }
       var grand = h('img.fe-grande', { src: liste[0].grand || liste[0].url, alt: 'Photo du véhicule' });
-      var lienGrand = h('a.fe-grande-lien', { href: liste[0].url, target: '_blank', rel: 'noopener', title: 'Ouvrir la photo' }, [grand]);
+      var courant = 0;   /* 30 nov. (Eric Morin : « pouvoir zoomer les photos ») : la galerie plein écran, zoom compris */
+      var ouvrirGalerie = function (ev) { if (ev) ev.preventDefault(); AMX.galerie(liste.map(function (q) { return { url: q.plein || q.grand || q.url }; }), courant); };
+      var lienGrand = h('a.fe-grande-lien', { href: liste[0].url, title: 'Agrandir (zoom)', onclick: ouvrirGalerie }, [grand]);
       el.appendChild(lienGrand);
-      if (liste.length > 1) el.appendChild(h('div.fe-bande', liste.slice(0, 12).map(function (ph, i) {
+      if (liste.length > 1) el.appendChild(h('div.fe-bande', liste.map(function (ph, i) {
         return h('button.fe-vignette' + (i === 0 ? '.actif' : ''), { type: 'button', 'aria-label': 'Photo ' + (i + 1), onclick: function (e) {
-          grand.src = ph.grand || ph.url; lienGrand.href = ph.url;
+          grand.src = ph.grand || ph.url; lienGrand.href = ph.url; courant = i;
           [].forEach.call(el.querySelectorAll('.fe-vignette'), function (b) { b.classList.remove('actif'); }); e.currentTarget.classList.add('actif');
         } }, [h('img', { src: ph.petit || ph.url, alt: '', loading: 'lazy' })]);
       })));
     };
     montrer();
     if (typeof AMX.photosDe === 'function' && vin) AMX.photosDe(vin).then(function (p) {
-      (p || []).forEach(function (q) { var u = typeof q === 'string' ? q : (q && q.url) || ''; if (!u) return; liste.push({ url: u, grand: AMX.vignetteDrive ? AMX.vignetteDrive(u, 1000) : u, petit: AMX.vignetteDrive ? AMX.vignetteDrive(u, 200) : u }); });
+      (p || []).forEach(function (q) { var u = typeof q === 'string' ? q : (q && q.url) || ''; if (!u) return; liste.push({ url: u, grand: AMX.vignetteDrive ? AMX.vignetteDrive(u, 1000) : u, plein: AMX.vignetteDrive ? AMX.vignetteDrive(u, 2400) : u, petit: AMX.vignetteDrive ? AMX.vignetteDrive(u, 200) : u }); });
       if (!liste.length) x = Object.assign({}, x, { photos: 0 });
       montrer();
     }).catch(function () { x = Object.assign({}, x, { photos: 0 }); montrer(); });
@@ -1206,8 +1237,17 @@
     if (x.infoDemandee) badges.push(h('span.badge.sans-point.ambre', { text: 'Question' }));
     if (priseParAutre(x) && !this.portail && estOuverte(x)) badges.push(h('span.badge.sans-point.gris', { text: 'Prise par ' + (x.prisParNom || x.evaluateurNom || '—') }));
     var btn = geste ? h('button.btn.primaire.de-l-btn', { type: 'button', text: geste.texte, onclick: function (e) { e.stopPropagation(); geste.faire(); } }) : null;
+    /* 30 nov. (Maxime : « on ne peut pas facilement rentrer dans une évaluation déjà faite pour voir les détails ») : pour qui voit
+       les évaluations, un clic sur la ligne ouvre l'évaluation complète (marché, prix, photos) ; le petit résumé reste derrière
+       « Résumé ». Le représentant (portail) garde le résumé : il ne voit jamais l'analyse. */
+    var complete = ouvrirComplete(x, this.portail);
+    var ouvrir = function () { if (complete) complete(); else ficheDemande(x, { portail: self.portail }); };
+    var actionsLigne = h('div.de-l-btns', [
+      btn || (complete ? h('button.btn.de-l-btn', { type: 'button', text: 'Ouvrir l\'évaluation', onclick: function (e) { e.stopPropagation(); complete(); } }) : null),
+      complete ? h('button.btn.fantome.petit.de-l-resume', { type: 'button', text: 'Résumé', onclick: function (e) { e.stopPropagation(); ficheDemande(x, { portail: self.portail }); } }) : null
+    ]);
     var ligne = h('div.de-l.' + ph + (geste ? '.a-moi' : '') + (c && c.ton === 'rouge' ? '.retard' : '') + (tractionATraiter(x) ? '.trx-rouge' : ''), { 'data-id': x.id, role: 'button', tabindex: '0',
-      onclick: function () { ficheDemande(x, { portail: self.portail }); }, onkeydown: function (e) { if (e.key === 'Enter') ficheDemande(x, { portail: self.portail }); } }, [
+      title: complete ? 'Ouvrir l\'évaluation complète' : 'Ouvrir la fiche', onclick: ouvrir, onkeydown: function (e) { if (e.key === 'Enter') ouvrir(); } }, [
       h('div.de-l-haut', [
         h('span.badge.sans-point.' + PHASES[ph][1], { text: libellePhase(x, this.portail) }),
         h('b.de-l-titre', { text: titre }),
@@ -1216,7 +1256,7 @@
         c ? h('span.de-chrono.' + c.ton, { text: duree(c.min) }) : h('span.de-l-quand', { text: quand(x.confirmeLe || x.faiteLe || x.creeLe) })
       ]),
       h('div.de-l-bas', [h('span.de-l-sous', { text: sous }), AMX.ligneAvancement ? AMX.ligneAvancement(pasDe(x), { compact: true }) : null]),
-      valeur, btn
+      valeur, actionsLigne
     ]);
     return ligne;
   };
@@ -1381,16 +1421,19 @@
       '.de-l-titre { font-size: 16px; color: var(--encre); } .de-l-badges { display: inline-flex; gap: 6px; flex-wrap: wrap; }',
       '.de-l-quand { font-size: 13px; color: var(--encre-3); }',
       '.de-l-bas { grid-area: bas; display: flex; gap: 16px; align-items: center; flex-wrap: wrap; min-width: 0; }',
+      '.de-l-btns { grid-area: btn; display: grid; gap: 4px; justify-items: end; } .de-l-resume { font-size: 13px; }',
       '.de-l-sous { font-size: 14px; color: var(--encre-2); } .de-l-bas .amx-avancement { width: 150px; flex: none; }',
       '.de-l-valeur { grid-area: valeur; text-align: right; display: grid; } .de-l-valeur b { font-size: 20px; color: #1E6B3A; font-variant-numeric: tabular-nums; } .de-l-valeur span { font-size: 13px; color: var(--encre-3); }',
       '.de-l-valeur.attente b { color: var(--bleu, #1A64BF); } .de-l-valeur .rouge { color: var(--rouge); font-weight: 600; }',
-      '.de-l-btn { grid-area: btn; min-height: 40px; }',
+      '.de-l-btn { min-height: 40px; }',
       '.de-vide { color: var(--encre-3); padding: 18px 2px; font-size: 15px; } .de-vide-grand { text-align: center; padding: 40px 0; } .de-vide-grand p { font-size: 18px; color: var(--encre-2); margin: 0 0 14px; }',
       '.de-plus-btn { margin: 10px auto 0; display: block; }',
       '@media (max-width: 640px) { .de-l { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "haut haut" "bas bas" "valeur btn"; } .de-l-valeur { text-align: left; } .de-l-bas .amx-avancement { width: 100%; } }',
       /* le formulaire court */
       '.de-court input.saisie, .de-court select { min-height: 42px; font-size: 16px; } .de-court .champ > span { font-size: 13px; font-weight: 600; color: var(--encre-2); }',
       '.de-photos-ligne { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; } .de-photos-btn { min-height: 48px; font-size: 15px; }',
+      '.de-photos-pretes { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; } .de-photos-pretes:empty { display: none; } .de-photo-pret { position: relative; }',
+      '.de-photo-pret img { width: 84px; height: 63px; object-fit: cover; border-radius: 8px; display: block; } .de-photo-pret button { position: absolute; top: -6px; right: -6px; width: 24px; height: 24px; border-radius: 50%; border: none; background: #141A1F; color: #fff; font-size: 15px; line-height: 1; cursor: pointer; }',
       '.de-plus { border: 1px solid var(--ligne, #E3E7EB); border-radius: 10px; padding: 8px 12px; margin-top: 8px; } .de-plus > summary { cursor: pointer; font-weight: 600; color: var(--encre-2); padding: 2px 0; }',
       '.de-plus[open] > summary { margin-bottom: 8px; } .de-cie-ligne { margin: 0 0 12px; font-weight: 700; display: flex; gap: 10px; align-items: baseline; }',
       'button.lien { background: none; border: 0; padding: 0; color: var(--vert-fonce, #0E5E31); text-decoration: underline; cursor: pointer; font: inherit; font-weight: 500; }',
@@ -1400,7 +1443,7 @@
       '.fe-fiche { display: grid; gap: 12px; } .fe-entete { display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; }',
       '.fe-titre { font-size: 18px; font-weight: 700; color: var(--encre); } .fe-sous { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; font-size: 13px; color: var(--encre-3); margin-top: 2px; }',
       '.fe-sous .mono { font-family: var(--police-mono, ui-monospace, Menlo, monospace); letter-spacing: .04em; }',
-      '.fe-photos { display: grid; gap: 6px; } .fe-grande-lien { display: block; } .fe-grande { width: 100%; max-height: 340px; object-fit: cover; border-radius: 10px; background: var(--fond); display: block; }',
+      '.fe-photos { display: grid; gap: 6px; } .fe-grande-lien { display: block; cursor: zoom-in; } .fe-grande { width: 100%; max-height: 340px; object-fit: cover; border-radius: 10px; background: var(--fond); display: block; }',
       '.fe-bande { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; } .fe-vignette { flex: none; padding: 0; border: 2px solid transparent; border-radius: 8px; background: none; cursor: pointer; }',
       '.fe-vignette.actif { border-color: var(--vert); } .fe-vignette img { width: 72px; height: 54px; object-fit: cover; border-radius: 6px; display: block; }',
       '.fe-sans-photo { padding: 18px; text-align: center; border: 1px dashed var(--ligne); border-radius: 10px; color: var(--encre-3); font-size: 13px; }',

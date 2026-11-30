@@ -88,8 +88,35 @@
   (function () {
     try { var p = new URLSearchParams(location.search).get('ui'); if (p === '2' || p === '1') ecrire('amx_ui', p); } catch (e) {}
     if (lire('amx_ui') !== '1') document.documentElement.classList.add('ui2');
+    /* 30 nov. (Maxime : « j'aime pas les petits caractères ; tout doit être plus simple, plus fluide ») : la taille du texte,
+       réglable par appareil dans le menu du compte. « Grande » par défaut ; agit sur ordinateur seulement (app.css). */
+    (function () { var t = lire('amx_texte'); document.documentElement.setAttribute('data-texte', t === 'normal' || t === 'tgrand' ? t : 'grand'); })();
   })();
   AMX.ui2 = function () { return document.documentElement.classList.contains('ui2'); };
+  /* Le zoom réel d'un élément (taille du texte) : currentCSSZoom quand le navigateur le donne, sinon le produit des zoom. */
+  AMX.zoomDe = function (el) {
+    if (el && typeof el.currentCSSZoom === 'number' && el.currentCSSZoom > 0) return el.currentCSSZoom;
+    var z = 1; for (var e = el; e && e.nodeType === 1; e = e.parentElement) { var v = parseFloat(getComputedStyle(e).zoom); if (v > 0) z *= v; }
+    return z || 1;
+  };
+  AMX.TAILLES_TEXTE = [['normal', 'Normale'], ['grand', 'Grande'], ['tgrand', 'Très grande']];
+  AMX.tailleTexte = function (t) {
+    if (t) { document.documentElement.setAttribute('data-texte', t); try { localStorage.setItem('amx_texte', t); } catch (e) {} }
+    return document.documentElement.getAttribute('data-texte') || 'grand';
+  };
+  AMX.ligneTailleTexte = function () {
+    var ligne = h('div.taille-texte', [h('span', 'Taille du texte')]);
+    var seg = h('div.segment.petit');
+    var dessiner = function () {
+      AMX.vider(seg);
+      AMX.TAILLES_TEXTE.forEach(function (x) {
+        seg.appendChild(h('button' + (AMX.tailleTexte() === x[0] ? '.actif' : ''), { type: 'button', 'aria-pressed': AMX.tailleTexte() === x[0] ? 'true' : 'false', text: x[1],
+          onclick: function (e) { e.stopPropagation(); AMX.tailleTexte(x[0]); dessiner(); } }));
+      });
+    };
+    dessiner(); ligne.appendChild(seg);
+    return ligne;
+  };
   AMX.basculerInterface = function (nouvelle) {
     ecrire('amx_ui', nouvelle ? '2' : '1');
     try { var u = new URL(location.href); u.searchParams.delete('ui'); history.replaceState(null, '', u.toString()); } catch (e) {}
@@ -556,18 +583,60 @@
       champ.addEventListener('keydown', function (e) { if (e.key === 'Enter') m.el.querySelector('.modale-pied .btn.primaire, .modale-pied .btn.danger').click(); });
     });
   };
+  /* 30 nov. (Eric Morin, VW : « pouvoir zoomer les photos quand on les regarde ») : double-clic ou boutons + / −, molette
+     (ordinateur), pincer (téléphone) ; une photo agrandie se déplace en glissant ; sans zoom, glisser à gauche ou à droite
+     change de photo. */
   AMX.galerie = function (photos, index) {
-    var i = index || 0;
-    var img = h('img', { alt: '' });
+    var i = index || 0, z = 1, base = 0;
+    var img = h('img', { alt: '', draggable: 'false' });
+    var cadre = h('div.galerie-cadre', [img]);
     var legende = h('div.legende');
-    var montrer = function () { var p = photos[i]; img.src = p.url || p; legende.textContent = (p.angle ? p.angle + ' · ' : '') + (i + 1) + ' / ' + photos.length; };
-    var fermer = function () { g.remove(); document.removeEventListener('keydown', touche); };
-    var touche = function (e) { if (e.key === 'Escape') fermer(); if (e.key === 'ArrowRight') { i = (i + 1) % photos.length; montrer(); } if (e.key === 'ArrowLeft') { i = (i - 1 + photos.length) % photos.length; montrer(); } };
-    var g = h('div.galerie', [img, legende,
-      h('button.fermer', { html: ICONES.fermer, onclick: fermer }),
-      photos.length > 1 ? h('button.fleche.g', { text: '‹', onclick: function () { i = (i - 1 + photos.length) % photos.length; montrer(); } }) : null,
-      photos.length > 1 ? h('button.fleche.d', { text: '›', onclick: function () { i = (i + 1) % photos.length; montrer(); } }) : null]);
-    g.addEventListener('click', function (e) { if (e.target === g) fermer(); });
+    var montrer = function () { var p = photos[i]; zoomer(1); img.src = p.url || p; legende.textContent = (p.angle ? p.angle + ' · ' : '') + (i + 1) + ' / ' + photos.length + ' · double-clic ou pincez pour zoomer'; };
+    var zoomer = function (nz, cx, cy) {
+      nz = Math.max(1, Math.min(6, nz || 1));
+      if (z === 1) base = img.clientWidth || 0;
+      if (nz === 1 || !base) { z = 1; g.classList.remove('zoom'); img.style.width = ''; return; }
+      var r = cadre.getBoundingClientRect();
+      if (cx == null) { cx = r.width / 2; cy = r.height / 2; } else { cx -= r.left; cy -= r.top; }
+      var fx = cadre.scrollWidth ? (cadre.scrollLeft + cx) / cadre.scrollWidth : 0.5, fy = cadre.scrollHeight ? (cadre.scrollTop + cy) / cadre.scrollHeight : 0.5;
+      if (z === 1) { var ir = img.getBoundingClientRect(); fx = Math.min(1, Math.max(0, (cx + r.left - ir.left) / (ir.width || 1))); fy = Math.min(1, Math.max(0, (cy + r.top - ir.top) / (ir.height || 1))); }
+      z = nz; g.classList.add('zoom'); img.style.width = Math.round(base * z) + 'px';
+      cadre.scrollLeft = fx * cadre.scrollWidth - cx; cadre.scrollTop = fy * cadre.scrollHeight - cy;
+    };
+    var aller = function (d) { i = (i + d + photos.length) % photos.length; montrer(); };
+    var fermer = function () { g.remove(); document.removeEventListener('keydown', touche); window.removeEventListener('mousemove', bouge); window.removeEventListener('mouseup', lache); };
+    var touche = function (e) { if (e.key === 'Escape') fermer(); if (e.key === 'ArrowRight' && z === 1) aller(1); if (e.key === 'ArrowLeft' && z === 1) aller(-1); if (e.key === '+' || e.key === '=') zoomer(z * 1.5); if (e.key === '-') zoomer(z / 1.5); };
+    var g = h('div.galerie', [cadre, legende,
+      h('div.galerie-zoom', [h('button', { type: 'button', 'aria-label': 'Zoom avant', text: '+', onclick: function () { zoomer(z * 1.5); } }), h('button', { type: 'button', 'aria-label': 'Zoom arrière', text: '−', onclick: function () { zoomer(z / 1.5); } })]),
+      h('button.fermer', { html: ICONES.fermer, 'aria-label': 'Fermer', onclick: fermer }),
+      photos.length > 1 ? h('button.fleche.g', { text: '‹', 'aria-label': 'Photo précédente', onclick: function () { aller(-1); } }) : null,
+      photos.length > 1 ? h('button.fleche.d', { text: '›', 'aria-label': 'Photo suivante', onclick: function () { aller(1); } }) : null]);
+    cadre.addEventListener('click', function (e) { if (e.target === cadre && z === 1) fermer(); });
+    img.addEventListener('dblclick', function (e) { e.preventDefault(); zoomer(z > 1 ? 1 : 2.5, e.clientX, e.clientY); });
+    cadre.addEventListener('wheel', function (e) { if (!e.ctrlKey && z === 1 && Math.abs(e.deltaY) < 30) return; e.preventDefault(); zoomer(z * (e.deltaY < 0 ? 1.15 : 1 / 1.15), e.clientX, e.clientY); }, { passive: false });
+    /* glisser avec la souris quand la photo est agrandie */
+    var tire = null;
+    img.addEventListener('mousedown', function (e) { if (z === 1) return; e.preventDefault(); tire = { x: e.clientX, y: e.clientY, l: cadre.scrollLeft, t: cadre.scrollTop }; });
+    var bouge = function (e) { if (!tire) return; cadre.scrollLeft = tire.l - (e.clientX - tire.x); cadre.scrollTop = tire.t - (e.clientY - tire.y); };
+    var lache = function () { tire = null; };
+    window.addEventListener('mousemove', bouge); window.addEventListener('mouseup', lache);
+    /* téléphone : pincer pour zoomer, double toucher, glisser pour changer de photo */
+    var pince = null, depart = null, dernierToucher = 0;
+    var dist = function (t) { var dx = t[0].clientX - t[1].clientX, dy = t[0].clientY - t[1].clientY; return Math.sqrt(dx * dx + dy * dy); };
+    cadre.addEventListener('touchstart', function (e) {
+      if (e.touches.length === 2) { pince = { d: dist(e.touches), z: z, cx: (e.touches[0].clientX + e.touches[1].clientX) / 2, cy: (e.touches[0].clientY + e.touches[1].clientY) / 2 }; depart = null; e.preventDefault(); return; }
+      if (e.touches.length === 1) {
+        var maint = Date.now();
+        if (maint - dernierToucher < 300) { e.preventDefault(); zoomer(z > 1 ? 1 : 2.5, e.touches[0].clientX, e.touches[0].clientY); dernierToucher = 0; depart = null; return; }
+        dernierToucher = maint; depart = z === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null;
+      }
+    }, { passive: false });
+    cadre.addEventListener('touchmove', function (e) { if (pince && e.touches.length === 2) { e.preventDefault(); zoomer(pince.z * dist(e.touches) / (pince.d || 1), pince.cx, pince.cy); } }, { passive: false });
+    cadre.addEventListener('touchend', function (e) {
+      if (pince && e.touches.length < 2) { pince = null; return; }
+      if (depart && e.changedTouches.length && photos.length > 1) { var dx = e.changedTouches[0].clientX - depart.x, dy = e.changedTouches[0].clientY - depart.y; if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) aller(dx < 0 ? 1 : -1); }
+      depart = null;
+    });
     document.addEventListener('keydown', touche);
     document.body.appendChild(g);
     montrer();
@@ -1775,6 +1844,7 @@
         h('div.sep'),
         // Guide et aide (7 oct.) : la référence de toutes les fonctions, avec recherche par question (assets/aide.js).
         AMX.sections.aide ? h('button.aide-menu', { type: 'button', html: (ICONES.aide || '') + '<span>Guide et aide</span>', onclick: function () { usager.classList.remove('ouvert'); AMX.aller('aide', 'questions'); } }) : null,
+        AMX.ligneTailleTexte(),
         AMX.ligneInstaller ? AMX.ligneInstaller(function () { usager.classList.remove('ouvert'); }) : null,   // 10 nov. : le site installé comme une application (pwa.js)
         h('button.ui-bascule', { type: 'button', text: AMX.ui2() ? 'Revenir à l\'ancienne interface' : 'Passer à la nouvelle interface', onclick: function () { AMX.basculerInterface(!AMX.ui2()); } }),
         h('button', { type: 'button', text: 'Déconnexion', onclick: function () { AMX.deconnecter(''); } })
@@ -2022,13 +2092,15 @@
        défilement ; une fenêtre, une carte ou un tableau qui coupe ce qui dépasse ne le coupe plus. */
     var auDefile = function (e) { if (!menu.contains(e.target)) fermer(); };
     var placer = function () {
-      var r = btn.getBoundingClientRect(), vw = window.innerWidth, vh = window.innerHeight;
+      /* 30 nov. : la page peut être agrandie (taille du texte, zoom) ; les coordonnées du menu sont alors divisées par le zoom */
+      var z = AMX.zoomDe(menu), r0 = btn.getBoundingClientRect(), vw = window.innerWidth / z, vh = window.innerHeight / z;
+      var r = { top: r0.top / z, bottom: r0.bottom / z, right: r0.right / z };
       menu.style.position = 'fixed'; menu.style.top = ''; menu.style.bottom = ''; menu.style.left = ''; menu.style.right = ''; menu.style.maxHeight = '';
       var mw = Math.min(Math.max(menu.offsetWidth, 220), vw - 16), mh = menu.scrollHeight;
       var bas = vh - r.bottom - 12, haut = r.top - 12;
       if (mh <= bas || bas >= haut) { menu.style.top = Math.round(r.bottom + 6) + 'px'; menu.style.maxHeight = Math.max(140, bas) + 'px'; }
       else { menu.style.bottom = Math.round(vh - r.top + 6) + 'px'; menu.style.maxHeight = Math.max(140, haut) + 'px'; }
-      menu.style.left = Math.round(Math.min(Math.max(8, r.right - mw), vw - mw - 8)) + 'px';
+      menu.style.left = Math.round(Math.min(Math.max(8, r.right - mw), vw - mw - 8)) + 'px'; menu.style.right = 'auto';
     };
     var fermer = function () {
       menu.hidden = true; btn.setAttribute('aria-expanded', 'false');

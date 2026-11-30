@@ -168,7 +168,7 @@ h1, h2, h3, h4 { margin: 0; font-weight: 600; letter-spacing: -0.01em; }
 .case input { width: 15px; height: 15px; accent-color: var(--vert); margin: 0; }
 .case .compte { margin-left: auto; color: var(--encre-4); font-size: 12px; font-variant-numeric: tabular-nums; }
 .segment { display: inline-flex; background: var(--gris-bg); border-radius: 8px; padding: 2px; gap: 2px; }
-.segment button { border: none; background: transparent; padding: 5px 10px; border-radius: 6px; font-size: 12px; font-weight: 500; color: var(--encre-3); }
+.segment button { border: none; background: transparent; padding: 5px 10px; border-radius: 6px; font-size: 13px; font-weight: 500; color: var(--encre-3); }
 .segment button.actif { background: #fff; color: var(--encre); box-shadow: var(--ombre); }
 .segment.bloc { display: flex; } .segment.bloc button { flex: 1; }
 .segment.petit button { padding: 3px 8px; font-size: 12px; }
@@ -580,7 +580,14 @@ input.saisie.manque { border-color: var(--rouge); background: var(--rouge-bg); }
 
 /* Galerie plein écran */
 .galerie { position: fixed; inset: 0; background: rgba(0,0,0,.92); z-index: 95; display: flex; align-items: center; justify-content: center; }
-.galerie img { max-width: 94vw; max-height: 86vh; border-radius: 6px; }
+.galerie img { max-width: 94vw; max-height: 86vh; border-radius: 6px; user-select: none; -webkit-user-select: none; cursor: zoom-in; }
+.galerie-cadre { position: absolute; inset: 0; overflow: auto; display: flex; align-items: center; justify-content: center; touch-action: pan-x pan-y; -webkit-overflow-scrolling: touch; }
+.galerie.zoom .galerie-cadre { display: block; }
+.galerie.zoom .galerie-cadre img { max-width: none; max-height: none; height: auto; display: block; margin: 0; cursor: grab; border-radius: 0; }
+.galerie.zoom .fleche { display: none; }
+.galerie-zoom { position: absolute; top: 14px; left: 14px; display: flex; gap: 6px; z-index: 2; }
+.galerie-zoom button { width: 44px; height: 44px; border-radius: 8px; border: none; background: rgba(255,255,255,.16); color: #fff; font-size: 22px; line-height: 1; cursor: pointer; }
+.galerie .fermer, .galerie .fleche, .galerie .legende { z-index: 2; }
 .galerie .fermer { position: absolute; top: 14px; right: 14px; color: #fff; }
 .galerie .fleche { position: absolute; top: 50%; transform: translateY(-50%); background: rgba(255,255,255,.12); border: none; color: #fff; width: 44px; height: 64px; border-radius: 8px; font-size: 22px; }
 .galerie .fleche.g { left: 14px; } .galerie .fleche.d { right: 14px; }
@@ -1264,3 +1271,15 @@ html.ui2 .agencement:not(.sans-rail).avec-panneau { grid-template-columns: minma
 .amx-version .btn { flex: none; }
 @media (max-width: 640px) { .amx-version { left: 10px; right: 10px; top: auto; bottom: 76px; transform: none; border-radius: 14px; justify-content: space-between; } }
 @media print { .amx-version { display: none; } }
+
+/* 30 nov. (Maxime : « j'aime pas les petits caractères ») : taille du texte, menu du compte › Taille du texte. Sur ordinateur
+   seulement : tout le contenu des pages et des fenêtres grossit d'un coup (zoom), sans toucher à la barre ni au menu. Une
+   fenêtre garde sa hauteur dans l'écran (max-height divisé par le zoom). */
+.barre .usager .menu .taille-texte { display: grid; gap: 6px; padding: 8px 12px; font-size: 13px; color: var(--encre-2); }
+.barre .usager .menu .taille-texte .segment button { flex: 1; }
+@media (min-width: 1000px) {
+  html[data-texte="grand"] #vue, html[data-texte="grand"] .voile > .modale { zoom: 1.1; }
+  html[data-texte="grand"] .voile > .modale { max-height: calc((100vh - 40px) / 1.1); }
+  html[data-texte="tgrand"] #vue, html[data-texte="tgrand"] .voile > .modale { zoom: 1.2; }
+  html[data-texte="tgrand"] .voile > .modale { max-height: calc((100vh - 40px) / 1.2); }
+}

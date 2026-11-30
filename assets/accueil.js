@@ -387,7 +387,7 @@
   function nRougesImports(lignes) { return lignes.reduce(function (t, l) { return t + l.rouges.length; }, 0); }
   function ligneImport(l) {
     var im = l.im, rouge = l.rouges.length > 0, seul = l.codes.length === 1 ? im.cies[l.codes[0]] : null;
-    var lien = ongletVoit('outils', 'imports') ? AMX.lien('outils', 'imports', { imp: im.id }) : (im.lien && voit(im.lien[0]) ? AMX.lien(im.lien[0], im.lien[1] || '', im.lien[2]) : '');   /* 27 oct. : la page Outils › Imports explique chaque import */
+    var lien = ongletVoit('outils', 'imports') ? AMX.lien('outils', 'imports', rouge && im.mode !== 'auto' ? { imp: im.id, cie: l.rouges[0] || '', tuto: 1 } : { imp: im.id }) : (im.lien && voit(im.lien[0]) ? AMX.lien(im.lien[0], im.lien[1] || '', im.lien[2]) : '');   /* 27 oct. : la page Outils › Imports explique chaque import */
     var portail = typeof im.portail === 'string' ? im.portail : ((im.portail || {})[l.rouges[0] || l.codes[0]] || '');
     var etat = seul
       ? h('div.d', { text: detailImp(seul) + (seul.etat === 'fait' && seul.avant ? ' · à refaire d\'ici ' + jourImp(seul.avant) : '') })
@@ -400,7 +400,7 @@
       h('div.txt', [h('div.t', [h('span', { text: im.nom }), h('span.mode', { text: (MODES_IMP[im.mode] || '') + ' · ' + im.cadence })]), etat]),
       h('div.act', [
         rouge && portail && im.mode !== 'auto' ? h('a.btn.petit' + (rouge ? '.primaire' : ''), { href: portail, target: '_blank', rel: 'noopener', text: 'Faire l\'import' }) : null,
-        lien ? h('a.lien', { href: lien, text: 'Comment faire', title: 'Outils › Imports : le favori à installer et les étapes' }) : null
+        lien ? h('a.lien', { href: lien, text: rouge && im.mode !== 'auto' ? 'Montre-moi comment' : 'Comment faire', title: 'Outils › Imports : les étapes en images, le favori à cliquer' }) : null
       ])
     ]);
   }

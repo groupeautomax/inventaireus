@@ -159,6 +159,7 @@
     var self = this;
     this.filtre = AMX.memo.lire('imx_filtre', 'tous');
     this.cible = (ctx && ctx.params && ctx.params.imp) || '';
+    this.tuto = !!(ctx && ctx.params && ctx.params.tuto); this.tutoCie = (ctx && ctx.params && ctx.params.cie) || '';
     this.ouverts = {};
     this.el = h('div.page.imx-page');
     this.btnRafraichir = h('button.btn.fantome', { type: 'button', html: (I.rafraichir || '') + '<span>Rafraîchir</span>', onclick: function () { self.charger(true); } });
@@ -178,7 +179,7 @@
   VueImports.prototype.demonter = function () { document.removeEventListener('amx:compagnie', this.surCie); };
   VueImports.prototype.naviguer = function (ctx) {
     var imp = (ctx && ctx.params && ctx.params.imp) || '';
-    if (imp) { this.cible = imp; this.ciblee = false; }
+    if (imp) { this.cible = imp; this.ciblee = false; this.tuto = !!ctx.params.tuto; this.tutoCie = ctx.params.cie || ''; this.tutoVu = false; }
     this.charger(false);
   };
   VueImports.prototype.charger = function (force) {
@@ -269,6 +270,7 @@
     // Import demandé par l'adresse (« Comment faire » de l'Accueil) : ouvert et montré une fois
     if (this.cible && !this.ciblee) {
       var el = this.elListe.querySelector('details.imx-imp.cible');
+      if (el && this.tuto && !this.tutoVu) { this.tutoVu = true; var tc = this.tutoCie || el.dataset.cie; setTimeout(function () { tutoOuvrir(self.cible, tc); }, 120); }
       if (el) { this.ciblee = true; setTimeout(function () { var e = self.elListe.querySelector('details.imx-imp.cible'); if (e) e.scrollIntoView({ block: 'start' }); }, 60); }   // relu : un 2e rendu a pu remplacer la carte
     }
   };
@@ -285,7 +287,8 @@
     if (g.tache) corps.push(h('p.note', { text: g.tache + (rouge ? ' Elle n\'a pas tourné : faites-le à la main.' : '') }));
     if (g.note) corps.push(h('p.note.ambre', { text: g.note }));
     var actions = [];
-    if (portail) actions.push(h('a.btn.petit' + (rouge ? '.primaire' : ''), { href: portail, target: '_blank', rel: 'noopener', html: '<span>Ouvrir le portail</span>' + (I.externe ? ' ' + I.externe : ' ↗') }));
+    if (g.etapes && g.etapes.length) actions.push(h('button.btn.petit' + (rouge ? '.primaire' : '.fantome'), { type: 'button', text: 'Montre-moi comment', onclick: function () { tutoOuvrir(im.id, it.cie, im); } }));
+    if (portail) actions.push(h('a.btn.petit' + (rouge && !(g.etapes && g.etapes.length) ? '.primaire' : ''), { href: portail, target: '_blank', rel: 'noopener', html: '<span>Ouvrir le portail</span>' + (I.externe ? ' ' + I.externe : ' ↗') }));
     if (s) actions.push(h('a.btn.petit.fantome.signet', { href: s.code, draggable: 'true', text: s.nom, title: 'Le favori à cliquer sur le portail. Glissez-le dans la barre de favoris de Chrome s\'il n\'y est pas.', onclick: function (e) { e.preventDefault(); AMX.toast('Ce favori se clique sur le site du fournisseur. Glissez-le dans la barre de favoris de Chrome s\'il n\'y est pas.', 'info'); } }));
     if (g.page && voitSection(g.page[0])) actions.push(h('a.lien', { href: AMX.lien(g.page[0], g.page[1] || '', g.page[2]), text: g.pageTexte || 'Page détaillée' }));
     if (actions.length) corps.push(h('div.actions', actions));
@@ -302,6 +305,100 @@
     det.addEventListener('toggle', function () { self.ouverts[cle] = det.open; });
     return det;
   };
+
+
+  /* 30 nov. (Maxime : « un tutoriel visuel… on pourrait aussi l'incorporer partout dans ScanAutomax ») — « Montre-moi
+     comment » : les étapes d'un import (GUIDE) en images, une à la fois, avec un navigateur dessiné : l'adresse du
+     portail, la barre des favoris où le favori à cliquer est allumé, la concession à choisir, puis la bande verte de la fin.
+     AMX.tutoImport.ouvrir(id, cie) ; aussi par l'adresse #/outils/imports?imp=<id>&cie=<CIE>&tuto=1 (Accueil). */
+  function hoteDe(url) { try { return new URL(url).host.replace(/^www\./, ''); } catch (e) { return ''; } }
+  function cssTuto() {
+    if (document.getElementById('css-imports-tuto')) return;
+    var s = document.createElement('style');
+    s.id = 'css-imports-tuto';
+    s.textContent = [
+      '.tuto-pas { display: flex; gap: 6px; justify-content: center; margin: 0 0 12px; } .tuto-pas i { width: 34px; height: 6px; border-radius: 3px; background: var(--ligne); } .tuto-pas i.fait { background: var(--vert); } .tuto-pas i.ici { background: var(--vert-fonce); }',
+      '.tuto-nav { border: 1px solid var(--ligne); border-radius: 12px; overflow: hidden; background: #fff; box-shadow: 0 10px 24px rgba(20,26,31,.08); }',
+      '.tuto-haut { display: flex; align-items: center; gap: 6px; padding: 8px 10px; background: #EEF0EC; border-bottom: 1px solid var(--ligne); } .tuto-haut .r { width: 9px; height: 9px; border-radius: 50%; background: #C9CEC6; }',
+      '.tuto-adr { flex: 1; margin-left: 6px; background: #fff; border: 1px solid var(--ligne); border-radius: 999px; padding: 3px 12px; font-size: 13px; color: var(--encre-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }',
+      '.tuto-adr.ici { border-color: var(--vert); color: var(--encre); box-shadow: 0 0 0 3px var(--vert-clair); }',
+      '.tuto-favs { display: flex; gap: 8px; align-items: center; padding: 6px 10px; border-bottom: 1px solid var(--ligne); background: #F8F9F7; font-size: 12.5px; flex-wrap: nowrap; overflow: hidden; white-space: nowrap; }',
+      '.tuto-fav { padding: 3px 9px; border-radius: 6px; color: var(--encre-3); } .tuto-fav.ici { background: var(--vert); color: #fff; font-weight: 650; box-shadow: 0 0 0 4px var(--vert-clair); animation: tutoPulse 1.4s ease-in-out infinite; }',
+      '@keyframes tutoPulse { 50% { box-shadow: 0 0 0 7px var(--vert-clair); } } @media (prefers-reduced-motion: reduce) { .tuto-fav.ici { animation: none; } }',
+      '.tuto-fleche { font-size: 12.5px; font-weight: 650; color: var(--vert-fonce); }',
+      '.tuto-page { padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; min-height: 150px; }',
+      '.tuto-l { height: 11px; border-radius: 4px; background: #E6E9E4; } .tuto-b { height: 34px; border-radius: 8px; background: #F0F2EE; border: 1px solid #E1E5DE; }',
+      '.tuto-cie { align-self: flex-start; font-size: 13px; border: 2px solid var(--vert); border-radius: 8px; padding: 4px 10px; background: #fff; box-shadow: 0 0 0 3px var(--vert-clair); }',
+      '.tuto-bande { margin-top: auto; background: var(--vert); color: #fff; font-weight: 650; font-size: 13.5px; padding: 8px 12px; border-radius: 8px; } .tuto-bande.rouge { background: var(--rouge); }',
+      '.tuto-etape { display: flex; gap: 14px; align-items: flex-start; margin-top: 16px; } .tuto-num { flex: none; width: 38px; height: 38px; border-radius: 50%; background: var(--vert); color: #fff; font-weight: 700; font-size: 18px; display: flex; align-items: center; justify-content: center; }',
+      '.tuto-etape p { margin: 6px 0 0; font-size: 16px; line-height: 1.45; } .tuto-note { font-size: 13.5px; color: var(--encre-3); margin: 10px 0 0 52px; }',
+      '.tuto-fin { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; } .tuto-fin > div { border: 1px solid var(--ligne); border-radius: 10px; padding: 10px 12px; font-size: 14px; } .tuto-fin b { display: block; margin-bottom: 4px; }',
+      '@media (max-width: 560px) { .tuto-fin { grid-template-columns: 1fr; } .tuto-etape p { font-size: 15px; } }'
+    ].join('\n');
+    document.head.appendChild(s);
+  }
+  function tutoOuvrir(id, cie, im) {
+    cssTuto();
+    var g = guide(id, cie);
+    if (!g.etapes || !g.etapes.length) { AMX.toast('Rien à faire pour cet import : il se fait tout seul.', 'info'); return; }
+    if (!im) { var d = AMX.importsEtat && AMX.importsEtat.enCache(); im = d && (d.imports || []).filter(function (x) { return x.id === id; })[0]; }
+    var nom = (im && im.nom) || g.court || id;
+    var portail = im ? (typeof im.portail === 'string' ? im.portail : ((im.portail || {})[cie] || '')) : '';
+    var hote = hoteDe(portail) || 'le site du fournisseur';
+    var s = signet(g.favori), nomFav = s ? s.nom : (g.favori ? 'Automax ← …' : '');
+    var autres = ['Automax ← D2C', 'Automax ← Constructeur', 'Automax ← DealerSource'].filter(function (n) { return n !== nomFav; }).slice(0, 2);
+    var n = g.etapes.length, i = 0;
+    var corps = h('div.tuto');
+    var m;
+    function dessin(txt, fin) {
+      var favori = !fin && /favori/i.test(txt), ouvrir = !fin && /ouvrez|connectez|ouvrir le portail/i.test(txt) && !favori;
+      var concession = !fin && /concession/i.test(txt) && cie && cie !== '*';
+      var favs = autres.map(function (a) { return h('span.tuto-fav', { text: a }); });
+      if (nomFav) favs.splice(1, 0, h('span.tuto-fav' + (favori ? '.ici' : ''), { text: nomFav }));
+      if (favori) favs.push(h('span.tuto-fleche', { text: '◀ cliquez ici' }));
+      return h('div.tuto-nav', { role: 'img', 'aria-label': fin ? 'La bande verte « Terminé » paraît au bas de la page.' : (favori ? 'Le favori ' + nomFav + ' est allumé dans la barre des favoris.' : 'La page ' + hote + ' ouverte dans Chrome.') }, [
+        h('div.tuto-haut', [h('span.r'), h('span.r'), h('span.r'), h('span.tuto-adr' + (ouvrir ? '.ici' : ''), { text: hote })]),
+        h('div.tuto-favs', favs),
+        h('div.tuto-page', [
+          concession ? h('div.tuto-cie', { text: 'Concession : ' + nomCie(cie) + ' ▾' }) : h('div.tuto-l', { style: { width: '55%' } }),
+          h('div.tuto-b'), h('div.tuto-b'),
+          fin || favori ? h('div.tuto-bande', { text: fin ? 'Terminé — revenez à ScanAutomax' : 'Lecture en cours… restez sur l\'onglet' }) : null
+        ])
+      ]);
+    }
+    function rendre() {
+      AMX.vider(corps);
+      var fin = i >= n;
+      corps.appendChild(h('div.tuto-pas', { 'aria-hidden': 'true' }, Array.apply(null, Array(n + 1)).map(function (x, k) { return h('i' + (k < i ? '.fait' : (k === i ? '.ici' : ''))); })));
+      corps.appendChild(dessin(fin ? '' : g.etapes[i], fin));
+      if (!fin) {
+        corps.appendChild(h('div.tuto-etape', [h('div.tuto-num', { text: String(i + 1) }), h('p', { text: g.etapes[i] })]));
+        if (i === 0 && g.partage) corps.appendChild(h('p.tuto-note', { text: g.partage }));
+        if (i === 0 && g.note) corps.appendChild(h('p.tuto-note', { text: g.note }));
+        if (i === 0 && nomFav) corps.appendChild(h('p.tuto-note', { text: 'Le favori « ' + nomFav + ' » doit être dans la barre de favoris de Chrome (Cmd+Maj+B). Sinon, glissez-le une fois depuis Outils › Imports.' }));
+      } else {
+        corps.appendChild(h('div.tuto-etape', [h('div.tuto-num', { html: (I.check || '✓') }), h('p', { text: 'Quand la bande verte paraît, c\'est fait : la ligne de cet import devient verte dans Outils › Imports.' })]));
+        corps.appendChild(h('div.tuto-fin', [
+          h('div', [h('b', { text: 'Bande verte' }), h('span', { text: 'Terminé. Rien d\'autre à faire.' })]),
+          h('div', [h('b', { text: 'Bande rouge' }), h('span', { text: 'Reconnectez-vous au portail et recliquez une fois. Toujours rouge : une capture d\'écran à Maxime.' })])
+        ]));
+      }
+      var b = [];
+      if (i > 0) b.push({ texte: 'Précédent', classe: 'fantome', action: function () { i--; rendre(); return false; } });
+      if (portail && (i === 0 || fin)) b.push({ texte: 'Ouvrir le portail', classe: fin ? 'fantome' : '', action: function () { window.open(portail, '_blank', 'noopener'); return false; } });
+      b.push(fin ? { texte: 'J\'ai compris', classe: 'primaire' } : { texte: 'Suivant', classe: 'primaire', action: function () { i++; rendre(); return false; } });
+      if (m) m.boutons(b);
+      return b;
+    }
+    var boutons = rendre();
+    m = AMX.modale({ titre: 'Montre-moi comment — ' + nom + (cie && cie !== '*' ? ' · ' + nomCie(cie) : ''), corps: corps, boutons: boutons, proteger: false, classe: 'tuto-voile' });
+    m.boutons(boutons);
+    m.el.addEventListener('keydown', function (e) {
+      if (e.key === 'ArrowRight' && i < n) { i++; rendre(); } else if (e.key === 'ArrowLeft' && i > 0) { i--; rendre(); }
+    });
+    return m;
+  }
+  AMX.tutoImport = { ouvrir: function (id, cie) { return tutoOuvrir(id, cie || AMX.compagnieChoisie('inventaire') || ''); }, aDesEtapes: function (id, cie) { var g = guide(id, cie); return !!(g.etapes && g.etapes.length); } };
 
   AMX.vues = AMX.vues || {};
   AMX.vues.Imports = VueImports;

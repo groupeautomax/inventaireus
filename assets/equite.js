@@ -987,6 +987,49 @@
     return x.promesse;
   }
 
+  /* ---- Promotions en cours (30 nov., Promotions.gs) : campagnes et offres de GM Dealer Direct (?promotions=1&compagnie=),
+     plus ce que les prêteurs disent déjà (Hyundai Finance : pré-approuvé, programme du constructeur ; VW Finance : programme
+     offert) et les offres de fidélité Hyundai. Une seule pastille « Promotion » : les montants changent tout le temps, le détail
+     est dans la fenêtre. Rien n'est soustrait du calcul de la mensualité. ---- */
+  var PROMO = {};
+  function chargerPromotions(cie, force) {
+    var x = PROMO[cie] || (PROMO[cie] = {});
+    if (!force && x.donnees && Date.now() - x.le < AMX.dureeCopie(5 * 60000)) return Promise.resolve(x.donnees);
+    if (x.promesse) return x.promesse;
+    x.promesse = AMX.get({ promotions: 1, compagnie: cie }, { discret: true }).then(function (d) {
+      x.promesse = null; x.le = Date.now();
+      x.donnees = d && d.ok && Array.isArray(d.lignes) ? d : { campagnes: [], lignes: [], parCompte: {}, etats: {}, absent: true };
+      return x.donnees;
+    }, function (e) { x.promesse = null; throw e; });
+    return x.promesse;
+  }
+  function listesDe(c) { var l = c && c.listes; if (Array.isArray(l)) return l.map(texte).filter(Boolean); return texte(l) ? texte(l).split(/\s*[;|]\s*|\s*,\s+(?=[A-ZÉ])/).filter(Boolean) : []; }
+  /** Les promotions en cours d'un compte : [{ nom, offre, fin, source, genre, code }]. */
+  function promotionsDe(r, parCompte) {
+    var c = r.compte || {}, out = [];
+    ((parCompte && parCompte[(c.compagnie || '') + '|' + c.compte]) || []).forEach(function (p) {
+      out.push({ nom: p.nom || p.campagne, offre: p.offre || '', montant: p.montant, debut: p.debut || '', fin: p.fin || '', source: 'GM Dealer Direct', genre: p.genre === 'offre' ? 'Offre du service' : 'Campagne de vente', code: p.code || '', campagne: p.campagne, par: p.par });
+    });
+    if (r.fidelite) out.push({ nom: texteFidelite(r.fidelite), offre: r.fidelite.offre ? 'offre nº ' + r.fidelite.offre : '', fin: r.fidelite.expiration || '', source: 'Hyundai Canada (SmartPortal)', genre: 'Fidélité', code: r.fidelite.pin || '' });
+    listesDe(c).forEach(function (t) {
+      if (estHmf(c.compagnie || '') || /hmf/i.test(texte(c.source))) {
+        if (/pr[ée]-?approuv/i.test(t)) out.push({ nom: 'Pré-approuvé', offre: 'client pré-approuvé par Hyundai Finance', source: 'Hyundai Finance', genre: 'Financement' });
+        else if (/programme du constructeur/i.test(t)) out.push({ nom: 'Programme du constructeur', offre: 'location anticipée de Hyundai Finance', source: 'Hyundai Finance', genre: 'Location anticipée' });
+      } else if (estVwf(c)) out.push({ nom: t, offre: '', source: 'VW Finance', genre: 'Programme du prêteur' });
+    });
+    return out;
+  }
+  function textePromotions(l) { return (l || []).map(function (p) { return p.nom + (p.offre ? ' — ' + p.offre : '') + (nombre(p.montant) ? ' (' + fmt$(nombre(p.montant)) + ')' : '') + (p.fin ? ', jusqu\'au ' + AMX.fmtDate(p.fin) : ''); }).join(' · '); }
+  function ouvrirPromotions(titre, l) {
+    if (!AMX.modale) return;
+    var corps = h('div.eq-promo-liste', (l || []).map(function (p) {
+      return h('div.eq-promo-item', [h('div', [h('b', { text: p.nom }), h('span.doux.petit', { text: ' · ' + [p.genre, p.source].filter(Boolean).join(' · ') })]),
+        p.offre ? h('div', { text: p.offre }) : null,
+        h('div.doux.petit', { text: [nombre(p.montant) ? 'montant inscrit : ' + fmt$(nombre(p.montant)) : '', p.debut ? 'depuis le ' + AMX.fmtDate(p.debut) : '', p.fin ? 'jusqu\'au ' + AMX.fmtDate(p.fin) : 'sans date de fin', p.code ? 'code : ' + p.code : ''].filter(Boolean).join(' · ') })]);
+    }).concat([h('p.doux.petit', { text: 'Les montants et les promotions changent souvent : confirmez l\'offre dans le portail du constructeur avant d\'en parler au client.' })]));
+    AMX.modale({ titre: titre, corps: corps, boutons: [{ texte: 'Fermer', action: function () { return true; } }] });
+  }
+
   /* ---- Données ---- */
   var cache = { donnees: null, le: 0, promesse: null };
   /* 8 nov. (Maxime : « dans le module équité on puisse envoyer les transactions possibles dans le CRM » et « attribuer à un
@@ -1141,7 +1184,7 @@
     etatProgrammes: etatProgrammes, programmeDeLigne: programmeDeLigne,
     fidelite: chargerFidelite,
     crm: chargerCrm, crmDe: crmDe,
-    vider: function () { cache.donnees = null; cache.le = 0; FID = {}; CRM = {}; AMX.cacheLocal.oublier('equite'); Object.keys(SYNCS).forEach(function (c) { if (SYNCS[c].enCours) SYNCS[c].arret = true; }); },
+    vider: function () { cache.donnees = null; cache.le = 0; FID = {}; PROMO = {}; CRM = {}; AMX.cacheLocal.oublier('equite'); Object.keys(SYNCS).forEach(function (c) { if (SYNCS[c].enCours) SYNCS[c].arret = true; }); },
     /** Lectures OpenLane en cours ou finies, par concession (elles continuent hors de la page Équité). */
     synchros: function () { return SYNCS; },
     /** Comptes actifs d'une concession (ou de toutes), d'après le cache. */
@@ -1198,7 +1241,7 @@
       '.eq-page .eq-resume { margin-top: 12px; padding: 10px 12px; border-radius: 10px; background: var(--fond-2, #F4F6F8); font-size: 13px; } .eq-page .eq-resume.ok { background: var(--vert-bg, #E6F4EC); } .eq-page .eq-resume.erreur { background: var(--rouge-bg); }',
       '.eq-page .eq-etapes { margin: 0; padding-left: 18px; line-height: 1.6; font-size: 13px; }',
       '.eq-ia { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; } .eq-ia .eq-ia-champ { flex: 1 1 auto; height: 34px; } .eq-ia .maxai-avatar, .eq-ia img { flex: 0 0 auto; }',
-      '.eq-int-puce { background: #E6EEFB; color: #1A4FA0; font-weight: 700; font-size: 12px; padding: 1px 7px; border-radius: 8px; } .eq-fid { display: flex; gap: 6px; align-items: center; margin-top: 3px; flex-wrap: wrap; } .eq-fid-puce { background: #E3F4EA; color: #0B6B3A; font-weight: 700; font-size: 12px; padding: 1px 7px; border-radius: 8px; } .eq-ant-puce { background: #F1E9FB; color: #5B2E9C; font-weight: 700; font-size: 12px; padding: 1px 7px; border-radius: 8px; }',
+      '.eq-int-puce { background: #E6EEFB; color: #1A4FA0; font-weight: 700; font-size: 12px; padding: 1px 7px; border-radius: 8px; } .eq-fid { display: flex; gap: 6px; align-items: center; margin-top: 3px; flex-wrap: wrap; } .eq-fid-puce { background: #E3F4EA; color: #0B6B3A; font-weight: 700; font-size: 12px; padding: 1px 7px; border-radius: 8px; } .eq-ant-puce { background: #F1E9FB; color: #5B2E9C; font-weight: 700; font-size: 12px; padding: 1px 7px; border-radius: 8px; } .eq-promo-puce { background: #FDEBD7; color: #8A4B08; font-weight: 700; font-size: 12px; padding: 1px 7px; border-radius: 8px; cursor: pointer; } .eq-promo-item { padding: 8px 0; border-bottom: 1px solid var(--trait, #e5e7eb); } .eq-promo-defile { max-height: 60vh; overflow: auto; }',
       '.eq-fid-carte { margin: 10px 0 4px; border: 1px solid #BFE3CC; border-left: 4px solid #0B8A45; border-radius: 8px; background: #F4FBF6; padding: 2px 12px 8px; } .eq-fid-carte summary { cursor: pointer; padding: 8px 0 4px; list-style: none; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; } .eq-fid-carte summary::-webkit-details-marker { display: none; } .eq-fid-carte summary .fleche { display: inline-block; transition: transform .15s; color: #0B6B3A; } .eq-fid-carte details[open] summary .fleche { transform: rotate(90deg); } .eq-fid-carte summary .ouvrir { margin-left: auto; color: #0B6B3A; font-weight: 600; font-size: 13px; } .eq-fid-carte .eq-fid-vues { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; } .eq-fid-carte .eq-fid-vues button { border: 1px solid #BFE3CC; background: #fff; border-radius: 14px; padding: 3px 10px; font-size: 13px; cursor: pointer; } .eq-fid-carte .eq-fid-vues button[aria-pressed="true"] { background: #0B8A45; border-color: #0B8A45; color: #fff; } .eq-fid-carte table { background: #fff; } .eq-exp-ok { color: #0B6B3A; font-weight: 700; } .eq-fid-barre { padding: 6px 0 0; } .eq-fid-barre .outils { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 8px; } .eq-fid-exp { font-size: 13px; display: inline-flex; gap: 4px; align-items: center; } tr.eq-offre-seule td { background: #FAFDFB; } .eq-exp-non { color: #B42318; font-weight: 700; } .eq-fid-carte table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 6px; } .eq-fid-carte th, .eq-fid-carte td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--ligne, #E4E8EC); vertical-align: top; } .eq-fid-carte th { font-size: 12px; color: var(--encre-3, #4B5563); font-weight: 600; } .eq-fid-carte .pin { font-family: ui-monospace, Menlo, monospace; } .eq-fid-carte .defile { overflow-x: auto; } .eq-fid-carte .outils { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 8px; }',
       '.eq-us { display: flex; gap: 6px; align-items: center; margin-top: 3px; } .eq-us-puce { background: #E8F0FE; color: #1A64BF; font-weight: 700; font-size: 11.5px; padding: 1px 6px; border-radius: 8px; }',
       '.eq-ia-res { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; padding: 8px 12px; border-radius: 10px; background: var(--vert-clair); font-size: 13px; } .eq-ia-res .sous { color: var(--encre-3); font-size: 12px; flex: 1 1 200px; }',
@@ -1369,11 +1412,17 @@
       if (fx && fx.donnees) fid = fx.donnees.parCompte || {};
       if (!this.fidDemandee) { this.fidDemandee = true; chargerFidelite(this.cie).then(function () { if (!self0.detruit) self0.planifierRendu(0); }).catch(function () {}); }
     }
+    var promo = null;
+    if (estGm(this.cie)) {
+      var px = PROMO[this.cie]; if (px && px.donnees) promo = px.donnees.parCompte || {};
+      if (!this.promoDemandee) { this.promoDemandee = true; chargerPromotions(this.cie).then(function () { if (!self0.detruit) self0.planifierRendu(0); }).catch(function () {}); }
+    }
     this.lignes = analyser(comptes, this.neufs(), this.params, { valeurs: valeurs, mode: modeCie(this.cie), programmes: (this.progs || {})[this.cie] || [], rabaisVin: AMX.rabaisD2c ? AMX.rabaisD2c.de : null, choixVersion: function (c) { return choix[(c.compagnie || '') + '|' + c.compte] || ''; }, fidelite: fid ? function (c) { return fid[(c.compagnie || '') + '|' + c.compte] || null; } : null });
     var us = this.us || {}, mmrs = AMX.memo.lire('eq_mmr', {}) || {};
     var P = AMX.export && AMX.export.params ? AMX.export.params() : null, T = AMX.export && AMX.export.taux ? AMX.export.taux() : null;
     var ecart = P ? (nombre(P.ecartEchangePct) !== null ? nombre(P.ecartEchangePct) : nombre(P.ecartPct)) : null;
     this.lignes.forEach(function (r) {
+      r.promotions = promotionsDe(r, promo);
       r.grosUS = null; r.equiteUS = null; r.usSource = ''; r.mmr = null; r.us = null; r.meilleurUS = false;
       if (!r.exportable) return;
       var vin = texte(r.compte.vin).toUpperCase(), u = us[vin];
@@ -1412,6 +1461,7 @@
       if (quoi === 'exportables' && !r.exportable) return false;
       if (quoi === 'meilleurUS' && !r.meilleurUS) return false;
       if (quoi === 'fidelite' && !r.fidelite) return false;
+      if (quoi === 'promotion' && !(r.promotions && r.promotions.length)) return false;
       if (quoi === 'interet' && !r.sauver) return false;
       if (quoi === 'anticipee' && !r.anticipee) return false;
       var fcrm = sauf === 'crm' ? '' : f.crm, cr = (fcrm || f.rep) ? crmDe(cieV, c.compte) : null;
@@ -1556,16 +1606,18 @@
     this.etatProg = this.etatProgrammes();
     this.elTuiles = h('div.eq-tuiles');
     this.elFid = estHmf(this.cie) ? h('div.eq-fid-carte') : null;
+    this.elPromo = estGm(this.cie) ? h('div.eq-fid-carte.eq-promo-carte') : null;
     var contactOk = !!(d && d.contact);
     /* 9 nov. (EquiteVendeur.gs) : un vendeur ne reçoit que ses clients ; la direction distribue (pas d'envoi au CRM). */
     var restreint = !!(d && d.restreint);
     var avisVendeur = restreint ? h('p.eq-vendeur', { text: 'Vos clients seulement : ceux qui vous sont attitrés, et ceux que vous avez vendus (le prêteur vous nomme, ou la vente est à votre nom au Livre des ventes). La direction des ventes distribue les autres.' }) : null;
     var outilsListe = contactOk && this.sel && !restreint ? h('div.eq-outils-liste', [this.sel.bouton, h('span.doux.petit', { text: 'Cochez des clients pour les envoyer au CRM (' + CRM_MAX + ' au plus à la fois), ou cliquez « → CRM » sur une ligne.' })]) : null;
-    el.appendChild(h('div.carte', [h('div.carte-corps', [avisVendeur, this.elSync, this.elProg, iaBarre, iaRes, filtres, this.elTuiles, this.elFid, params, outilsListe, this.elTable])]));
+    el.appendChild(h('div.carte', [h('div.carte-corps', [avisVendeur, this.elSync, this.elProg, iaBarre, iaRes, filtres, this.elTuiles, this.elFid, this.elPromo, params, outilsListe, this.elTable])]));
     this.majSync();
     this.rendreProg();
     this.rendreTuiles();
     this.rendreFidelite();
+    this.rendrePromotions();
     this.rendreTable();
     /* Lecture OpenLane automatique : une fois par concession à l'ouverture, les comptes sans valeur (4 nov.). Le bouton
        « Synchroniser OpenLane » du haut de la page relit aussi les valeurs de plus de 30 jours (6 nov.). */
@@ -1638,6 +1690,39 @@
       h('td', [h('span.eq-nul', { text: '—' })])
     ]);
   };
+  /* 30 nov. : la carte des promotions GM — campagnes en cours, et les clients des campagnes qui ne sont pas dans la base Équité. */
+  VueEquite.prototype.rendrePromotions = function () {
+    var self = this, el = this.elPromo; if (!el) return;
+    AMX.vider(el);
+    var d = PROMO[this.cie] && PROMO[this.cie].donnees;
+    if (!d) { el.appendChild(h('p.doux.petit', { text: 'Promotions GM : lecture…' })); return; }
+    if (d.absent) { el.appendChild(h('p.doux.petit', { text: 'Promotions GM : le script du site n\'est pas à jour (Promotions.gs) — il faut le déployer.' })); return; }
+    var etat = d.etats && d.etats[this.cie];
+    var camps = (d.campagnes || []).filter(function (x) { return String(x.compagnie).toUpperCase() === self.cie && x.enCours > 0; });
+    if (!d.lignes.length) { el.appendChild(h('div.outils', [h('span.doux.petit', { text: 'Aucune promotion GM en cours lue. Dans GM Dealer Direct, cliquez le favori « Automax ← Constructeur » : il lit aussi les campagnes et les offres du service.' + (etat && etat.le ? ' Dernière lecture : ' + AMX.fmtDate(etat.le) + '.' : '') })])); return; }
+    var hors = d.lignes.filter(function (x) { return !(x.comptes && x.comptes.length); }), dans = d.lignes.length - hors.length;
+    var dansListe = this.filtres.quoi === 'promotion' && !this.ia;
+    var bVoir = h('button.btn.petit' + (dansListe ? '' : '.primaire'), { type: 'button', text: dansListe ? 'Tous les clients' : 'Voir les ' + dans + ' clients en promotion' });
+    bVoir.addEventListener('click', function () { self.ia = null; self.filtres.quoi = dansListe ? 'tous' : 'promotion'; self.rendre(); });
+    var bHors = hors.length ? h('button.btn.petit', { type: 'button', text: hors.length + ' clients hors de la base' }) : null;
+    if (bHors) bHors.addEventListener('click', function () { self.ouvrirHorsBase(hors, d.contact); });
+    var bExp = h('button.btn.petit.fantome', { type: 'button', text: 'Exporter' }); bExp.addEventListener('click', function () { self.exporterPromotions(d); });
+    el.appendChild(h('div.outils', [h('b', { text: 'Promotions GM en cours' }), h('span.doux.petit', { text: camps.map(function (x) { return x.nom + ' (' + x.enCours + ')'; }).join(' · ') + (etat && etat.le ? ' — lues le ' + AMX.fmtDate(etat.le) : '') }), bVoir, bHors, bExp]));
+  };
+  VueEquite.prototype.ouvrirHorsBase = function (hors, contact) {
+    var self = this;
+    var lignes = hors.map(function (x) { return h('tr', [h('td', { text: [x.prenom, x.nom].filter(Boolean).join(' ') || '—' }), h('td', { text: contact ? [x.telephone, x.courriel].filter(Boolean).join(' · ') : (x.ville || '') }), h('td', { text: [x.annee, x.marque, x.modele].filter(Boolean).join(' ') }), h('td', { text: x.campagneNom + (x.offre ? ' — ' + x.offre : '') }), h('td', { text: x.fin ? AMX.fmtDate(x.fin) : '—' }), h('td', { text: x.representant || '' })]); });
+    var corps = h('div', [h('p.doux.petit', { text: 'Clients des campagnes GM en cours qui ne sont pas dans le portefeuille Équité (pas de contrat chez la Financière GM, ou financés ailleurs). À appeler avec l\'offre de la campagne.' }),
+      h('div.eq-promo-defile', [h('table.tableau', [h('thead', [h('tr', ['Client', contact ? 'Téléphone · courriel' : 'Ville', 'Véhicule', 'Promotion', 'Jusqu\'au', 'Représentant'].map(function (t) { return h('th', { text: t }); }))]), h('tbody', lignes)])])]);
+    AMX.modale({ titre: hors.length + ' clients en promotion hors de la base', corps: corps, large: true, boutons: [{ texte: 'Exporter', action: function () { self.exporterPromotions({ lignes: hors, contact: contact }); return false; } }, { texte: 'Fermer', action: function () { return true; } }] });
+  };
+  VueEquite.prototype.exporterPromotions = function (d) {
+    if (typeof XLSX === 'undefined') { AMX.toast('Export Excel indisponible (SheetJS non chargé).', 'erreur'); return; }
+    var rows = (d.lignes || []).map(function (x) { return { 'Prénom': x.prenom, 'Nom': x.nom, 'Téléphone': x.telephone || '', 'Courriel': x.courriel || '', 'Ville': x.ville || '', 'Code postal': x.codePostal || '', 'Véhicule': [x.annee, x.marque, x.modele].filter(Boolean).join(' '), 'NIV': x.vin || '', 'Promotion': x.campagneNom, 'Type': x.genre === 'offre' ? 'Offre du service' : 'Campagne de vente', 'Offre': x.offre || '', 'Montant inscrit': nombre(x.montant) || '', 'Début': x.debut || '', 'Fin': x.fin || '', 'Code': x.code || '', 'Représentant': x.representant || '', 'Ne pas téléphoner': x.ndnc ? 'oui' : '', 'Dans la base Équité': (x.comptes || []).length ? 'oui (' + x.comptes.join(', ') + ')' : 'non' }; });
+    var wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'Promotions');
+    XLSX.writeFile(wb, 'promotions-' + this.cie.toLowerCase() + '-' + iso(new Date()) + '.xlsx');
+  };
   VueEquite.prototype.exporterFidelite = function () {
     if (typeof XLSX === 'undefined') { AMX.toast('Export Excel indisponible (SheetJS non chargé).', 'erreur'); return; }
     var d = FID[this.cie] && FID[this.cie].donnees; if (!d) return;
@@ -1661,6 +1746,10 @@
       carte('bleu', 'Exportables É.-U.', n(function (r) { return r.exportable; }), nCalculUS + ' avec le gros É.-U. calculé', 'exportables'),
       carte(nMeilleurUS ? 'vert' : 'gris', 'Plus payant aux É.-U.', nMeilleurUS, 'gros É.-U. − dette > équité au Canada', 'meilleurUS'),
       (function () { var l = base.filter(function (r) { return r.sauver; }), tot = 0; l.forEach(function (r) { tot += r.interetSauve || 0; }); return carte(l.length ? 'vert' : 'gris', 'Sauver de l\'intérêt', l.length, 'taux ≥ ' + String(nombre(self.params.ecartTaux) !== null ? nombre(self.params.ecartTaux) : 2).replace('.', ',') + ' pts au-dessus d\'aujourd\'hui' + (tot ? ' · ≈ ' + fmt$(tot) + ' d\'intérêts' : ''), 'interet'); })(),
+      (function () {
+        var nP = n(function (r) { return r.promotions && r.promotions.length; }), dP = estGm(self.cie) && PROMO[self.cie] && PROMO[self.cie].donnees, hors = dP && dP.lignes ? dP.lignes.filter(function (x) { return !(x.comptes && x.comptes.length); }).length : 0;
+        return carte(nP ? 'vert' : 'gris', 'Clients en promotion', nP, (nP ? 'campagnes et offres du constructeur en cours' : 'aucune promotion en cours trouvée') + (hors ? ' · ' + hors + ' autres clients hors de la base' : ''), 'promotion');
+      })(),
       estHmf(this.cie) ? (function () {
         var l = base.filter(function (r) { return r.anticipee; }), nNeg = l.filter(function (r) { return r.anticipeeZero && r.equite !== null; }).length;
         return carte(l.length ? 'vert' : 'gris', 'Location anticipée', l.length, l.length ? 'fin dans 3 à 7 mois · ' + nNeg + ' en équité négative, reprise par Hyundai' : 'aucune location dans la fenêtre de Hyundai', 'anticipee');
@@ -1874,6 +1963,7 @@
     if (r.sauver) puces.push(h('span.puce.eq-int-puce', { text: 'Intérêt −' + String(Math.round(r.ecartTaux * 10) / 10).replace('.', ','), title: 'Sauver de l\'intérêt\nTaux du contrat ' + fmtTaux(r.tauxContrat) + (r.tauxSource === 'estime' ? ' (estimé à partir du rachat, du paiement et des mensualités qui restent : le prêteur ne donne pas le taux)' : ' (prêteur)') + '\nTaux du programme d\'aujourd\'hui ' + fmtTaux(r.tauxJour) + (r.programme && r.programme.libelle ? ' — ' + r.programme.libelle : '') + '\nÉcart : ' + String(r.ecartTaux).replace('.', ',') + ' points' + (r.interetMois ? '\nÀ dette égale (' + fmt$(r.solde) + ', ' + r.dette.n + ' mois) : ' + fmt$(r.interetMois) + ' de moins par mois, ≈ ' + fmt$(r.interetSauve) + ' d\'intérêts sauvés' : '') }));
     if (r.anticipee) puces.push(h('span.puce.eq-ant-puce', { text: 'Anticipée', title: 'Location anticipée de Hyundai Finance (« Programme du constructeur » au portail) : Hyundai reprend le véhicule avant l\'échéance, même en équité négative, sans la reporter sur le nouveau contrat.' + (r.equiteAbsorbee ? '\nÉquité négative reprise par Hyundai : ' + fmt$(r.equiteAbsorbee) + ' — la nouvelle mensualité est calculée sans valeur d\'échange ni dette.' : (r.anticipeeZero ? '\nPas encore de valeur OpenLane : la nouvelle mensualité est calculée sans valeur d\'échange ni dette.' : '\nÉquité positive : le calcul garde l\'équité.')) + '\nHyundai peut aussi offrir un rabais si la concession rachète le véhicule pour le vendre certifié.' }));
     if (r.fidelite) puces.push(h('span.puce.eq-fid-puce', { text: (r.fidelite.type === 'double' ? 'Fid ×2' : 'Fid') + (r.fidelite.expiration ? ' ' + AMX.fmtDateCourte(r.fidelite.expiration) : ''), title: texteFidelite(r.fidelite) + ' — offre de fidélité de Hyundai Canada' + (r.fidelite.offre ? ' nº ' + r.fidelite.offre : '') + ' (SmartPortal) : ' + r.fidelite.pct + ' point' + (r.fidelite.pct > 1 ? 's' : '') + ' de moins sur le taux du programme.' + (r.fidelite.expiration ? '\nValide jusqu\'au ' + AMX.fmtDate(r.fidelite.expiration) : '') + (r.fidelite.pin ? '\nCode PIN : ' + r.fidelite.pin : '') + (r.fidelite.par === 'nom' ? '\nClient retrouvé par le nom et le code postal (pas le même courriel).' : '') }));
+    if (r.promotions && r.promotions.length) { var pp = h('span.puce.eq-promo-puce', { text: 'Promotion' + (r.promotions.length > 1 ? ' ×' + r.promotions.length : ''), title: 'Promotions en cours : ' + textePromotions(r.promotions) + '\nCliquez pour le détail.', role: 'button', tabindex: '0' }); pp.addEventListener('click', function (ev) { ev.stopPropagation(); ouvrirPromotions('Promotions — ' + nomClient(c), r.promotions); }); puces.push(pp); }
     var crP = crmDe(self.cie, c.compte);
     if (crP && crP.crmLe) puces.unshift(h('span.puce.eq-crm-puce', { text: 'Au CRM ' + AMX.fmtDateCourte(crP.crmLe) + (crP.representantNom ? ' · ' + nomCourt(crP.representantNom) : ''), title: 'Envoyé au CRM le ' + AMX.fmtDate(crP.crmLe) + (crP.crmPar ? ' par ' + String(crP.crmPar).split('@')[0] : '') + (crP.crmFois > 1 ? ' (' + crP.crmFois + ' envois)' : '') + (crP.representantNom ? '\nReprésentant attitré : ' + crP.representantNom : '') + (crP.crmNeuf ? '\nVéhicule proposé : ' + crP.crmNeuf : '') }));
     else if (crP && crP.representantNom) puces.unshift(h('span.puce.eq-rep-puce', { text: 'À ' + nomCourt(crP.representantNom), title: 'Représentant attitré : ' + crP.representantNom + ' (pas encore envoyé au CRM)' }));
@@ -2363,7 +2453,7 @@
   VueEquite.prototype.exporter = function () {
     if (typeof XLSX === 'undefined') { AMX.toast('Export Excel indisponible (SheetJS non chargé).', 'erreur'); return; }
     var etatP = this.etatProg || this.etatProgrammes();   /* 18 nov. : quel programme est calculé, dans l'export aussi */
-    var rows = this.visibles().map(function (r) { var c = r.compte; return { 'Client': nomClient(c), 'Téléphone': c.telephone || '', 'Courriel': c.courriel || '', 'Ville': c.ville || '', 'Compte': c.compte, 'Véhicule': vehiculeTexte(c), 'NIV': c.vin, 'Contrat': c.typeContrat, 'Terme': c.terme, 'Taux du contrat %': r.tauxContrat === null ? '' : r.tauxContrat, 'Taux du contrat : source': r.tauxSource === 'estime' ? 'estimé (rachat, paiement, mensualités)' : (r.tauxSource === 'preteur' ? 'prêteur' : ''), 'Échéance': c.echeance, 'Mois restants': r.moisRestants, 'Paiement actuel': r.paiement, 'Paiement au contrat': r.vwf && r.vwf.paiementPeriode ? r.vwf.paiementPeriode : '', 'Fréquence du paiement': r.vwf ? r.vwf.nom + (r.location ? ', avant taxes' : '') : '', 'Valeur résiduelle': r.location && nombre(c.residuel) !== null ? nombre(c.residuel) : '', 'Paiements qui restent': r.dette && r.dette.source === 'vwf' ? r.dette.reste : '', 'Valeur (moyenne des ventes OpenLane)': r.valeur, 'Ventes OpenLane': r.nVentes, 'Source valeur': r.valeurSource, 'Dette du jour': r.solde === null ? '' : Math.round(r.solde * 100) / 100, 'Source de la dette': texteDette(r), 'Équité': r.equite === null ? '' : Math.round(r.equite), 'Fabriqué aux É.-U.': r.exportable ? 'oui' : '', 'Location anticipée': r.anticipee ? (r.equiteAbsorbee ? 'oui — équité négative reprise par Hyundai : ' + Math.round(r.equiteAbsorbee) + ' $' : 'oui') : '', 'Fidélité Hyundai': texteFidelite(r.fidelite), 'Fidélité : PIN': r.fidelite ? r.fidelite.pin || '' : '', 'Fidélité : expiration': r.fidelite ? r.fidelite.expiration || '' : '', 'Taux avant fidélité %': r.programme && r.programme.fidelite ? r.programme.tauxAvantFidelite : '', 'MMR ($ US)': r.mmr === null ? '' : r.mmr, 'Gros É.-U.': r.grosUS === null ? '' : Math.round(r.grosUS), 'Équité É.-U.': r.equiteUS === null ? '' : Math.round(r.equiteUS), 'Neuf proposé': r.proposition ? r.proposition.vehicule : (r.neuf ? [r.neuf.annee, r.neuf.modele, r.neuf.version].join(' ') : ''), 'PDSF neuf': r.neuf && !r.proposition ? r.neuf.prix : '', 'Neuf : état': r.neuf ? ETATS_NEUF[r.neuf.etat] : '', 'Neuf : source': r.neuf ? r.neuf.origine : '', 'Neuf : choix': r.neufVoie === 'remplacant' ? 'remplaçant' : (r.neufVoie === 'voisin' ? 'modèle voisin' : (r.neuf ? 'même modèle' : '')), 'Version du client': libelleVersion(r.version), 'Version du neuf': r.neuf ? libelleVersion(r.neuf.ver) : '', 'Neuf : version': VOIES_VERSION[r.versionVoie] || '', 'Ne pas téléphoner': r.ndnc ? 'oui' : '', 'Nouvelle mensualité': r.mensualite === null ? '' : Math.round(r.mensualite), 'Transaction du neuf': r.programme ? (r.programme.type === 'location' ? 'location' : 'financement') : '', 'Taux du neuf %': r.programme ? r.programme.taux : '', 'Terme du neuf': r.programme ? r.programme.terme : '', 'Km / an du neuf': r.programme && r.programme.type === 'location' ? r.programme.kmAn || '' : '', 'Résiduel du neuf %': r.programme && r.programme.type === 'location' ? r.programme.residuelPct || '' : '', 'Écart avec le contrat': r.programmeManquant ? 'programme à trouver : ' + r.programme.raison : ecartsTransaction(r).join(' · '), 'Rabais du manufacturier': r.programme ? r.programme.rabais || '' : '', 'Source du taux': r.programme ? r.programme.libelle : '', 'Programme calculé': (function () { var pl = r.mensualite !== null ? programmeDeLigne(r, etatP) : null; return pl ? pl.titre : ''; })(), 'Bon programme': (function () { var pl = r.mensualite !== null && etatP && etatP.connu ? programmeDeLigne(r, etatP) : null; return pl ? (pl.niveau === 'rouge' ? 'NON — à mettre à jour' : 'oui') : ''; })(), 'Écart / mois': r.ecart === null ? '' : Math.round(r.ecart), 'Taux d\'aujourd\'hui %': r.tauxJour === null ? '' : r.tauxJour, 'Écart de taux (pts)': r.ecartTaux === null ? '' : r.ecartTaux, 'Sauver de l\'intérêt': r.sauver ? 'oui' : '', 'Intérêts sauvés (estimé)': r.interetSauve === null ? '' : r.interetSauve, 'Intérêts sauvés / mois': r.interetMois === null ? '' : r.interetMois, 'Cible': r.cible ? 'oui' : '', 'Conseiller': c.conseiller || '', 'Suivi': SUIVIS[c.suivi || ''], 'Note': c.suiviNote || '', 'Représentant attitré': (crmDe(r.compte.compagnie || '', c.compte) || {}).representantNom || '', 'Représentant d\'origine': (origineDe(r.compte.compagnie || '', c) || {}).nom || '', 'Orphelin': (function () { var o = origineDe(r.compte.compagnie || '', c); return o ? (o.orphelin ? 'oui — ' + o.raison : 'non') : ''; })(), 'Envoyé au CRM le': ((crmDe(r.compte.compagnie || '', c.compte) || {}).crmLe || '').slice(0, 10) }; });
+    var rows = this.visibles().map(function (r) { var c = r.compte; return { 'Client': nomClient(c), 'Téléphone': c.telephone || '', 'Courriel': c.courriel || '', 'Ville': c.ville || '', 'Compte': c.compte, 'Véhicule': vehiculeTexte(c), 'NIV': c.vin, 'Contrat': c.typeContrat, 'Terme': c.terme, 'Taux du contrat %': r.tauxContrat === null ? '' : r.tauxContrat, 'Taux du contrat : source': r.tauxSource === 'estime' ? 'estimé (rachat, paiement, mensualités)' : (r.tauxSource === 'preteur' ? 'prêteur' : ''), 'Échéance': c.echeance, 'Mois restants': r.moisRestants, 'Paiement actuel': r.paiement, 'Paiement au contrat': r.vwf && r.vwf.paiementPeriode ? r.vwf.paiementPeriode : '', 'Fréquence du paiement': r.vwf ? r.vwf.nom + (r.location ? ', avant taxes' : '') : '', 'Valeur résiduelle': r.location && nombre(c.residuel) !== null ? nombre(c.residuel) : '', 'Paiements qui restent': r.dette && r.dette.source === 'vwf' ? r.dette.reste : '', 'Valeur (moyenne des ventes OpenLane)': r.valeur, 'Ventes OpenLane': r.nVentes, 'Source valeur': r.valeurSource, 'Dette du jour': r.solde === null ? '' : Math.round(r.solde * 100) / 100, 'Source de la dette': texteDette(r), 'Équité': r.equite === null ? '' : Math.round(r.equite), 'Fabriqué aux É.-U.': r.exportable ? 'oui' : '', 'Location anticipée': r.anticipee ? (r.equiteAbsorbee ? 'oui — équité négative reprise par Hyundai : ' + Math.round(r.equiteAbsorbee) + ' $' : 'oui') : '', 'Promotions en cours': textePromotions(r.promotions), 'Fidélité Hyundai': texteFidelite(r.fidelite), 'Fidélité : PIN': r.fidelite ? r.fidelite.pin || '' : '', 'Fidélité : expiration': r.fidelite ? r.fidelite.expiration || '' : '', 'Taux avant fidélité %': r.programme && r.programme.fidelite ? r.programme.tauxAvantFidelite : '', 'MMR ($ US)': r.mmr === null ? '' : r.mmr, 'Gros É.-U.': r.grosUS === null ? '' : Math.round(r.grosUS), 'Équité É.-U.': r.equiteUS === null ? '' : Math.round(r.equiteUS), 'Neuf proposé': r.proposition ? r.proposition.vehicule : (r.neuf ? [r.neuf.annee, r.neuf.modele, r.neuf.version].join(' ') : ''), 'PDSF neuf': r.neuf && !r.proposition ? r.neuf.prix : '', 'Neuf : état': r.neuf ? ETATS_NEUF[r.neuf.etat] : '', 'Neuf : source': r.neuf ? r.neuf.origine : '', 'Neuf : choix': r.neufVoie === 'remplacant' ? 'remplaçant' : (r.neufVoie === 'voisin' ? 'modèle voisin' : (r.neuf ? 'même modèle' : '')), 'Version du client': libelleVersion(r.version), 'Version du neuf': r.neuf ? libelleVersion(r.neuf.ver) : '', 'Neuf : version': VOIES_VERSION[r.versionVoie] || '', 'Ne pas téléphoner': r.ndnc ? 'oui' : '', 'Nouvelle mensualité': r.mensualite === null ? '' : Math.round(r.mensualite), 'Transaction du neuf': r.programme ? (r.programme.type === 'location' ? 'location' : 'financement') : '', 'Taux du neuf %': r.programme ? r.programme.taux : '', 'Terme du neuf': r.programme ? r.programme.terme : '', 'Km / an du neuf': r.programme && r.programme.type === 'location' ? r.programme.kmAn || '' : '', 'Résiduel du neuf %': r.programme && r.programme.type === 'location' ? r.programme.residuelPct || '' : '', 'Écart avec le contrat': r.programmeManquant ? 'programme à trouver : ' + r.programme.raison : ecartsTransaction(r).join(' · '), 'Rabais du manufacturier': r.programme ? r.programme.rabais || '' : '', 'Source du taux': r.programme ? r.programme.libelle : '', 'Programme calculé': (function () { var pl = r.mensualite !== null ? programmeDeLigne(r, etatP) : null; return pl ? pl.titre : ''; })(), 'Bon programme': (function () { var pl = r.mensualite !== null && etatP && etatP.connu ? programmeDeLigne(r, etatP) : null; return pl ? (pl.niveau === 'rouge' ? 'NON — à mettre à jour' : 'oui') : ''; })(), 'Écart / mois': r.ecart === null ? '' : Math.round(r.ecart), 'Taux d\'aujourd\'hui %': r.tauxJour === null ? '' : r.tauxJour, 'Écart de taux (pts)': r.ecartTaux === null ? '' : r.ecartTaux, 'Sauver de l\'intérêt': r.sauver ? 'oui' : '', 'Intérêts sauvés (estimé)': r.interetSauve === null ? '' : r.interetSauve, 'Intérêts sauvés / mois': r.interetMois === null ? '' : r.interetMois, 'Cible': r.cible ? 'oui' : '', 'Conseiller': c.conseiller || '', 'Suivi': SUIVIS[c.suivi || ''], 'Note': c.suiviNote || '', 'Représentant attitré': (crmDe(r.compte.compagnie || '', c.compte) || {}).representantNom || '', 'Représentant d\'origine': (origineDe(r.compte.compagnie || '', c) || {}).nom || '', 'Orphelin': (function () { var o = origineDe(r.compte.compagnie || '', c); return o ? (o.orphelin ? 'oui — ' + o.raison : 'non') : ''; })(), 'Envoyé au CRM le': ((crmDe(r.compte.compagnie || '', c.compte) || {}).crmLe || '').slice(0, 10) }; });
     var wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'Équité');
     XLSX.writeFile(wb, 'equite-' + this.cie.toLowerCase() + '-' + iso(new Date()) + '.xlsx');

@@ -10,7 +10,7 @@
 (function () {
   'use strict';
   var AMX = window.AMX, h = AMX.h;
-  var IMAGE = 'assets/max-ai.png?v=125';
+  var IMAGE = 'assets/max-ai.png?v=423';
   var CLE = 'amx_maxai_v1';
   var MAX_ENVOYES = 16;
   var etat = { messages: lire(), enCours: false, reste: null };
@@ -141,6 +141,7 @@
     document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && document.body.classList.contains('maxai-ouvert')) fermer(); });
   }
   function bulleMessage(m) {
+    if (m.cache) return null;
     if (m.role === 'user') return h('div.maxai-msg.moi', [h('div.maxai-bulle-texte', { text: m.content })]);
     var b = h('div.maxai-bulle-texte' + (m.erreur ? '.erreur' : ''));
     if (m.erreur) b.textContent = m.content; else b.innerHTML = rendreTexte(m.content);
@@ -150,15 +151,44 @@
     return h('div.maxai-msg.lui', [avatar(28, { bouton: false }), b]);
   }
   var QUESTIONS = ['Quels véhicules d\'occasion sont en stock depuis plus de 60 jours ?', 'Combien de ventes ce mois-ci, par conseiller ?', 'Où en sont les évaluations en cours ?', 'Comment demander un avis Google à un client ?'];
+  /* 1er déc. : des idées qui suivent la page ouverte (Einstein devine ce dont on a besoin). */
+  function idees() {
+    var e = ecranOuvert(), p = sansAccents(pageOuverte()), l = [];
+    if (e.vin || e.stock) {
+      var v = e.vin || e.stock;
+      l.push('Que dois-je savoir sur le véhicule ' + v + ' ?', 'Le prix de ' + v + ' est-il bon face au marché ?', 'Quel est l\'historique de ' + v + ' ?');
+    }
+    if (/vente|livre/.test(p)) l.push('Quelles ventes du mois n\'ont pas encore leur F&I ?', 'Qui vend le plus ce mois-ci ?');
+    else if (/evaluation/.test(p)) l.push('Quelles évaluations m\'attendent ?', 'Quelles évaluations attendent depuis plus d\'une heure ?');
+    else if (/neuf/.test(p)) l.push('Quels neufs sont en stock depuis plus de 90 jours ?', 'Quels modèles neufs se vendent le mieux ?');
+    else if (/occasion|usage|inventaire/.test(p)) l.push('Quels véhicules d\'occasion vieillissent le plus ?', 'Lesquels sont au-dessus du prix du marché ?');
+    else if (/service|rendez/.test(p)) l.push('Quels rendez-vous aujourd\'hui ?', 'Quels véhicules attendent la direction au service ?');
+    else if (/avis|relance|equite/.test(p)) l.push('Quels avis négatifs attendent une réponse ?', 'Quels clients ont de l\'équité positive ?');
+    QUESTIONS.forEach(function (q) { if (l.length < 4 && l.indexOf(q) < 0) l.push(q); });
+    return l.slice(0, 4);
+  }
+  function jour() { try { return new Date().toLocaleDateString('fr-CA', { timeZone: 'America/Toronto' }); } catch (e) { return new Date().toISOString().slice(0, 10); } }
+  var CLE_POINT = 'amx_maxai_point_v1';
+  function pointFait() { try { var x = JSON.parse(localStorage.getItem(CLE_POINT) || 'null'); return !!(x && x.qui === qui() && x.jour === jour()); } catch (e) { return true; } }
+  function marquerPoint() { try { localStorage.setItem(CLE_POINT, JSON.stringify({ qui: qui(), jour: jour() })); } catch (e) {} majBulle(); }
+  function majBulle() { var b = document.getElementById('maxai-bulle'); if (b) b.classList.toggle('a-voir', !!qui() && !pointFait()); }
+  /* À la première ouverture du jour, Einstein ouvre lui-même la discussion avec ce qui demande votre attention. */
+  function pointDuJour() {
+    if (etat.enCours || pointFait() || !qui()) return false;
+    marquerPoint();
+    etat.messages.push({ role: 'user', cache: true, content: '[POINT DU JOUR] Fais-moi le point : ce qui demande mon attention aujourd\'hui.' });
+    envoyerMessages(true);
+    return true;
+  }
   function rendre() {
     if (!el.panneau) return;
     AMX.vider(el.fil);
     var p = prenom();
     el.fil.appendChild(bulleMessage({ role: 'assistant', content: 'Bonjour' + (p ? ' ' + p : '') + ' ! Je suis **Einstein AI**. Posez-moi une question sur vos véhicules, vos ventes, vos évaluations, le service ou les avis : je lis les données avec vos droits. Je peux aussi expliquer comment faire quelque chose dans ScanAutomax, ou rédiger une suggestion.' }));
     if (!etat.messages.length) {
-      el.fil.appendChild(h('div.maxai-idees', QUESTIONS.map(function (q) { return h('button.puce.maxai-idee', { type: 'button', text: q, onclick: function () { el.saisie.value = q; envoyer(); } }); })));
+      el.fil.appendChild(h('div.maxai-idees', idees().map(function (q) { return h('button.puce.maxai-idee', { type: 'button', text: q, onclick: function () { el.saisie.value = q; envoyer(); } }); })));
     }
-    etat.messages.forEach(function (m) { el.fil.appendChild(bulleMessage(m)); });
+    etat.messages.forEach(function (m) { var b = bulleMessage(m); if (b) el.fil.appendChild(b); });
     if (etat.enCours) el.fil.appendChild(h('div.maxai-msg.lui', [avatar(28, { bouton: false }), h('div.maxai-bulle-texte.attente', [h('span'), h('span'), h('span')])]));
     el.envoyer.disabled = etat.enCours;
     el.rediger.disabled = etat.enCours || !etat.messages.some(function (m) { return m.role === 'user'; });
@@ -169,7 +199,8 @@
     construire();
     document.body.classList.add('maxai-ouvert');
     rendre();
-    if (question) { el.saisie.value = question; envoyer(); } else setTimeout(function () { try { el.saisie.focus(); } catch (e) {} }, 60);
+    if (question) { el.saisie.value = question; envoyer(); }
+    else { pointDuJour(); setTimeout(function () { try { el.saisie.focus(); } catch (e) {} }, 60); }
   }
   function fermer() { document.body.classList.remove('maxai-ouvert'); }
   function nouvelle() { etat.messages = []; garder(); rendre(); try { el.saisie.focus(); } catch (e) {} }
@@ -265,9 +296,15 @@
     if (!t || etat.enCours) return;
     el.saisie.value = ''; el.saisie.style.height = 'auto';
     etat.messages.push({ role: 'user', content: t.slice(0, 4000) });
+    envoyerMessages(false);
+  }
+  function envoyerMessages(briefing) {
     etat.enCours = true; garder(); rendre();
-    var contexte = contexteDe(t);
-    AMX.post({ action: 'iaDiscuter', messages: messagesPourServeur(), contexte: contexte }, { delai: 240000, secours: false }).then(function (r) {
+    var dernier = etat.messages[etat.messages.length - 1];
+    var contexte = contexteDe(briefing ? pageOuverte() : dernier.content);
+    var corps = { action: 'iaDiscuter', messages: messagesPourServeur(), contexte: contexte };
+    if (briefing) corps.briefing = true;
+    AMX.post(corps, { delai: 240000, secours: false }).then(function (r) {
       if (scriptPasAJour(r)) throw new Error('Le script n\'est pas à jour : redéployez-le (Ia.gs, Einstein AI).');
       if (!r || r.ok === false || r.refuse) throw new Error((r && r.erreur) || 'Einstein AI n\'a pas pu répondre.');
       etat.messages.push({ role: 'assistant', content: r.texte, outils: Array.isArray(r.outils) ? r.outils.slice(0, 6) : undefined,
@@ -298,6 +335,7 @@
     b.id = 'maxai-bulle';
     b.classList.add('maxai-flottant');
     document.body.appendChild(b);
+    majBulle();
   }
   function styles() {
     var css = [
@@ -317,6 +355,10 @@
       'button.maxai-avatar:hover { box-shadow: 0 0 0 3px var(--vert-clair); }',
       '.maxai-flottant { position: fixed; right: 18px; bottom: 18px; z-index: 95; box-shadow: var(--ombre-2); border-width: 3px; transition: transform .15s; }',
       '.maxai-flottant:hover { transform: scale(1.06); }',
+      '.maxai-flottant { overflow: visible; }', '.maxai-flottant img { border-radius: 50%; }',
+      '.maxai-flottant.a-voir::after { content: ""; position: absolute; top: 1px; right: 1px; width: 14px; height: 14px; border-radius: 50%; background: #7832BE; border: 2px solid #fff; animation: maxaiPouls 1.8s ease-in-out infinite; }',
+      '@keyframes maxaiPouls { 0%,100% { transform: scale(1); } 50% { transform: scale(1.25); } }',
+      '@media (prefers-reduced-motion: reduce) { .maxai-flottant.a-voir::after { animation: none; } }',
       '#appli:not(.pret) ~ .maxai-flottant, #appli:not(.pret) ~ .maxai-panneau, body.maxai-ouvert .maxai-flottant { display: none; }',
       'body:has(.maxai-flottant) #toasts { bottom: 90px; }',
       // v130 : la bulle ne cache plus le bas des pages (boutons, dernière ligne d'un tableau).

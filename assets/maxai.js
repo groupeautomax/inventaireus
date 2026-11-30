@@ -16,8 +16,16 @@
   var etat = { messages: lire(), enCours: false, reste: null };
   var el = {};
 
-  function lire() { try { var x = JSON.parse(sessionStorage.getItem(CLE) || '[]'); return Array.isArray(x) ? x : []; } catch (e) { return []; } }
-  function garder() { try { sessionStorage.setItem(CLE, JSON.stringify(etat.messages.slice(-40))); } catch (e) {} }
+  /* 30 nov. : la discussion reste sur l'appareil d'un jour à l'autre (localStorage), pour la même personne seulement ; effacée à la déconnexion. */
+  function qui() { return String((AMX.session && AMX.session.courriel) || '').toLowerCase(); }
+  function lire() {
+    try {
+      var x = JSON.parse(localStorage.getItem(CLE) || 'null');
+      if (x && Array.isArray(x.messages) && x.qui && x.qui === qui()) return x.messages;
+      var y = JSON.parse(sessionStorage.getItem(CLE) || '[]'); return Array.isArray(y) ? y : [];
+    } catch (e) { return []; }
+  }
+  function garder() { try { localStorage.setItem(CLE, JSON.stringify({ qui: qui(), messages: etat.messages.slice(-40) })); } catch (e) {} }
 
   /* ------------------------------ Avatar ------------------------------ */
   function avatar(taille, opts) {
@@ -64,6 +72,20 @@
     liste.sort(function (x, y) { return y.score - x.score; });
     return liste.slice(0, 5).map(function (x) { return { titre: x.s.titre + ' — ' + x.a.q, texte: texteHtml(x.a.r).slice(0, 1500) }; });
   }
+  /* 30 nov. : ce qui est affiché (paramètres de l'adresse), pour qu'Einstein sache ce que « ce véhicule » veut dire. */
+  function ecranOuvert() {
+    var e = { titre: document.title.replace(/\s+—.*$/, '') };
+    try {
+      var h = location.hash || '', i = h.indexOf('?');
+      if (i >= 0) new URLSearchParams(h.slice(i + 1)).forEach(function (v, k) { if (/^(vin|stock|id|q|vue|onglet|mois|cie|compagnie)$/.test(k) && v) e[k] = String(v).slice(0, 60); });
+    } catch (x) {}
+    return e;
+  }
+  function contexteDe(t) {
+    var cie = '';
+    try { cie = AMX.compagnieChoisie ? (AMX.compagnieChoisie('inventaire') || '') : ''; } catch (x) {}
+    return { page: pageOuverte(), source: 'site', articles: articlesProches(t), ecran: ecranOuvert(), compagnie: cie };
+  }
   function pageOuverte() {
     var c = AMX.courante || {};
     var s = c.section && c.section.titre, o = c.onglet && c.onglet.titre;
@@ -105,6 +127,7 @@
       h('div.maxai-tete', [
         avatar(40, { bouton: false }),
         h('div.maxai-nom', [h('b', 'Einstein AI'), h('span', { text: 'L\'assistant de ScanAutomax' })]),
+        h('button.btn.petit.fantome', { type: 'button', text: 'Mémoire', title: 'Ce qu\'Einstein retient de vous et de votre concession', onclick: function () { ouvrirMemoire(); } }),
         h('button.btn.petit.fantome', { type: 'button', text: 'Nouvelle', title: 'Effacer la discussion', onclick: function () { nouvelle(); } }),
         h('button.maxai-fermer', { type: 'button', 'aria-label': 'Fermer', html: AMX.icones.fermer || '×', onclick: function () { fermer(); } })
       ]),
@@ -121,14 +144,17 @@
     if (m.role === 'user') return h('div.maxai-msg.moi', [h('div.maxai-bulle-texte', { text: m.content })]);
     var b = h('div.maxai-bulle-texte' + (m.erreur ? '.erreur' : ''));
     if (m.erreur) b.textContent = m.content; else b.innerHTML = rendreTexte(m.content);
+    if (m.outils && m.outils.length) b.appendChild(h('div.maxai-sources', { text: 'Lu dans : ' + m.outils.join(', ') }));
+    if (m.memoire) b.appendChild(h('div.maxai-sources', [h('span', { text: 'Mémoire mise à jour · ' }), h('a', { href: '#', text: 'voir ce qu\'Einstein retient', onclick: function (e) { e.preventDefault(); ouvrirMemoire(); } })]));
+    (m.actions || []).forEach(function (a) { b.appendChild(carteAction(m, a)); });
     return h('div.maxai-msg.lui', [avatar(28, { bouton: false }), b]);
   }
-  var QUESTIONS = ['Comment changer le statut d\'un véhicule ?', 'Comment prendre un rendez-vous au service ?', 'Comment demander un avis Google à un client ?'];
+  var QUESTIONS = ['Quels véhicules d\'occasion sont en stock depuis plus de 60 jours ?', 'Combien de ventes ce mois-ci, par conseiller ?', 'Où en sont les évaluations en cours ?', 'Comment demander un avis Google à un client ?'];
   function rendre() {
     if (!el.panneau) return;
     AMX.vider(el.fil);
     var p = prenom();
-    el.fil.appendChild(bulleMessage({ role: 'assistant', content: 'Bonjour' + (p ? ' ' + p : '') + ' ! Je suis **Einstein AI**. Demandez-moi comment faire quelque chose dans ScanAutomax, ou décrivez une amélioration : je peux la rédiger en suggestion pour vous.' }));
+    el.fil.appendChild(bulleMessage({ role: 'assistant', content: 'Bonjour' + (p ? ' ' + p : '') + ' ! Je suis **Einstein AI**. Posez-moi une question sur vos véhicules, vos ventes, vos évaluations, le service ou les avis : je lis les données avec vos droits. Je peux aussi expliquer comment faire quelque chose dans ScanAutomax, ou rédiger une suggestion.' }));
     if (!etat.messages.length) {
       el.fil.appendChild(h('div.maxai-idees', QUESTIONS.map(function (q) { return h('button.puce.maxai-idee', { type: 'button', text: q, onclick: function () { el.saisie.value = q; envoyer(); } }); })));
     }
@@ -148,6 +174,88 @@
   function fermer() { document.body.classList.remove('maxai-ouvert'); }
   function nouvelle() { etat.messages = []; garder(); rendre(); try { el.saisie.focus(); } catch (e) {} }
 
+  /* ------------------------------ Actions proposées (30 nov.) ------------------------------
+     Einstein propose, la personne confirme. Chaque geste passe par la page avec SA session : un formulaire déjà rempli
+     (demande d'évaluation, vente, fiche d'achat) qu'elle relit et envoie, ou, pour un statut, un envoi après « Confirmer ». */
+  var PAGES = {
+    occasion: function (a) { return '#/inventaire/usage' + (a.vin ? '?vin=' + a.vin : (a.q ? '?q=' + encodeURIComponent(a.q) : '')); },
+    neufs: function (a) { return '#/inventaire/neufs' + (a.vin ? '?vin=' + a.vin : ''); },
+    evaluations: function (a) { return '#/inventaire/evaluations' + (a.vin ? '?vue=evaluation&vin=' + a.vin : ''); },
+    livre_ventes: function () { return '#/vente/ventes'; },
+    fiche_achat: function (a) { return '#/inventaire/achat' + (a.vin ? '?vin=' + a.vin : ''); },
+    suivi_service: function () { return '#/service/suivi'; },
+    rendez_vous: function () { return '#/service/rendezvous'; },
+    avis: function () { return '#/relance/avis'; },
+    equite: function (a) { return '#/relance/equite' + (a.compagnie ? '?cie=' + a.compagnie : ''); }
+  };
+  var NOMS_ACTION = { ouvrir_page: 'Ouvrir', demande_evaluation: 'Ouvrir la demande remplie', inscrire_vente: 'Ouvrir la vente remplie', fiche_achat: 'Ouvrir la fiche d\'achat', changer_statut: 'Confirmer le changement' };
+  function executerAction(a) {
+    if (a.type === 'ouvrir_page') {
+      if (a.page === 'historique' && AMX.historique && AMX.historique.ouvrir) { AMX.historique.ouvrir(a.vin || a.stock || a.q || ''); return Promise.resolve(); }
+      var f = PAGES[a.page]; if (!f) return Promise.reject(new Error('Page inconnue.'));
+      location.hash = f(a); return Promise.resolve();
+    }
+    if (a.type === 'fiche_achat') { location.hash = PAGES.fiche_achat(a); return Promise.resolve(); }
+    if (a.type === 'demande_evaluation') {
+      if (!AMX.evalDemandes || !AMX.evalDemandes.demander) return Promise.reject(new Error('Page des évaluations pas chargée.'));
+      AMX.evalDemandes.demander({ compagnie: a.compagnie, vin: a.vin, km: a.km, client: a.client, note: a.note }); return Promise.resolve();
+    }
+    if (a.type === 'inscrire_vente') {
+      if (!AMX.ventes || !AMX.ventes.declarer) return Promise.reject(new Error('Livre des ventes pas chargé.'));
+      AMX.ventes.declarer({ compagnie: a.compagnie, type: a.typeVente || undefined, vin: a.vin, stock: a.stock, annee: a.annee, marque: a.marque, modele: a.modele, version: a.version }); return Promise.resolve();
+    }
+    if (a.type === 'changer_statut') {
+      return AMX.post({ action: 'setStatusByVin', vin: a.vin, newStatut: a.statut }, { secours: false, delai: 60000 }).then(function (x) {
+        if (!x || x.refuse || x.ok === false) throw new Error((x && x.erreur) || 'Refusé.');
+        try { if (AMX.inventaire && AMX.inventaire.retoucher) ['US', 'CAN', 'DETAIL'].forEach(function (f) { AMX.inventaire.retoucher(f, a.vin, { statut: a.statut }); }); } catch (e) {}
+        AMX.toast('Statut changé : ' + (a.statutLibelle || a.statut), 'ok');
+      });
+    }
+    return Promise.reject(new Error('Geste inconnu.'));
+  }
+  function carteAction(m, a) {
+    var c = h('div.maxai-action' + (a.etat ? '.' + a.etat : ''));
+    c.appendChild(h('div.maxai-action-texte', { text: a.resume }));
+    if (a.etat === 'fait') { c.appendChild(h('div.maxai-action-etat', { text: a.type === 'changer_statut' ? '✓ Fait' : '✓ Ouvert' })); return c; }
+    if (a.etat === 'ignore') { c.appendChild(h('div.maxai-action-etat', { text: 'Ignoré' })); return c; }
+    var ok = h('button.btn.petit.primaire', { type: 'button', text: NOMS_ACTION[a.type] || 'Confirmer' });
+    var non = h('button.btn.petit.fantome', { type: 'button', text: 'Ignorer', onclick: function () { a.etat = 'ignore'; garder(); rendre(); } });
+    ok.onclick = function () {
+      var go = function () {
+        ok.disabled = true; non.disabled = true;
+        executerAction(a).then(function () { a.etat = 'fait'; garder(); if (a.type !== 'changer_statut') fermer(); rendre(); })
+          .catch(function (e) { ok.disabled = false; non.disabled = false; AMX.toast(AMX.erreurTexte(e), 'erreur', 8000); });
+      };
+      if (a.type === 'changer_statut') AMX.confirmer('Changer le statut ?', 'NIV ' + a.vin + ' → « ' + (a.statutLibelle || a.statut) + ' ». Le changement est envoyé avec votre compte.', { ok: 'Changer le statut' }).then(function (oui) { if (oui) go(); });
+      else go();
+    };
+    c.appendChild(h('div.maxai-action-boutons', [ok, non]));
+    return c;
+  }
+  /* ------------------------------ Ce qu'Einstein retient ------------------------------ */
+  function ouvrirMemoire() {
+    var corps = h('div.maxai-memoire', [h('p.doux', 'Lecture…')]);
+    var m = AMX.modale({ titre: 'Ce qu\'Einstein retient', corps: corps, proteger: false, boutons: [{ texte: 'Fermer', action: function (f) { f(); } }] });
+    function dessiner(r) {
+      AMX.vider(corps);
+      if (!r || !r.iaMemoire) { corps.appendChild(h('p', { text: 'Le script n\'est pas à jour : redéployez-le (EinsteinOutils.gs).' })); return; }
+      corps.appendChild(h('p.doux', { text: 'Dites à Einstein « retiens que… » ou « oublie que… ». Vos notes personnelles ne sont vues que par vous ; les notes d\'une concession, par tous ceux qui la voient' + (r.peutConcession ? ' (vous pouvez en ajouter : vous êtes à la direction).' : ' (seule la direction en ajoute).') }));
+      if (!r.notes.length) { corps.appendChild(h('p', { text: 'Aucune note pour l\'instant.' })); return; }
+      r.notes.forEach(function (n) {
+        corps.appendChild(h('div.maxai-note', [
+          h('span.puce', { text: n.portee === 'moi' ? 'À vous' : n.compagnie }),
+          h('span.maxai-note-texte', { text: n.texte }),
+          n.peutEffacer ? h('button.btn.petit.fantome', { type: 'button', text: 'Oublier', onclick: function (e) {
+            e.target.disabled = true;
+            AMX.post({ action: 'iaMemoire', op: 'oublier', id: n.id }, { secours: false }).then(dessiner).catch(function (x) { e.target.disabled = false; AMX.toast(AMX.erreurTexte(x), 'erreur'); });
+          } }) : null
+        ]));
+      });
+    }
+    AMX.post({ action: 'iaMemoire', op: 'lire' }, { secours: false }).then(dessiner).catch(function (e) { AMX.vider(corps); corps.appendChild(h('p', { text: AMX.erreurTexte(e) })); });
+    return m;
+  }
+
   function messagesPourServeur() {
     return etat.messages.filter(function (m) { return !m.erreur; }).slice(-MAX_ENVOYES).map(function (m) { return { role: m.role, content: m.content }; });
   }
@@ -158,11 +266,12 @@
     el.saisie.value = ''; el.saisie.style.height = 'auto';
     etat.messages.push({ role: 'user', content: t.slice(0, 4000) });
     etat.enCours = true; garder(); rendre();
-    var contexte = { page: pageOuverte(), source: 'site', articles: articlesProches(t) };
-    AMX.post({ action: 'iaDiscuter', messages: messagesPourServeur(), contexte: contexte }, { delai: 120000 }).then(function (r) {
+    var contexte = contexteDe(t);
+    AMX.post({ action: 'iaDiscuter', messages: messagesPourServeur(), contexte: contexte }, { delai: 240000, secours: false }).then(function (r) {
       if (scriptPasAJour(r)) throw new Error('Le script n\'est pas à jour : redéployez-le (Ia.gs, Einstein AI).');
       if (!r || r.ok === false || r.refuse) throw new Error((r && r.erreur) || 'Einstein AI n\'a pas pu répondre.');
-      etat.messages.push({ role: 'assistant', content: r.texte });
+      etat.messages.push({ role: 'assistant', content: r.texte, outils: Array.isArray(r.outils) ? r.outils.slice(0, 6) : undefined,
+        actions: Array.isArray(r.actions) ? r.actions.slice(0, 3).map(function (a) { return Object.assign({ etat: '' }, a); }) : undefined, memoire: r.memoire || undefined });
       if (typeof r.reste === 'number') etat.reste = r.reste;
     }).catch(function (e) {
       etat.messages.push({ role: 'assistant', content: AMX.erreurTexte(e), erreur: true });
@@ -194,6 +303,14 @@
     var css = [
       '.maxai-avatar { display: inline-flex; align-items: center; justify-content: center; flex: none; padding: 0; border-radius: 50%; overflow: hidden; background: #fff; border: 2px solid var(--vert); cursor: pointer; vertical-align: middle; }',
       'span.maxai-avatar { cursor: default; }',
+      '.maxai-sources { margin-top: 6px; font-size: 12px; color: var(--encre-3); }',
+      '.maxai-action { margin-top: 10px; padding: 10px 12px; border: 1px solid var(--vert); border-radius: 10px; background: var(--vert-clair); }',
+      '.maxai-action.ignore { opacity: .6; border-color: var(--trait); background: transparent; }',
+      '.maxai-action-texte { font-weight: 600; margin-bottom: 8px; }',
+      '.maxai-action-boutons { display: flex; gap: 8px; flex-wrap: wrap; }',
+      '.maxai-action-etat { font-size: 13px; color: var(--vert-fonce); }',
+      '.maxai-note { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--trait); }',
+      '.maxai-note-texte { flex: 1; }',
       '.maxai-avatar img { width: 100%; height: 100%; object-fit: cover; display: block; }',
       '.maxai-avatar.sans-image { background: var(--vert); }',
       '.maxai-avatar .mono { color: #fff; font-weight: 800; font-size: 12px; letter-spacing: .04em; }',
@@ -245,7 +362,7 @@
   }
 
   // Déconnexion (AMX.deconnecter) : la discussion de l'ancienne personne disparaît de l'onglet.
-  function vider() { etat.messages = []; etat.reste = null; try { sessionStorage.removeItem(CLE); } catch (e) {} fermer(); if (el.panneau) rendre(); }
+  function vider() { etat.messages = []; etat.reste = null; try { sessionStorage.removeItem(CLE); localStorage.removeItem(CLE); } catch (e) {} fermer(); if (el.panneau) rendre(); }
   AMX.maxai = { avatar: avatar, ouvrir: ouvrir, fermer: fermer, vider: vider, articlesProches: articlesProches };
   styles();
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', poserBulle); else poserBulle();

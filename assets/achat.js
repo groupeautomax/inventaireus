@@ -264,23 +264,6 @@
   };
 
   Fiche.prototype.etat = function (texte) { this.elEtat.textContent = texte; };
-  /* 26 nov. (SD7763DE93C, Louis Prassinos, Hyundai : « dans Inventaire › Fiche d'achat, je ne trouve pas comment envoyer au service une
-  demande de travaux pour mettre en préparation un véhicule destiné au Detail ») : dès que la fiche est enregistrée avec la destination
-  Detail, un bouton « Envoyer au service (demande de travaux) » sous l'état — la même fenêtre que le suivi service (lavage, inspection,
-  mécanique…, budget, urgence) ; la puce BT du registre Detail suit. Le directeur doit avoir accepté le véhicule au détail (règle du
-  suivi) : sinon le serveur le dit. */
-  Fiche.prototype.proposerService = function (vin) {
-  var self = this, el = this.elService; if (!el) return;
-  AMX.vider(el);
-  if (!(AMX.demandes && AMX.demandes.demander) || valeur('f-destination') !== 'DETAIL') return;
-  var dem = null; try { dem = AMX.demandes.parVin(vin); } catch (e) { dem = null; }
-  var libEtat = dem ? AMX.demandes.libelle(dem.etat) + (dem.btNo ? ' · BT ' + dem.btNo : '') : '';
-  var v = { vin: vin, modele: [valeur('f-annee').trim(), valeur('f-marque').trim(), valeur('f-modele').trim()].filter(Boolean).join(' '), stock: valeur('f-stock').trim(), compagnie: valeur('f-compagnie') };
-  el.appendChild(h('span.doux.petit', { text: dem ? 'Demande de travaux : ' + libEtat + '. ' : 'Véhicule destiné au Detail : ' }));
-  if (!dem || dem.etat === 'envoyee' || dem.etat === 'retournee' || dem.etat === 'annulee') {
-  el.appendChild(h('button.btn.petit.primaire', { type: 'button', html: (I.outils || '') + '<span>' + (dem && dem.etat !== 'annulee' ? 'Corriger la demande au service' : 'Envoyer au service (demande de travaux)') + '</span>', title: 'Demande de travaux au service : lavage, inspection, mécanique, carrosserie, esthétique, photos — le service répond avec un no de BT', onclick: function () { var p = AMX.demandes.demander(v); if (p && p.then) p.then(function (ok) { if (ok) self.proposerService(vin); }, function () {}); } }));
-  }
-  };
 
   /* --------------------------- Construction ---------------------------- */
   Fiche.prototype.construire = function () {
@@ -289,13 +272,14 @@
 
     // En-tête
     this.elEtat = h('p', { text: 'Entrez un NIV pour charger une fiche existante ou en créer une nouvelle.' });
-    this.elService = h('div.achat-service.noprint', { style: { marginTop: '6px', display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' } }); /* 26 nov. (SD7763DE93C) : « Envoyer au service » après l'enregistrement d'une fiche Detail */
     this.elDateImpression = h('div.achat-print-only.doux.petit');
     this.btnEnregistrer = h('button.btn.primaire', { type: 'button', html: I.ok + '<span>Enregistrer</span>', onclick: function () { self.enregistrer(); } });
     var entete = h('div.entete-page', [
       h('div', { style: { minWidth: 0 } }, [
         h('img.achat-print-only', { src: 'assets/logo.png', alt: 'Groupe Automax' }),
-        h('h1', 'Fiche d\'achat'), this.elEtat, this.elService, this.elDateImpression
+        h('h1', 'Fiche d\'achat'),
+        this.elEtat,
+        this.elDateImpression
       ]),
       h('div.actions.noprint', (AMX.ui2 && AMX.ui2())
         /* v134 (nouvelle interface) : « Enregistrer » seul ; Imprimer et Réinitialiser dans « … ». */
@@ -374,9 +358,12 @@
           h('textarea#f-dommages.achat-dommages', { rows: '4', placeholder: 'Hood\nFront Bumper\nTires / Rims…' })])
       ]),
       this.elDommagesListe,
-      this.elFicheEblock,
-      this.elOpenlane
+      this.elFicheEblock
     ]);
+    // 30 nov. : la carte eBlock ne sert que pour un véhicule acheté sur eBlock.
+    this.carteEblock = provenance;
+    new MutationObserver(function () { self.majCarteEblock(); }).observe(this.elFicheEblock, { childList: true });
+    var carteOpenlane = carte('Valeurs OpenLane', [this.elOpenlane]);
 
     // Coûts (inclut Frais et ajustements)
     this.elCoutantInline = h('b#s-coutant-inline.num', '0,00 $');
@@ -478,14 +465,14 @@
       this.elTransport
     ]);
 
-    this.elFiche = h('div.achat-fiche', [identification, provenance, couts, statut, vente, this.carteVente, release, livraison]);
+    this.elFiche = h('div.achat-fiche', [identification, provenance, couts, carteOpenlane, statut, vente, this.carteVente, release, livraison]);
     var note = h('p.doux.petit.noprint.achat-note', 'Le coûtant total additionne tous les champs de coûts et les PAD cochés. Le prix de vente retenu dépend de la destination : prix de vente estimé (É.-U.), wholesale (Canada) ou prix détail (Detail).');
 
     this.elPage = h('div.page.etroite.achat-page', [entete, lookup, this.elEval, this.elVerrou, resume, this.elFiche, note]);
     this.conteneur.appendChild(this.elPage);
 
     // Liaisons : tout changement recalcule ; la destination bascule les blocs.
-    this.elFiche.addEventListener('input', function (e) { self.recalculer(); if (e.target && (e.target.id === 'f-eblock' || e.target.id === 'f-dommages')) self.rendreEblock(); });
+    this.elFiche.addEventListener('input', function (e) { self.recalculer(); if (e.target && (e.target.id === 'f-eblock' || e.target.id === 'f-dommages')) self.rendreEblock(); if (e.target && e.target.id === 'f-fournisseur') self.majCarteEblock(); });
     this.elFiche.addEventListener('change', function (e) {
       if (e.target && e.target.id === 'f-destination') self.basculerExport(); else self.recalculer();
       if (e.target && /^f-release|^c-vehiculepaye$/.test(e.target.id)) {
@@ -696,6 +683,16 @@
       this.elDommagesListe.appendChild(h('li.achat-dommages-titre', { text: nDom + ' dommage' + (nDom > 1 ? 's' : '') + ' répertorié' + (nDom > 1 ? 's' : '') + ' sur eBlock' }));
       dommages.forEach(function (d) { this.elDommagesListe.appendChild(h('li', { text: d })); }, this);
     }
+    this.majCarteEblock();
+  };
+
+  // Carte « Rapport d'état eBlock » montrée seulement quand le véhicule vient d'eBlock.
+  Fiche.prototype.majCarteEblock = function () {
+    if (!this.carteEblock) return;
+    var v = function (id) { return el(id) ? String(el(id).value || '').trim() : ''; };
+    var oui = this.source === 'eblock' || !!v('f-eblock') || !!v('f-dommages') || /eblock/i.test(v('f-fournisseur')) ||
+      (this.elFicheEblock && this.elFicheEblock.childNodes.length > 0);
+    this.carteEblock.classList.toggle('cache', !oui);
   };
 
   Fiche.prototype.viderFormulaire = function () {
@@ -962,7 +959,7 @@
       self.rendreTransport(vin);
       self.rendreRelease(vin);
       self.rendreVente(vin);
-      if (typeof AMX.openlaneBloc === 'function') { AMX.vider(self.elOpenlane); var zoneOl = h('div'); self.elOpenlane.appendChild(h('div.section-titre', { style: { marginBottom: '6px' } }, 'Valeurs OpenLane')); self.elOpenlane.appendChild(zoneOl); AMX.openlaneBloc(vin, zoneOl, { km: AMX.kmValide(valeur('f-km')) || undefined, source: 'achat', compagnie: String(valeur('f-compagnie') || '').toUpperCase(), previsionComplete: true }).catch(function () {}); }
+      if (typeof AMX.openlaneBloc === 'function') { AMX.vider(self.elOpenlane); var zoneOl = h('div'); self.elOpenlane.appendChild(zoneOl); AMX.openlaneBloc(vin, zoneOl, { km: AMX.kmValide(valeur('f-km')) || undefined, source: 'achat', compagnie: String(valeur('f-compagnie') || '').toUpperCase(), previsionComplete: true }).catch(function () {}); }
       history.replaceState(null, '', AMX.lien('achat', '', { vin: vin }));
       var taches = [self.verifierVerrouillage(vin, true)];
       if (vin.length >= 11) taches.push(self.decoderVin(vin));
@@ -1170,7 +1167,6 @@
         self.vinCourant = vin; self.vinCharge = vin; self.nouvelle = false;
         self.etat('Fiche enregistrée le ' + quand + ' — Stock # et coûtant synchronisés avec le registre.');
         AMX.toast('Fiche enregistrée (NIV …' + fin6(vin) + ')', 'ok');
-        self.proposerService(vin); /* 26 nov. (SD7763DE93C) */
         history.replaceState(null, '', AMX.lien('achat', '', { vin: vin }));
         // Le registre a changé (stock, coûtant, fiche existante) : on rafraîchit la feuille concernée.
         var v = AMX.inventaire.parVin(vin);

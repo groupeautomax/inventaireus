@@ -99,6 +99,8 @@
       '.acc-imp-leg { font-size: 13px; color: var(--encre-3); margin: 0 0 10px; }',
       '.acc-imports { margin-top: 14px; scroll-margin-top: 84px; } .acc-imports.carte { padding: 16px; border-radius: 14px; } .acc-imports h2 { font-size: 16px; margin: 0; }',
       '@media (max-width: 640px) { .acc-imp { grid-template-columns: 10px minmax(0, 1fr); gap: 8px; } .acc-imp .act { grid-column: 2; } }',
+      '.acc-imp.cliquable { cursor: pointer; } .acc-imp.cliquable:hover { box-shadow: 0 0 0 2px var(--vert-clair, #dff3e7); } .acc-imp button.lien { background: none; border: 0; padding: 0; color: var(--vert-fonce, #006b32); font: inherit; text-decoration: underline; cursor: pointer; }',
+      '.acc-impf p { margin: 0 0 8px; font-size: 15px; } .acc-impf-mode { color: var(--encre-3); } .acc-impf-liste { display: grid; gap: 8px; margin: 10px 0; } .acc-impf-l { display: grid; grid-template-columns: 12px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 10px 12px; border: 1px solid var(--ligne); border-left: 4px solid var(--vert); border-radius: 10px; } .acc-impf-l.rouge { border-left-color: var(--rouge); } .acc-impf-l .pt { width: 10px; height: 10px; border-radius: 50%; background: var(--vert); } .acc-impf-l.rouge .pt { background: var(--rouge); } .acc-impf-l .d { color: var(--encre-3); font-size: 14px; } .acc-impf-note { color: var(--encre-3); }',
       '.acc-bas { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 14px; } @media (max-width: 820px) { .acc-bas { grid-template-columns: 1fr; } }',
       '.acc-bas .carte { border-radius: 14px; } .acc-bas .section-titre { font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--encre-3); font-weight: 600; }',
       '.acc-depart-ligne { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; } .acc-depart-ligne select { max-width: 100%; }',
@@ -395,14 +397,39 @@
           var x = im.cies[c];
           return h('span.imp-cie.' + (x.etat === 'fait' ? 'vert' : 'rouge'), { title: (COURT_CIE[c] || c) + ' : ' + detailImp(x) }, [h('i'), COURT_CIE[c] || c, h('small', { text: x.rien ? 'rien à importer' : (x.etat === 'fait' ? quandImp(x.le) : (x.jamais ? 'jamais fait' : 'à faire (' + quandImp(x.le) + ')')) })]);
         }));
-    return h('div.acc-imp.' + (rouge ? 'rouge' : 'vert'), { role: 'listitem', title: im.quoi + ' — ' + im.cadence + '.' }, [
+    /* 30 nov. (Maxime) : un clic sur la ligne ouvre toute l'info ici, sans quitter l'Accueil */
+    var ouvrir = function (e) { if (e && e.target && e.target.closest && e.target.closest('a[href^="http"]')) return; if (e) e.preventDefault(); fenetreImport(l); };
+    return h('div.acc-imp.cliquable.' + (rouge ? 'rouge' : 'vert'), { role: 'listitem', tabindex: '0', title: im.quoi + ' — ' + im.cadence + '. Cliquez pour tout voir.', onclick: ouvrir, onkeydown: function (e) { if (e.key === 'Enter' || e.key === ' ') ouvrir(e); } }, [
       h('span.pt', { 'aria-label': rouge ? 'À faire' : 'Fait' }),
       h('div.txt', [h('div.t', [h('span', { text: im.nom }), h('span.mode', { text: (MODES_IMP[im.mode] || '') + ' · ' + im.cadence })]), etat]),
       h('div.act', [
         rouge && portail && im.mode !== 'auto' ? h('a.btn.petit' + (rouge ? '.primaire' : ''), { href: portail, target: '_blank', rel: 'noopener', text: 'Faire l\'import' }) : null,
-        lien ? h('a.lien', { href: lien, text: rouge && im.mode !== 'auto' ? 'Montre-moi comment' : 'Comment faire', title: 'Outils › Imports : les étapes en images, le favori à cliquer' }) : null
+        h('button.lien', { type: 'button', text: rouge && im.mode !== 'auto' ? 'Montre-moi comment' : 'Détails', onclick: ouvrir })
       ])
     ]);
+  }
+  function fenetreImport(l) {
+    var im = l.im, codes = l.codes.slice(), cieTuto = l.rouges[0] || (codes.length === 1 ? codes[0] : '');
+    var portailDe = function (c) { return typeof im.portail === 'string' ? im.portail : ((im.portail || {})[c] || ''); };
+    var etapes = !!(AMX.tutoImport && AMX.tutoImport.aDesEtapes && AMX.tutoImport.aDesEtapes(im.id, cieTuto));
+    var lignes = codes.map(function (c) {
+      var x = im.cies[c] || {}, fait = x.etat === 'fait', p = portailDe(c);
+      return h('div.acc-impf-l.' + (fait ? 'vert' : 'rouge'), [
+        h('span.pt'),
+        h('div', [h('b', { text: c === '*' ? 'Tout le groupe' : (COURT_CIE[c] || c) }), h('div.d', { text: detailImp(x) + (fait && x.avant ? ' · à refaire d\'ici ' + jourImp(x.avant) : '') })]),
+        !fait && p && im.mode !== 'auto' ? h('a.btn.petit.primaire', { href: p, target: '_blank', rel: 'noopener', text: 'Faire l\'import' }) : null
+      ]);
+    });
+    var corps = h('div.acc-impf', [
+      h('p', { text: im.quoi + ' — ' + im.cadence + '.' }),
+      h('p.acc-impf-mode', { text: MODES_IMP[im.mode] || '' }),
+      h('div.acc-impf-liste', lignes),
+      etapes ? h('p.acc-impf-note', { text: 'Pas sûr de la marche à suivre ? « Montre-moi comment » donne les étapes une à une, avec le favori à cliquer.' }) : null
+    ]);
+    var b = [];
+    if (etapes) b.push({ texte: 'Montre-moi comment', classe: 'primaire', action: function () { setTimeout(function () { AMX.tutoImport.ouvrir(im.id, cieTuto); }, 50); } });
+    b.push({ texte: 'Fermer', classe: etapes ? 'fantome' : 'primaire' });
+    AMX.modale({ titre: im.nom, corps: corps, boutons: b, proteger: false, classe: 'acc-impf-voile' });
   }
   function carteImports(cie, classe) {
     if (!voitImports()) return null;

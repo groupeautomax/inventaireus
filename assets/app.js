@@ -1205,6 +1205,7 @@
       { id: 'occasion', titre: 'Occasion', hub: true, icone: 'voiture', couleur: 'bleu', desc: 'L\'inventaire d\'occasion et ses outils : choisissez une page.' },   /* neutre : un vendeur n'y voit que deux tuiles */
       { id: 'usage', titre: 'Inventaire occasion', de: 'inventaire', onglet: 'usage', parent: 'occasion', icone: 'voiture', couleur: 'vert', desc: 'Les registres É.-U., Canada et Detail : statut, # stock, coût, photos, rapports.' },
       { id: 'analyse', titre: 'Analyse', de: 'analyse', onglet: '', parent: 'occasion', icone: 'resultat', couleur: 'bleu', desc: 'Le prix de chaque occasion face au marché : % du marché, rang, jours, conseil.' },   /* 24 oct. : façon vAuto (analyse-usage.js) */
+      { id: 'topvendeurs', titre: 'Top vendeurs', de: 'topvendeurs', onglet: '', parent: 'occasion', cle: 'inventaire/analyse', icone: 'resultat', couleur: 'vert', desc: 'Les occasions qui se vendent le plus chez tous les concessionnaires dans 150 km : vendus, jours pour vendre, prix moyen, nos ventes à côté.' },   /* 30 nov. : Top seller de Torque, marché entier (top-vendeurs.js, TopVendeurs.gs) */
       /* 18 nov. (Maxime : « je veux que Marché par région soit une partie prenante d'une évaluation plutôt qu'un onglet différent ;
          je ne veux pas que ce soit une analyse distincte ») : plus d'onglet. Toute l'analyse est dans l'évaluation d'un véhicule
          (tuile « Marché par région », evaluation.js › AMX.marcheRegion.fiche). L'entrée reste, hors de tous les menus, pour la clé

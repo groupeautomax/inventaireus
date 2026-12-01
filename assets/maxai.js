@@ -271,6 +271,12 @@
       AMX.vider(corps);
       if (!r || !r.iaMemoire) { corps.appendChild(h('p', { text: 'Le script n\'est pas à jour : redéployez-le (EinsteinOutils.gs).' })); return; }
       corps.appendChild(h('p.doux', { text: 'Dites à Einstein « retiens que… » ou « oublie que… ». Vos notes personnelles ne sont vues que par vous ; les notes d\'une concession, par tous ceux qui la voient' + (r.peutConcession ? ' (vous pouvez en ajouter : vous êtes à la direction).' : ' (seule la direction en ajoute).') }));
+      if (r.savoir && r.savoir.blocs && r.savoir.blocs.length) {
+        corps.appendChild(h('details.maxai-savoir', [
+          h('summary', { text: 'Ce qu\'Einstein sait de votre métier (' + r.savoir.blocs.length + ' sujets, sources publiques, mis à jour le ' + r.savoir.maj + ')' }),
+          h('div', r.savoir.blocs.map(function (b) { return h('div.maxai-savoir-bloc', [h('b', { text: b.titre }), h('p', { text: b.texte, style: 'white-space:pre-line;margin:4px 0 10px' })]); }))
+        ]));
+      }
       if (!r.notes.length) { corps.appendChild(h('p', { text: 'Aucune note pour l\'instant.' })); return; }
       r.notes.forEach(function (n) {
         corps.appendChild(h('div.maxai-note', [

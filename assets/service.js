@@ -104,7 +104,7 @@
   /* ----------------------- Demandes de travaux (AMX.demandes) -------------------
      Cache partagé par le service, le registre Detail (puces) et la fiche du véhicule. */
   var DEM_ETATS = { envoyee: { libelle: 'Envoyée au service', couleur: 'ambre', puce: 'attention' }, approuvee: { libelle: 'BT approuvé', couleur: 'vert', puce: 'ok' }, retournee: { libelle: 'Retournée (question du service)', couleur: 'rouge', puce: 'alerte' }, annulee: { libelle: 'Annulée', couleur: 'gris', puce: '' } };
-  var DEM_TRAVAUX = [{ id: 'lavage', libelle: 'Lavage' }, { id: 'inspection', libelle: 'Inspection / safety' }, { id: 'mecanique', libelle: 'Mécanique' }, { id: 'carrosserie', libelle: 'Carrosserie' }, { id: 'esthetique', libelle: 'Esthétique' }, { id: 'photos', libelle: 'Photos' }, { id: 'autre', libelle: 'Autre' }];
+  var DEM_TRAVAUX = [{ id: 'lavage', libelle: 'Lavage' }, { id: 'inspection', libelle: 'Inspection / safety' }, { id: 'mecanique', libelle: 'Mécanique' }, { id: 'carrosserie', libelle: 'Carrosserie' }, { id: 'esthetique', libelle: 'Esthétique' }, { id: 'photos', libelle: 'Photos' }, { id: 'rappels', libelle: 'Vérifier les rappels' }, { id: 'autre', libelle: 'Autre' }];
   var demCache = { rep: null, quand: 0, promesse: null };
   (function () { var o = AMX.cacheLocal && AMX.cacheLocal.lire('demandes', 7 * 86400000); if (o && o.donnees && Array.isArray(o.donnees.demandes)) { demCache.rep = o.donnees; demCache.quand = 0; } })();
   AMX.demandes = {
@@ -1090,7 +1090,7 @@
     var retouche = !!opts.retouche;
     var travaux = AMX.demandes.travaux();
     var coches = {};
-    (existante ? existante.travaux : (retouche ? ['lavage'] : ['lavage', 'inspection'])).forEach(function (t) { coches[t] = true; });
+    (existante ? existante.travaux : (retouche ? ['lavage'] : ['lavage', 'inspection', 'rappels'])   /* 3 déc. (SE5079E60D3) : rappels cochés d'office */).forEach(function (t) { coches[t] = true; });
     var cases = h('div.svc-travaux');
     var champAutre = h('input.saisie', { type: 'text', placeholder: 'Précisez (ex. : essuie-glaces, tapis)', maxlength: 300, value: existante ? existante.autre || '' : '' });
     var inputs = {};

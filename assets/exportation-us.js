@@ -46,7 +46,7 @@
     '.exu-carte .nbph { position: absolute; top: 10px; right: 10px; background: rgba(0,0,0,.6); color: #fff; font-size: 12px; font-weight: 700; border-radius: 999px; padding: 2px 8px; }',
     '.exu-carte .tx { padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 3px; } .exu-carte .tx b { font-size: 15px; } .exu-carte .tx .s { color: var(--encre-3); font-size: 12.5px; }',
     '.exu-carte .tx .mono, .exu-mono { font-family: var(--mono); font-size: 12px; }',
-    '.exu-barre-bas { position: sticky; bottom: 0; z-index: 5; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; background: var(--carte); border: 1px solid var(--ligne); border-radius: 14px; padding: 12px 14px; box-shadow: 0 -4px 18px rgba(0,0,0,.08); margin-top: -76px; }',
+    '.exu-barre-bas { position: sticky; bottom: 0; z-index: 5; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; background: var(--carte); border: 1px solid var(--ligne); border-radius: 14px; padding: 12px 80px 12px 14px; box-shadow: 0 -4px 18px rgba(0,0,0,.08); margin-top: -76px; }',
     '.exu-barre-bas .n { font-weight: 800; font-size: 16px; margin-right: auto; }',
     '.exu-barre-bas select.saisie { width: auto; min-width: 170px; flex: 0 1 220px; }',
     '@media (max-width: 640px) { .exu-barre-bas { padding: 10px 66px 10px 10px; gap: 8px; } .exu-barre-bas .n { width: 100%; font-size: 15px; } .exu-barre-bas select.saisie { flex: 1 1 140px; min-width: 0; } }',

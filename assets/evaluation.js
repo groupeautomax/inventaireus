@@ -961,6 +961,14 @@
       return h('option', { value: k, selected: k === 'stemarie' ? true : undefined, text: concessionsEval[k] });
     }));
     var cConcession = h('div.champ', [h('label', { 'for': 'e-concession', text: 'Concession' }), this.elConcession]);
+    /* 3 déc. (S4F7073D859, Marc-André Mongeon : « une petite place pour copier le NIV au lieu de le surligner ») : bouton Copier
+       dans l'étiquette du NIV, qui copie le NIV en majuscules. */
+    (function (champNiv) {
+      var lbl = champNiv.el.querySelector('label');
+      if (!lbl) return;
+      lbl.appendChild(h('button.lien-btn.niv-copier', { type: 'button', title: 'Copier le NIV', text: 'Copier', style: { marginLeft: '8px', fontSize: '11px', fontWeight: '600', background: 'none', border: '0', padding: '0', color: 'var(--accent, #2563eb)', cursor: 'pointer' },
+        onclick: function (ev) { ev.preventDefault(); var v = String(champNiv.input.value || '').trim().toUpperCase(); if (!v) { AMX.toast('Aucun NIV à copier', 'attention'); return; } AMX.copier(v, 'NIV copié'); } }));
+    })(cNiv);
     this.elNiv = cNiv.input; this.elMarque = cMarque.input; this.elModele = cModele.input; this.elVersion = cVersion.input;
     this.elAnnee = cAnnee.input; this.elKm = cKm.input;
     /* 20 nov. : chercher sans NIV — listes de choix (marques, modèles et versions du marché) et bouton sous les cases. */
@@ -3911,7 +3919,11 @@
         h('tr', [h('th', 'NIV'), h('td.mono', { text: this.vinCourant || this.elNiv.value.trim().toUpperCase() || '—' })]),
         h('tr', [h('th', 'Kilométrage'), h('td', { text: km !== null ? fmtKm(km) : '—' })]),
         /* 26 nov. (SCB22B1F56D, Eric Morin, VW : « quand on imprime l'évaluation, avoir la couleur extérieure » ; S8AE9E8F145 : la transmission) */
-        this.elCouleurExt.value.trim() ? h('tr', [h('th', 'Couleur'), h('td', { text: this.elCouleurExt.value.trim() + (this.elCouleurInt.value.trim() ? ' · intérieur ' + this.elCouleurInt.value.trim() : '') })]) : null,
+        /* 3 déc. (S3E7FCF652E, Eric Morin, VW : « quand on imprime l'offre d'achat la couleur n'est pas inscrite ») : la ligne
+           Couleur s'imprime toujours ; sans couleur inscrite dans l'état du véhicule, une ligne vide à remplir à la main. */
+        h('tr', [h('th', 'Couleur'), this.elCouleurExt.value.trim()
+          ? h('td', { text: this.elCouleurExt.value.trim() + (this.elCouleurInt.value.trim() ? ' · intérieur ' + this.elCouleurInt.value.trim() : '') })
+          : h('td', { text: '______________________________' })]),
         this.elTransmission.value ? h('tr', [h('th', 'Transmission'), h('td', { text: this.elTransmission.value === 'manuelle' ? 'Manuelle' : 'Automatique' })]) : null,
         h('tr', [h('th', 'Concession'), h('td', { text: c.nomOfficiel || c.nom || AMX.CONCESSIONS_TOUTES[this.elConcession.value] || '' })])
       ])]),

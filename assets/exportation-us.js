@@ -72,6 +72,10 @@
     '.exu-doc { display: inline-flex; gap: 6px; align-items: center; border: 1px solid var(--ligne); border-radius: 10px; padding: 5px 8px; font-size: 13px; }',
     '.exu-doc.ok { border-color: var(--vert); background: var(--vert-clair); } .exu-doc.manque { border-color: var(--ambre-bg); background: #FFF8EC; }',
     '.exu-doc b { font-family: var(--mono); font-size: 12px; } .exu-doc label { display: inline-flex; gap: 4px; align-items: center; font-size: 12px; color: var(--encre-2); }',
+    '.exu-doc .src { font-size: 11.5px; color: var(--vert-fonce); font-weight: 700; }',
+    '.exu-auto { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; border: 1px solid var(--ligne); background: var(--carte); border-radius: 12px; padding: 10px 14px; font-size: 13.5px; }',
+    '.exu-auto .adr { font-family: var(--mono); font-weight: 700; } .exu-auto .s { color: var(--encre-3); flex: 1 1 260px; }',
+    '.exu-verifier { border: 1px solid var(--ambre-bg); background: #FFF8EC; border-radius: 10px; padding: 8px 10px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 13.5px; }',
     '.exu-texte { width: 100%; min-height: 120px; font-family: var(--mono); font-size: 12px; white-space: pre; }',
     '.exu-apercu dl { display: grid; grid-template-columns: 90px 1fr; gap: 4px 10px; margin: 0 0 10px; font-size: 13px; } .exu-apercu dt { color: var(--encre-3); } .exu-apercu dd { margin: 0; word-break: break-word; }',
     '.exu-apercu pre { background: var(--carte-2); border: 1px solid var(--ligne); border-radius: 10px; padding: 10px; max-height: 300px; overflow: auto; font-size: 12px; white-space: pre-wrap; }',
@@ -288,6 +292,7 @@
       chiffre('frontiere', nbEtape('frontiere'), 'À passer la frontière'),
       chiffre('originaux', nbEtape('originaux'), 'Originaux à envoyer (LAZR)', nbEtape('originaux') ? 'ambre' : '')
     ]));
+    var carte = this.carteAuto(); if (carte) c.appendChild(carte);
     if (!liste.length) {
       c.appendChild(h('div.exu-vide', [h('p', { text: this.rep.loads.length ? 'Aucune load ne correspond.' : 'Aucune load encore.' }), h('button.btn.primaire', { type: 'button', text: '+ Nouvelle load', onclick: function () { self.aller({ voir: 'nouvelle' }); } })]));
       return;
@@ -354,6 +359,7 @@
         h('span', [
           impDuRegistre(x) ? h('span.exu-puce.' + (impDuRegistre(x) === 'DIRECT' ? 'direct' : 'dent'), { text: IMPORTATEURS[impDuRegistre(x)] }) : null,
           x.enregistrement === 'oui-mauvais' ? h('span.exu-puce.rouge', { text: 'Enregistrement au mauvais nom' }) : (/^oui/.test(x.enregistrement || '') ? h('span.exu-puce.ok', { text: 'Enregistrement reçu' }) : h('span.exu-puce.ambre', { text: 'Enregistrement à recevoir' })),
+          x.docsAttente ? h('span.exu-puce.ok', { text: (x.docsAttente.reg ? (x.docsAttente.bos ? 'REG et contrat reçus' : 'REG reçu') : 'Contrat reçu') + ' par courriel', title: 'Reçu à l\'adresse des numérisations : il s\'attache tout seul quand le véhicule entre dans une load.' }) : null,
           x.load ? h('span.exu-puce', { text: 'Dans ' + x.load }) : null
         ])
       ])
@@ -404,6 +410,47 @@
     b.appendChild(btn);
   };
 
+  /* ---------- les courriels lus tout seuls (ExportationCourriel.gs) ---------- */
+  VueExport.prototype.adresseAuto = function () { var a = this.rep && this.rep.auto; return a && a.adresse ? a.adresse : ''; };
+  VueExport.prototype.lireCourriels = function (bouton) {
+    var self = this;
+    if (bouton) { bouton.disabled = true; bouton.textContent = 'Lecture des courriels…'; }
+    return post({ action: 'exuCourrielsLire' }, { delai: 240000 }).then(function (r) {
+      AMX.toast(r.message || 'Courriels lus.', 'ok');
+      if (r.erreurs && r.erreurs.length) AMX.toast(r.erreurs[0], 'erreur');
+      return charger(true);
+    }).then(function () { if (!self.detruit) self.rendre(); }, function (e) {
+      AMX.toast(e.message, 'erreur');
+      if (bouton) { bouton.disabled = false; bouton.textContent = 'Lire les courriels maintenant'; }
+    });
+  };
+  VueExport.prototype.carteAuto = function () {
+    var self = this, a = this.rep && this.rep.auto;
+    if (!a || !a.adresse) return null;
+    var btn = h('button.btn.petit', { type: 'button', text: 'Lire les courriels maintenant' });
+    btn.addEventListener('click', function () { self.lireCourriels(btn); });
+    var dernier = a.le ? 'Dernière lecture : ' + (AMX.fmtDate ? AMX.fmtDate(a.le, true) : a.le.slice(0, 16)) + (a.docs || a.paps ? ' (' + [a.docs ? a.docs + ' document(s) classé(s)' : '', a.paps ? a.paps + ' PAPS' : ''].filter(Boolean).join(', ') + ')' : '') : 'Pas encore lue.';
+    return h('div.exu-auto', [
+      h('span', ['Numérisations et réponses de Transgestion : ', h('span.adr', { text: a.adresse })]),
+      h('button.btn.petit.fantome', { type: 'button', text: 'Copier', onclick: function () { AMX.copier(a.adresse, 'Adresse copiée'); } }),
+      h('span.s', { text: 'Lue toute seule aux 10 minutes quand une load est en cours, sinon aux 30. Un document d\'un véhicule pas encore dans une load est gardé : il s\'attache tout seul quand la load est créée. ' + dernier }),
+      a.attente ? h('button.btn.petit.fantome', { type: 'button', text: a.attente + ' document(s) gardé(s) en attente d\'une load', onclick: function () { self.voirAttente(); } }) : null,
+      btn
+    ]);
+  };
+  /* Les documents reçus pour des véhicules qui ne sont dans aucune load. */
+  VueExport.prototype.voirAttente = function () {
+    var a = (this.rep && this.rep.auto) || {}, liste = a.attenteListe || [];
+    var corps = h('div', [
+      h('p', { text: 'Ces documents sont arrivés à ' + (a.adresse || 'l\'adresse des numérisations') + ' pour des véhicules qui ne sont dans aucune load en cours. Ils sont gardés dans le dossier privé et s\'attachent tout seuls quand le véhicule entre dans une load (création ou « Ajouter des véhicules »).' }),
+      liste.length ? h('div.exu-journal', liste.map(function (d) {
+        return h('div', [h('span.d', { text: (d.recuLe || '').slice(0, 10) }), (d.type === 'bos' ? 'Contrat' : 'Enregistrement') + ' — ' + [d.modele, d.stock ? '# ' + d.stock : '', nomCie(d.cie)].filter(Boolean).join(' · ') + ' — ', h('span.exu-mono', { text: d.vin })]);
+      })) : h('p', { text: 'Aucun document.' }),
+      a.attente > liste.length ? h('p.s', { text: 'Et ' + (a.attente - liste.length) + ' autre(s).' }) : null
+    ]);
+    AMX.modale({ titre: 'Documents gardés en attente d\'une load', corps: corps, boutons: [{ texte: 'Fermer', classe: 'primaire' }] });
+  };
+
   /* ---------- une load ---------- */
   VueExport.prototype.rendreLoad = function () {
     var self = this, c = this.elCorps;
@@ -417,6 +464,7 @@
     var menu = [];
     if (l.etat !== 'annulee' && !l.papsDemandeLe) menu.push({ texte: 'Ajouter des véhicules', action: function () { self.ajouterVehicules(l); } });
     if (l.etat !== 'annulee') menu.push({ texte: 'Relire le décodeur (NHTSA)', action: function () { self.agir({ action: 'exuDecoder', id: l.id }); } });
+    if (l.etat !== 'annulee' && !l.terminee && this.adresseAuto()) menu.push({ texte: 'Lire les courriels maintenant', action: function () { self.lireCourriels(); } });
     if (l.etat !== 'annulee' && !l.frontiereLe) menu.push({ texte: 'Annuler la load…', action: function () { self.annuler(l); } });
     if (menu.length && AMX.menuActions) actions.push(AMX.menuActions(menu));
     c.appendChild(h('div.exu-tete', [
@@ -440,25 +488,39 @@
     var boite = h('div.exu-prochaine' + (l.terminee ? '.fini' : ''));
     var titre = function (t, p) { boite.appendChild(h('h3', { text: t })); if (p) boite.appendChild(h('p', { text: p })); };
     if (l.courante === 'documents') {
-      var noms = l.docsDemandes.map(function (t) { return t === 'bos' ? 'contrat (BOS…)' : 'enregistrement (REG…)'; }).join(' et ');
-      titre('Numériser les documents', 'Pour chaque véhicule, déposez le ' + noms + ' plus bas — ScanAutomax le renomme tout seul — ou cochez « sur papier ». Il en reste ' + l.docsManquants + '.');
+      var noms = l.docsDemandes.map(function (t) { return t === 'bos' ? 'le contrat (BOS…)' : 'l\'enregistrement (REG…)'; }).join(' et ');
+      var adr = this.adresseAuto();
+      titre('Numériser les documents', (adr ? 'Le plus simple : numérisez les documents et envoyez-les par courriel à ' + adr + ' — ScanAutomax les classe dans la bonne load tout seul (il lit le NIV). Ou déposez ' : 'Pour chaque véhicule, déposez ') + noms + ' plus bas — ScanAutomax le renomme tout seul — ou cochez « sur papier ». Il en reste ' + l.docsManquants + '.');
+      if (adr) boite.appendChild(h('div', [h('button.btn.petit.fantome', { type: 'button', text: 'Copier l\'adresse', onclick: function () { AMX.copier(adr, 'Adresse copiée'); } })]));
       boite.appendChild(h('div', [h('button.btn.primaire', { type: 'button', text: 'Aller aux véhicules', onclick: function () { var el = document.getElementById('exu-vehicules'); if (el) el.scrollIntoView({ behavior: 'smooth' }); } }),
         ' ', h('button.btn', { type: 'button', text: 'Demander le PAPS quand même', onclick: function () { self.courriel(l); } })]));
     } else if (l.courante === 'paps') {
       titre('Demander le PAPS à Transgestion', 'Courriel à ' + (regl.transgestion || 'Transgestion') + (l.importateur === 'DENT' ? ', avec le fichier Mr Dent' : ', avec la load dans le courriel') + ' et les copies des enregistrements. Vous verrez le courriel avant qu\'il parte.');
       boite.appendChild(h('div', [h('button.btn.primaire', { type: 'button', text: 'Voir le courriel et l\'envoyer', onclick: function () { self.courriel(l); } })]));
     } else if (l.courante === 'papsRecu') {
-      titre('Inscrire le PAPS reçu', 'Demandé le ' + jour(l.papsDemandeLe) + '. Quand Transgestion répond, inscrivez le numéro ici.');
+      titre('En attente du PAPS', 'Demandé le ' + jour(l.papsDemandeLe) + '. ' + (this.adresseAuto() ? 'Quand Transgestion répond au courriel, ScanAutomax lit le numéro tout seul (aux 10 minutes). S\'il arrive autrement (téléphone, autre courriel), inscrivez-le ici.' : 'Quand Transgestion répond, inscrivez le numéro ici.'));
       var inPaps = h('input.saisie', { type: 'text', placeholder: 'No PAPS', value: l.paps });
       boite.appendChild(h('div.champs', [h('label', ['No PAPS', inPaps]), h('button.btn.primaire', { type: 'button', text: 'Enregistrer le PAPS', onclick: function () {
         if (!inPaps.value.trim()) { AMX.toast('Inscrivez le no PAPS.', 'erreur'); return; }
         self.agir({ action: 'exuModifier', id: l.id, champs: { paps: inPaps.value.trim() } });
-      } }), h('button.btn', { type: 'button', text: 'Renvoyer le courriel', onclick: function () { self.courriel(l); } })]));
+      } }), h('button.btn', { type: 'button', text: 'Renvoyer le courriel', onclick: function () { self.courriel(l); } })].concat(this.adresseAuto() ? [h('button.btn.fantome', { type: 'button', text: 'Lire les courriels maintenant', onclick: function (ev) { self.lireCourriels(ev.currentTarget); } })] : [])));
     } else if (l.courante === 'frontiere') {
       titre('Passage à la frontière', 'PAPS ' + l.paps + '. Quand la load a passé, choisissez le port et la date : les ' + l.vehicules.length + ' véhicule(s) passent au statut Expédié.');
-      var selPort = h('select.saisie', [h('option', { value: '', text: 'Port…' })].concat(this.rep.listes.ports.map(function (p) { return h('option', { value: p, text: p, selected: l.port === p }); })));
-      var inDate = h('input.saisie', { type: 'date', value: (this.rep.aujourdhui || '') });
-      var inRef = h('input.saisie', { type: 'text', placeholder: '# REF', value: l.ref });
+      if (l.papsSource === 'courriel' && !l.papsVerifieLe) {
+        var inCorr = h('input.saisie', { type: 'text', value: l.paps, style: 'max-width:170px' });
+        boite.appendChild(h('div.exu-verifier', [
+          h('span', { text: 'PAPS ' + l.paps + ' lu tout seul dans le courriel' + (l.papsDe ? ' de ' + l.papsDe : '') + ' : vérifiez-le.' }),
+          h('button.btn.petit.primaire', { type: 'button', text: 'Le PAPS est bon', onclick: function () { self.agir({ action: 'exuModifier', id: l.id, champs: { papsVerifie: true } }); } }),
+          inCorr,
+          h('button.btn.petit', { type: 'button', text: 'Corriger', onclick: function () { var x = inCorr.value.trim(); if (!x) { AMX.toast('Inscrivez le no PAPS.', 'erreur'); return; } self.agir({ action: 'exuModifier', id: l.id, champs: { paps: x } }); } })
+        ]));
+      }
+      var prop = l.frontierePropose || {};
+      var portDefaut = l.port || prop.port || '';
+      var selPort = h('select.saisie', [h('option', { value: '', text: 'Port…' })].concat(this.rep.listes.ports.map(function (p) { return h('option', { value: p, text: p, selected: portDefaut === p }); })));
+      var inDate = h('input.saisie', { type: 'date', value: prop.date || (this.rep.aujourdhui || '') });
+      var inRef = h('input.saisie', { type: 'text', placeholder: '# REF', value: l.ref || prop.ref || '' });
+      if (prop.port || prop.date || prop.ref) boite.appendChild(h('p', { text: 'Rempli d\'après le courriel' + (prop.de ? ' de ' + prop.de : '') + ' — vérifiez avant de confirmer.' }));
       boite.appendChild(h('div.champs', [h('label', ['Port', selPort]), h('label', ['Date de passage', inDate]), h('label', ['# REF', inRef]),
         h('button.btn.primaire', { type: 'button', text: 'Passée à la frontière', onclick: function () {
           if (!selPort.value) { AMX.toast('Choisissez le port.', 'erreur'); return; }
@@ -541,11 +603,12 @@
       lireFichier(f).then(function (b64) { return self.agir({ action: 'exuDoc', id: l.id, vin: v.vin, type: type, mime: mime, base64: b64 }); }).catch(function (e) { AMX.toast(e.message, 'erreur'); });
     });
     var boite = h('div.exu-doc' + (doc ? '.ok' : (papier || facultatif ? '' : '.manque')), [h('span', { text: lib + (facultatif ? ' (facultatif)' : '') }), h('b', { text: doc ? doc.nom : nom })]);
+    if (doc && doc.source === 'courriel') boite.appendChild(h('span.src', { text: 'reçu par courriel' + (doc.partage ? ' · fichier commun' : ''), title: (doc.parNom || '') + (doc.le ? ' — ' + jour(doc.le) : '') }));
     if (doc) {
       boite.appendChild(h('button.btn.petit', { type: 'button', text: 'Voir', onclick: function () {
         AMX.get({ exuDoc: 1, id: l.id, vin: v.vin, type: type }, { delai: 60000 }).then(function (d) { if (!d || d.ok === false) throw new Error((d && d.erreur) || 'Document introuvable.'); AMX.telechargerBase64(d.base64, d.nom, d.mime); }).catch(function (e) { AMX.toast(e.message, 'erreur'); });
       } }));
-      if (!annulee) boite.appendChild(h('button.btn.petit.fantome', { type: 'button', text: 'Retirer', onclick: function () { AMX.confirmer('Retirer ' + doc.nom + ' ?', 'Le fichier part à la corbeille de Drive.', { ok: 'Retirer', danger: true }).then(function (oui) { if (oui) self.agir({ action: 'exuDocRetirer', id: l.id, vin: v.vin, type: type }); }); } }));
+      if (!annulee) boite.appendChild(h('button.btn.petit.fantome', { type: 'button', text: 'Retirer', onclick: function () { AMX.confirmer('Retirer ' + doc.nom + ' ?', doc.partage ? 'Le fichier reste pour les autres véhicules qui s\'en servent.' : 'Le fichier part à la corbeille de Drive.', { ok: 'Retirer', danger: true }).then(function (oui) { if (oui) self.agir({ action: 'exuDocRetirer', id: l.id, vin: v.vin, type: type }); }); } }));
     } else if (!annulee) {
       boite.appendChild(h('button.btn.petit', { type: 'button', text: 'Déposer', onclick: function () { fichier.click(); } }));
       var cb = h('input', { type: 'checkbox', checked: papier });

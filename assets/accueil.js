@@ -145,7 +145,7 @@
 
   /* ------------------------------- La vue -------------------------------- */
   var EVENEMENTS = ['amx:profil', 'amx:accueil-depart', 'amx:eblock', 'amx:openlane', 'amx:demandes', 'amx:suggestions', 'amx:service', 'amx:inventaire',
-    'amx:ventes', 'amx:rdv', 'amx:texto', 'amx:avis', 'amx:neufs', 'amx:compagnie', 'amx:achatsAuto', 'amx:contrats', 'amx:evalDemandes', 'amx:offresGmf', 'amx:recherchesVehicule'];   /* v131 : l'Accueil « À faire » suit aussi ces listes */
+    'amx:ventes', 'amx:rdv', 'amx:texto', 'amx:avis', 'amx:neufs', 'amx:compagnie', 'amx:achatsAuto', 'amx:contrats', 'amx:evalDemandes', 'amx:offresGmf', 'amx:recherchesVehicule', 'amx:exportUS'];   /* v131 : l'Accueil « À faire » suit aussi ces listes */
   function Accueil(conteneur, ctx) {
     injecterCss();
     var self = this;
@@ -335,6 +335,7 @@
     if (voit('csi') && AMX.csiAlertes) AMX.csiAlertes.charger().then(relancer, rien);   /* 7 nov. : sondages CSI à 8 ou moins */
     if (ongletVoit('offres', 'recues')) chargerOffres().then(relancer, rien);
     if (ongletVoit('outils', 'opportunites') && AMX.offresGmf) AMX.offresGmf.charger().then(relancer, rien);   /* 16 nov. : offres d'acheteurs sur les véhicules GM Financial */
+    if (AMX.exportUS && AMX.exportUS.peutVoir() && voit('exportus') && (!AMX.voitOnglet || AMX.voitOnglet('inventaire', 'exportus'))) AMX.exportUS.charger().then(relancer, rien);   /* 2 déc. : loads d'exportation É.-U. */
     if (voit('outils') && AMX.voitEvaluations() && AMX.evaluations) AMX.evaluations.charger().then(relancer, rien);   /* 2 nov. : jamais pour un représentant */
     if ((voit('demandesEval') || voit('evalPortail')) && AMX.evalDemandes) AMX.evalDemandes.charger().then(relancer, rien);   /* 27 oct. : demandes d'évaluation ; 2 nov. : portail du représentant */
     if (voitImports()) chargerImports().then(relancer, rien);
@@ -482,6 +483,14 @@
       var gr = AMX.taux.recues(), nGr = gr.aConfirmer || 0, nLire = gr.aLire || 0;
       if (nGr) out.push({ ton: 'ambre', n: nGr, titre: 'Grilles de taux des banques reçues, à confirmer', detail: 'Einstein AI les a lues : vérifiez chaque programme avant qu\'il serve au comparateur' + (nLire ? ' · ' + nLire + ' autre' + (nLire > 1 ? 's' : '') + ' à lire' : ''), href: '#/vente/taux?vue=grilles&recues=1', ic: 'vente' });
       else if (nLire) out.push({ ton: 'bleu', n: nLire, titre: 'Grilles de taux des banques reçues, à lire par Einstein AI', detail: 'Taux Einstein › Lire les grilles', href: '#/vente/taux?vue=grilles&recues=1', ic: 'vente' });
+    }
+    // 2 déc. : loads d'exportation É.-U. qui attendent un geste (documents, PAPS, frontière, originaux) — ExportationUS.gs
+    if (AMX.exportUS && AMX.exportUS.peutVoir() && voit('exportus') && (!AMX.voitOnglet || AMX.voitOnglet('inventaire', 'exportus')) && AMX.exportUS.enCache()) {
+      var xu = AMX.exportUS.aFaire(cie);
+      if (xu && xu.n) {
+        var dxu = [xu.documents ? xu.documents + ' documents à numériser' : '', xu.paps ? xu.paps + ' PAPS à demander' : '', xu.frontiere ? xu.frontiere + ' à passer la frontière' : '', xu.originaux ? xu.originaux + ' originaux à envoyer' : ''].filter(Boolean).join(' · ');
+        out.push({ ton: (xu.documents || xu.paps || xu.originaux) ? 'ambre' : 'bleu', n: xu.n, titre: 'Loads d\'exportation É.-U. en cours', detail: dxu || 'en attente du PAPS', href: AMX.lien('inventaire', 'exportus'), ic: 'inventaire' });
+      }
     }
     // 16 nov. : offres des acheteurs du portail sur les véhicules GM Financial (PortailGmf.gs), à traiter — ambre
     if (ongletVoit('outils', 'opportunites') && AMX.offresGmf && AMX.offresGmf.enCache()) {

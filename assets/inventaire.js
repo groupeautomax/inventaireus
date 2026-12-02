@@ -430,6 +430,7 @@
     if (AMX.achatsAuto) { AMX.achatsAuto.charger().then(function () { if (!self.detruit) self.rendre(); }).catch(function () {}); document.addEventListener('amx:achatsAuto', this.surCarfax); }
     if (AMX.photosD2c) { AMX.photosD2c.charger().then(function () { if (!self.detruit) self.rendre(); }).catch(function () {}); document.addEventListener('amx:photosD2c', this.surCarfax); }
     if (AMX.provenance) { AMX.provenance.charger().then(function () { if (!self.detruit) self.rendre(); }).catch(function () {}); document.addEventListener('amx:provenance', this.surCarfax); }
+    if (AMX.exportUS && AMX.exportUS.peutVoir()) { AMX.exportUS.charger().then(function () { if (!self.detruit) self.rendre(); }).catch(function () {}); document.addEventListener('amx:exportUS', this.surCarfax); }   // 2 déc. : load d'exportation É.-U.
     if (AMX.coutsDms && voitCouts()) { AMX.coutsDms.charger().catch(function () {}); document.addEventListener('amx:coutsDms', this.surCarfax); }
     // 27 oct. : pastille mauve « Courriel · à ajouter » — contrats d'achat reçus par courriel qu'il reste à vérifier et ajouter.
     if (AMX.achatsAuto && AMX.achatsAuto.contrats && AMX.achatsAuto.peutLire()) { AMX.achatsAuto.contrats.charger().then(function () { if (!self.detruit) self.rendre(); }).catch(function () {}); document.addEventListener('amx:contrats', this.surCarfax); }
@@ -456,7 +457,7 @@
     document.removeEventListener('amx:achatsAuto', this.surCarfax);
     document.removeEventListener('amx:contrats', this.surCarfax);
     document.removeEventListener('amx:photosD2c', this.surCarfax);
-    document.removeEventListener('amx:provenance', this.surCarfax);
+    document.removeEventListener('amx:provenance', this.surCarfax); document.removeEventListener('amx:exportUS', this.surCarfax);
     document.removeEventListener('amx:coutsDms', this.surCarfax);
     document.removeEventListener('amx:compagnie', this.surCie);
     window.removeEventListener('focus', this.surVisible);
@@ -1042,6 +1043,8 @@
       AMX.openlanePuce ? AMX.openlanePuce(v.vin) : null,
       // Demande de travaux au service (8 oct.) : orange = envoyée, verte = BT approuvé, rouge = retournée.
       (cfg.feuille === 'DETAIL' && AMX.demandePuce) ? AMX.demandePuce(v.vin) : null,
+      // 2 déc. : dans une load d'exportation É.-U. (un clic ouvre la load).
+      (cfg.feuille === 'US' && AMX.exportUS) ? AMX.exportUS.puce(v.vin) : null,
       cfg.importateur && v.importateur ? h('span.puce', { text: v.importateur }) : null
     ];
     var el = h(cls, { dataset: { id: v.id, vin: v.vin } }, [
@@ -1493,7 +1496,7 @@
         ]),
         h('button.fermer', { title: 'Fermer', html: I.fermer, onclick: fermer })
       ]),
-      blocPreciser, AMX.achatsAuto ? AMX.achatsAuto.bloc(v.vin) : null, AMX.cfxPastilles ? h('div.bloc', [h('h3', 'CARFAX'), AMX.cfxPastilles.bloc(v.vin)]) : null, blocActions, blocStatut, (AMX.coutsDms && voitCouts()) ? AMX.coutsDms.bloc(v, { apres: function () { if (!self.detruit) self.rendre(); } }) : null, (cfg.feuille === 'DETAIL' && AMX.service && !verrouille && v.statut !== 'arrive') ? AMX.service.bloc(v) : null, blocTransport, blocEval, blocFicheEblock, blocManheim, blocEblock, blocMarche, blocOpenlane, blocRappel, blocPhotos, blocLiens, blocGestion
+      blocPreciser, AMX.achatsAuto ? AMX.achatsAuto.bloc(v.vin) : null, AMX.cfxPastilles ? h('div.bloc', [h('h3', 'CARFAX'), AMX.cfxPastilles.bloc(v.vin)]) : null, blocActions, blocStatut, (cfg.feuille === 'US' && AMX.exportUS && AMX.exportUS.peutVoir()) ? h('div.bloc', [h('h3', 'Exportation É.-U.'), AMX.exportUS.bloc(v)]) : null, (AMX.coutsDms && voitCouts()) ? AMX.coutsDms.bloc(v, { apres: function () { if (!self.detruit) self.rendre(); } }) : null, (cfg.feuille === 'DETAIL' && AMX.service && !verrouille && v.statut !== 'arrive') ? AMX.service.bloc(v) : null, blocTransport, blocEval, blocFicheEblock, blocManheim, blocEblock, blocMarche, blocOpenlane, blocRappel, blocPhotos, blocLiens, blocGestion
     ]);
     this.elPanneau.appendChild(carte);
   };

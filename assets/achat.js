@@ -297,6 +297,12 @@
     // Lien avec le registre (par NIV)
     this.elLookup = h('input.mono', { type: 'text', id: 'vin-lookup', placeholder: 'Collez ou tapez le NIV complet', autocomplete: 'off', spellcheck: 'false', autocapitalize: 'characters' });
     this.elLookup.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); self.chargerDepuisChamp(); } });
+    /* 3 déc. (SA7BF0954CA ; Maxime : « juste mettre un NIV, sans rafraîchir ») : un NIV complet collé ou tapé se charge tout seul. */
+    var dernierVinAuto = '';
+    this.elLookup.addEventListener('input', AMX.debounce(function () {
+      var v = String(self.elLookup.value || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+      if (/^[A-HJ-NPR-Z0-9]{17}$/.test(v) && v !== dernierVinAuto) { dernierVinAuto = v; self.elLookup.value = v; self.chargerDepuisChamp(); }
+    }, 450));
     this.btnCharger = h('button.btn', { type: 'button', id: 'charger-btn', html: I.recherche + '<span>Charger</span>', onclick: function () { self.chargerDepuisChamp(); } });
     this.elContexte = h('div.achat-contexte.cache');
     var lookup = h('div.carte.noprint', [h('div.carte-corps', [

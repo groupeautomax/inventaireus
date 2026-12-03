@@ -16,7 +16,7 @@
   'use strict';
   var h = AMX.h;
   var PAS_A_JOUR = 'Le script n\'est pas à jour : déployez la version qui contient Recevables.gs.';
-  var VUES = ['flotte', 'detail'];
+  var VUES = ['flotte', 'detail', 'autres'];
   var LOT = 20;
   var CSS = [
     '.rec-page .rec-intro { color: var(--encre-3); font-size: 14px; margin: 0 0 12px; max-width: 820px; line-height: 1.5; }',
@@ -36,7 +36,16 @@
     '.rec-legende { color: var(--rouge); font-weight: 700; font-size: 13px; margin: 0 0 8px; }',
     '.rec-import { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 0 0 14px; font-size: 13px; color: var(--encre-3); }',
     '.rec-vues { display: flex; gap: 8px; margin: 0 0 12px; } .rec-vues button { border: 1px solid var(--ligne); background: var(--carte); border-radius: 10px; padding: 8px 18px; font-weight: 700; cursor: pointer; }',
-    '.rec-vues button.actif { background: var(--vert); color: #fff; border-color: var(--vert); }'
+    '.rec-vues button.actif { background: var(--vert); color: #fff; border-color: var(--vert); }',
+    '.rgm-carte { border: 1px solid var(--ligne); background: var(--carte); border-radius: 14px; padding: 14px 16px; margin: 0 0 14px; }',
+    '.rgm-tete { display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; flex-wrap: wrap; }',
+    '.rgm-tete h2 { font-size: 16px; margin: 0 0 4px; } .rgm-tete p { margin: 0; color: var(--encre-3); font-size: 13.5px; max-width: 640px; line-height: 1.45; }',
+    '.rgm-sens { display: inline-block; font-size: 12px; font-weight: 700; border-radius: 999px; padding: 2px 10px; margin: 0 0 6px; }',
+    '.rgm-sens.recu { background: var(--vert-bg); color: var(--vert); } .rgm-sens.retenu { background: #FFF4E5; color: #B54708; } .rgm-sens.mixte, .rgm-sens.info { background: #EEF2F6; color: var(--encre-2); }',
+    '.rgm-chiffre { text-align: right; } .rgm-chiffre b { display: block; font-size: 22px; } .rgm-chiffre span { color: var(--encre-3); font-size: 12.5px; }',
+    '.rgm-carte details { margin-top: 8px; } .rgm-carte summary { cursor: pointer; font-size: 13.5px; padding: 6px 0; }',
+    '.rgm-carte .lien { background: none; border: 0; color: var(--vert); cursor: pointer; font-size: 13px; padding: 0; text-decoration: underline; }',
+    '.rgm-brut { white-space: pre; font: 12px/1.35 ui-monospace, Menlo, monospace; overflow: auto; max-height: 70vh; background: #F7F7F5; padding: 12px; border-radius: 8px; }'
   ].join('\n');
   function css() { if (!document.getElementById('css-comptabilite')) { var s = document.createElement('style'); s.id = 'css-comptabilite'; s.textContent = CSS; document.head.appendChild(s); } }
   function peutVoir() {
@@ -45,6 +54,7 @@
     return r === 'proprietaire' || !!p.gererAdmins || !!p.gererUtilisateurs || p.ventesCompta === true || p.comptabilite === true;
   }
   function argent(n) { n = Number(n) || 0; return n ? n.toLocaleString('fr-CA', { minimumFractionDigits: 0, maximumFractionDigits: 0 }) + ' $' : '—'; }
+  function argentPrecis(n) { n = Number(n) || 0; return n.toLocaleString('fr-CA', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' $'; }
   function dateCourte(d) { return d ? String(d).slice(0, 10) : ''; }
   function nomCie(c) { return (AMX.COMPAGNIES_TOUTES && AMX.COMPAGNIES_TOUTES[c]) || c; }
 
@@ -119,12 +129,52 @@
     var self = this; if (!this.rep) return;
     var cies = Object.keys(this.rep.compagnies), cie = this.cie();
     AMX.barreConcessions(this.elCies, { domaine: 'inventaire', valeur: cie, sansToutes: true,
-      compte: function (c) { var x = self.rep.compagnies[c]; return x ? (self.vue === 'flotte' ? x.flotte.ouverts.length : x.detail.ouverts.length) : ''; },
+      compte: function (c) { var x = self.rep.compagnies[c]; return x ? (self.vue === 'flotte' ? x.flotte.ouverts.length : (self.vue === 'autres' ? (x.autres || []).length : x.detail.ouverts.length)) : ''; },
       onchange: function () { self.rendre(); } });
     AMX.vider(this.elCorps);
     var x = this.rep.compagnies[cie];
     if (!x) { this.elCorps.appendChild(h('div.carte', [h('p', { style: { padding: '20px' }, text: 'Aucune donnée pour cette concession : importez les rapports GM (Boîte de courriels GM Exchange, option « BRUTES »).' })])); return; }
-    if (this.vue === 'flotte') this.rendreFlotte(x.flotte, cie); else this.rendreDetail(x.detail, cie, x.periode);
+    if (this.vue === 'flotte') this.rendreFlotte(x.flotte, cie); else if (this.vue === 'autres') this.rendreAutres(x.autres || [], cie); else this.rendreDetail(x.detail, cie, x.periode);
+  };
+  /* 3 déc. (Maxime : « répertorie aussi la balance de l'information… très simple à comprendre et à consulter ») : les autres
+     rapports GM, un encadré par type — ce que c'est en une phrase, le dernier montant, puis chaque rapport (détail par NIV ou
+     par document, et le rapport original). */
+  var SENS = { recu: 'GM nous paie', retenu: 'Retenu par GM', mixte: 'Factures et crédits', info: 'Information' };
+  Vue.prototype.rendreAutres = function (liste, cie) {
+    var self = this, parType = {}, ordre = [];
+    liste.forEach(function (r) { if (!parType[r.type]) { parType[r.type] = []; ordre.push(r.type); } parType[r.type].push(r); });
+    if (!ordre.length) { this.elCorps.appendChild(h('div.carte', [h('p', { style: { padding: '20px' }, text: 'Aucun autre rapport GM pour cette concession pour l\'instant. Ils arrivent avec l\'import GM (soutien aux stocks, fonds réservés, option 2, factures passées par GM).' })])); return; }
+    this.elCorps.appendChild(h('p.rec-intro', { text: 'Tout ce que GM nous envoie d\'autre, classé par type. Le plus récent en premier. Cliquez un rapport pour voir le détail.' }));
+    ordre.forEach(function (t) {
+      var rs = parType[t], d = rs[0], dernier = rs[0];
+      var tete = h('div.rgm-tete', [
+        h('div', [h('span.rgm-sens.' + d.sens, { text: SENS[d.sens] || '' }), h('h2', { text: d.titre }), h('p', { text: d.explication })]),
+        h('div.rgm-chiffre', [h('b', { text: dernier.total === null ? '—' : argentPrecis(dernier.total) }), h('span', { text: 'dernier rapport, le ' + dateCourte(dernier.date) })])
+      ]);
+      var carte = h('div.rgm-carte', [tete]);
+      rs.forEach(function (r) {
+        var nb = (r.lignes || []).length, avecNiv = (r.lignes || []).some(function (l) { return l.niv; });
+        var corps = h('tbody');
+        (r.lignes || []).forEach(function (l) {
+          corps.appendChild(h('tr', avecNiv
+            ? [h('td.niv', { text: l.niv }), h('td', { text: l.facture || '' }), h('td', { text: dateCourte(l.date) }), h('td.montant', { style: { textAlign: 'right' }, text: l.montant === null ? '' : argentPrecis(l.montant) })]
+            : [h('td', { text: l.facture || '' }), h('td', { text: l.detail || '' }), h('td', { text: dateCourte(l.date) + (l.echeance ? ' · échéance ' + dateCourte(l.echeance) : '') }), h('td.montant', { style: { textAlign: 'right' }, text: l.montant === null ? '' : argentPrecis(l.montant) })]));
+        });
+        var brut = h('button.lien', { type: 'button', text: 'Voir le rapport original' });
+        brut.addEventListener('click', function () { self.voirBrut(r); });
+        carte.appendChild(h('details', [
+          h('summary', { text: dateCourte(r.date) + ' — ' + (r.total === null ? '' : argentPrecis(r.total)) + (nb ? ' · ' + nb + (avecNiv ? ' NIV' : ' document(s)') : '') + (r.periode ? ' · période ' + r.periode : '') }),
+          nb ? h('div', { style: { overflowX: 'auto' } }, [h('table.tableau.rec-table', [h('thead', [h('tr', (avecNiv ? ['NIV', 'Facture', 'Date', 'Montant'] : ['Document', 'De', 'Date', 'Montant']).map(function (e) { return h('th', e); }))]), corps])]) : null,
+          h('div', { style: { margin: '6px 0 4px' } }, [brut])
+        ]));
+      });
+      self.elCorps.appendChild(carte);
+    });
+  };
+  Vue.prototype.voirBrut = function (r) {
+    var pre = h('div.rgm-brut', { text: 'Chargement…' });
+    AMX.modale({ titre: r.titre + ' — ' + dateCourte(r.date), corps: pre, large: true, boutons: [{ texte: 'Fermer', action: function (f) { f(); } }] });
+    AMX.get({ recevables: '1', rapport: r.cle }, { secours: false, delai: 60000 }).then(function (d) { pre.textContent = d && d.ok ? d.texte : ((d && d.erreur) || 'Rapport introuvable.'); }, function (er) { pre.textContent = AMX.erreurTexte(er); });
   };
   Vue.prototype.boutonEinstein = function (cie, cle, cellule) {
     var self = this, b = h('button.bouton.petit', { type: 'button', text: 'Demander à Einstein' });

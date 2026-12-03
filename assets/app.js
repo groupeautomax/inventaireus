@@ -2039,6 +2039,7 @@
     var secId = courante.section ? courante.section.id : '', ongId = courante.onglet ? courante.onglet.id : '';
     var defile = cote.scrollTop;
     AMX.vider(cote);
+    if (majEnvLmb()) { menuLmb(cote); return; }
     cote.appendChild(h('a.cote-marque', { href: AMX.sections.accueil ? '#/accueil' : '#/', title: 'Groupe Automax — Accueil' }, [h('img', { src: 'assets/logo.png', alt: 'Groupe Automax' })]));
     var liste = h('ul.cote-liste');
     AMX.listeSections().forEach(function (s) {
@@ -2379,6 +2380,7 @@
     return out;
   }
   AMX.palette = function () {
+    if (document.documentElement.classList.contains('env-lmb')) return;   /* 3 déc. : on reste dans LMB */
     if (document.querySelector('.voile.palette')) return;
     var input = h('input.palette-saisie', { type: 'search', placeholder: 'Aller à une page, une action ou un véhicule (NIV, # stock, client…)', autocomplete: 'off', spellcheck: 'false', role: 'combobox', 'aria-expanded': 'true', 'aria-controls': 'palette-liste', 'aria-autocomplete': 'list', 'aria-label': 'Aller à' });
     var liste = h('div.palette-liste#palette-liste', { role: 'listbox', 'aria-label': 'Résultats' });
@@ -2436,7 +2438,32 @@
     e.preventDefault(); AMX.palette();
   });
 
+  /* 3 déc. (Maxime : « quand on navigue dans LMB, les menus qui ne s'appliquent pas à LMB doivent être exclus et on reste dans
+     l'environnement LMB ») : html.env-lmb tant qu'on est sur Vente › LMB (nouvelle interface) — menu de gauche propre à LMB, ni
+     recherche du groupe, ni palette, ni fil ; on sort par « Retour aux concessions » ou le choix de concession. */
+  function majEnvLmb() {
+    var oui = AMX.ui2() && surLmb(), de = document.documentElement;
+    de.classList.toggle('env-lmb', oui);
+    document.querySelectorAll('#barre a.marque').forEach(function (a) { a.setAttribute('href', oui ? '#/vente/lmb?page=actives' : (AMX.sections.accueil ? '#/accueil' : '#/')); });
+    return oui;
+  }
+  function menuLmb(cote) {
+    var inst = courante.instance, enf = (inst && inst.enfant) || inst || {};
+    var v = /[?&]page=([^&]*)/.exec(location.hash); v = enf.vue || (v ? decodeURIComponent(v[1]) : 'actives');
+    var lien = function (titre, q, actif) { return h('li', [h('a' + (actif ? '.actif' : ''), { href: '#/vente/lmb?' + q, 'aria-current': actif ? 'page' : null, onclick: function () { setTimeout(majCote, 60); } }, [h('span.t', { text: titre })])]); };
+    cote.appendChild(h('a.cote-marque', { href: '#/vente/lmb?page=actives', title: 'Location LMB' }, [h('img', { src: 'assets/logo.png', alt: 'Location LMB' })]));
+    cote.appendChild(h('ul.cote-liste', [h('li.cote-tuile.actif.ouvert', [
+      h('div.cote-ligne', [h('a.cote-titre', { href: '#/vente/lmb?page=actives' }, [h('span.ic', { html: ICONES.voiture || '' }), h('span', { text: 'Location LMB' })])]),
+      h('ul.cote-onglets', [lien('Locations actives', 'page=actives', v === 'actives'), lien('Résumé', 'page=resume', v === 'resume'), lien('Nouvelle location', 'geste=nouvelle'), lien('Contrats', 'geste=contrats'), lien('Réglages des contrats', 'geste=reglages')])
+    ])]));
+    cote.appendChild(h('div.cote-pied', [
+      h('a.cote-palette', { href: AMX.sections.accueil ? '#/accueil' : '#/', text: '‹ Retour aux concessions' }),
+      h('button.cote-epingle', { type: 'button', text: coteEpingle() ? 'Cacher le menu automatiquement' : 'Garder le menu affiché', onclick: function () { AMX.memo.ecrire(COTE_MEMO, coteEpingle() ? '' : '1'); coteAuto(); cote.classList.remove('visible'); majCote(); } })
+    ]));
+  }
+  if (!document.getElementById('css-env-lmb')) { var csLmb = document.createElement('style'); csLmb.id = 'css-env-lmb'; csLmb.textContent = 'html.env-lmb .recherche-globale, html.env-lmb #sous-barre, html.env-lmb .hub-fil, html.env-lmb #barre nav, html.env-lmb .scan-recherche { display: none !important; } html.env-lmb a.cote-palette { text-decoration: none; }'; document.head.appendChild(csLmb); }
   function majNav(id) {
+    majEnvLmb();
     document.querySelectorAll('#barre nav a').forEach(function (a) { var ici = a.dataset.section === id; a.classList.toggle('actif', ici); if (ici) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
     var cie = document.querySelector('#barre .cie-globale'); if (cie && cie.__maj) cie.__maj();   /* 3 nov. : « Location LMB » quand on est dans LMB */
     majCote();

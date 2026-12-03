@@ -277,7 +277,7 @@
     css();
     var self = this;
     this.conteneur = conteneur; this.detruit = false;
-    this.vue = (ctx && ctx.params && ctx.params.vue) || 'actives';
+    this.vue = (ctx && ctx.params && (ctx.params.page || ctx.params.vue)) || 'actives';
     this.q = ''; this.filtres = {}; this.client = ''; this.explicites = {};
     this.erreur = '';
     AMX.vider(conteneur);
@@ -356,7 +356,14 @@
     return Promise.resolve(true);
   };
   Lmb.prototype.demonter = function () { this.detruit = true; if (this.selection && this.selection.actif()) this.selection.quitter(); };
-  Lmb.prototype.naviguer = function (ctx) { var p = (ctx && ctx.params) || {}; if (p.vue) { this.vue = p.vue; this.rendre(); } if (p.q !== undefined) { this.inRecherche.value = p.q; this.q = p.q; this.rafraichir(); } };
+  /* 3 déc. : gestes du menu de gauche de LMB (?geste=nouvelle|contrats|reglages) ; l'adresse revient à la page pour pouvoir recliquer. */
+  Lmb.prototype.gesteDemande = function (g) {
+    if (!g) return;
+    if (this.rep && !this.rep.base) { AMX.toast('Faites d\'abord la reprise des locations.', 'attention'); return; }
+    history.replaceState(null, '', '#/vente/lmb?page=' + encodeURIComponent(this.vue));
+    if (g === 'nouvelle') this.nouvelle(); else if (g === 'contrats') this.contrats(); else if (g === 'reglages') this.reglages();
+  };
+  Lmb.prototype.naviguer = function (ctx) { var p = (ctx && ctx.params) || {}; if (p.page || p.vue) { this.vue = p.page || p.vue; this.filtres = {}; this.explicites = {}; this.rendre(); } this.gesteDemande(p.geste); if (p.q !== undefined) { this.inRecherche.value = p.q; this.q = p.q; this.rafraichir(); } };
   Lmb.prototype.charger = function (force) {
     var self = this;
     if (force) { this.btnRafraichir.disabled = true; this.btnRafraichir.textContent = 'Lecture…'; }
@@ -461,6 +468,7 @@
     this.btnOuvrir.textContent = sv && sv.type === 'contrats' ? 'Ouvrir le fichier maître' : 'Ouvrir le classeur';
     this.rendreClients();
     this.rafraichir();
+    if (AMX.rafraichirSousBarre) setTimeout(function () { if (!self.detruit) AMX.rafraichirSousBarre(); }, 0);   /* le menu de gauche suit la vue */
   };
   Lmb.prototype.rafraichir = function () {
     if (!this.rep) return;
@@ -841,16 +849,19 @@
       ['nom', 'adresse', 'ville', 'province', 'codePostal', 'telephone', 'courriel'].forEach(function (k) { ins[k].value = c[k] || ''; });
       ins.prenom.value = '';
     };
-    selLocataire.addEventListener('change', remplirCie);
+    var avisDeux = h('p', { hidden: true, style: { margin: '8px 0', fontWeight: '600' }, text: 'Concession : le contrat court terme ET le contrat long terme partent ensemble.' });
+    var estCie = function () { return !!selLocataire.value; };
+    var majCie = function () { avisDeux.hidden = !estCie(); if (estCie() && !ins.duree.value) ins.duree.value = '12'; var md = corps.closest('.modale'), b = md && md.querySelector('.modale-pied .btn.primaire'); if (b) b.textContent = estCie() ? 'Signer et envoyer les deux contrats' : 'Signer et envoyer au client'; };
+    selLocataire.addEventListener('change', function () { remplirCie(); majCie(); });
     var zoneCourt = h('div', [grille(CH_CONTRAT.court), h('div.lmb-nl-grille', [choix('responsabilite', 'Dommages', [['', 'Pas un véhicule de remplacement'], ['remplacement', 'Véhicule de remplacement'], ['limitation', 'Limitation de responsabilité']])])]);
     var zoneLong = h('div', [grille(CH_CONTRAT.long), h('div.lmb-nl-grille', [choix('optionAchat', 'Option d\'achat', [['oui', 'Oui (valeur résiduelle)'], ['non', 'Non']]), choix('neuf', 'Véhicule', [['non', 'Occasion'], ['oui', 'Neuf']])])]);
     var montrer = function () { zoneCourt.hidden = type !== 'court'; zoneLong.hidden = type !== 'long'; Array.prototype.forEach.call(seg.children, function (b) { b.classList.toggle('actif', b.value === type); }); };
     var seg = h('div.segment', [['court', 'Court terme'], ['long', 'Long terme']].map(function (x) { return h('button', { type: 'button', value: x[0], text: x[1], onclick: function () { type = x[0]; montrer(); } }); }));
     var pad = h('div.lmb-tablette'), tablette = null;
-    var corps = h('div', [seg, h('div.lmb-nl-grille', [h('label.champ', [h('span', { text: 'Locateur' }), selLocateur]), h('label.champ', [h('span', { text: 'Locataire' }), selLocataire])]),
+    var corps = h('div', [seg, avisDeux, h('div.lmb-nl-grille', [h('label.champ', [h('span', { text: 'Locateur' }), selLocateur]), h('label.champ', [h('span', { text: 'Locataire' }), selLocataire])]),
       h('h3.lmb-nl-titre', { text: 'Locataire' }), grille(CH_CONTRAT.client), h('h3.lmb-nl-titre', { text: 'Véhicule' }), grille(CH_CONTRAT.veh), h('h3.lmb-nl-titre', { text: 'Contrat' }), zoneCourt, zoneLong,
       h('h3.lmb-nl-titre', { text: 'Votre signature (locateur)' }), pad, h('button.btn.petit.fantome', { type: 'button', text: 'Effacer', onclick: function () { if (tablette) tablette.effacer(); } }), h('p.doux', { text: 'Ce qui manque (adresse, permis…) sera demandé au client avant de signer.' }), avis]);
-    var champs = function () { var o = {}; Object.keys(ins).forEach(function (k) { o[k] = ins[k].value; }); if (selLocataire.value) o.entreprise = 'oui'; if (type === 'court') CH_CONTRAT.long.forEach(function (x) { delete o[x[0]]; }); else CH_CONTRAT.court.forEach(function (x) { delete o[x[0]]; }); return o; };
+    var champs = function () { var o = {}; Object.keys(ins).forEach(function (k) { o[k] = ins[k].value; }); if (estCie()) { o.entreprise = 'oui'; return o; } if (type === 'court') CH_CONTRAT.long.forEach(function (x) { delete o[x[0]]; }); else CH_CONTRAT.court.forEach(function (x) { delete o[x[0]]; }); return o; };
     var dire = function (t, doux) { AMX.vider(avis); if (t) avis.appendChild(h(doux ? 'p.doux' : 'div.lmb-erreur-source', { text: t })); };
     var m = AMX.modale({ titre: 'Contrat — ' + (f.stock || f.modele || ''), large: true, corps: corps, boutons: [{ texte: 'Fermer' },
       { texte: 'Aperçu PDF', action: function () { ouvrirPdf(envoyer({ op: 'contratApercu', type: type, champs: champs(), locateur: selLocateur.value }), 'apercu.pdf'); return false; } },
@@ -859,12 +870,13 @@
         var png = tablette && tablette.image(); if (!png) { dire('Signez dans le cadre.'); return false; }
         if (!/@/.test(ins.courriel.value)) { dire('Inscrivez le courriel du client.'); ins.courriel.focus(); return false; }
         occupe = true;
-        AMX.confirmer('Envoyer le contrat', 'Le courriel part à ' + ins.courriel.value.trim() + ', au nom de ' + selLocateur.options[selLocateur.selectedIndex].text + '.').then(function (oui) {
+        AMX.confirmer('Envoyer le contrat', (estCie() ? 'Les deux contrats (court et long terme) partent' : 'Le courriel part') + ' à ' + ins.courriel.value.trim() + ', au nom de ' + selLocateur.options[selLocateur.selectedIndex].text + '.').then(function (oui) {
           if (!oui) { occupe = false; return; }
           dire('Envoi…', true);
           return enJpeg(png).then(function (jpg) { return envoyer({ op: 'contratEnvoyer', type: type, champs: champs(), signature: jpg, locId: f.baseId || '', locateur: selLocateur.value }, 120000); }).then(function (r) {
             if (!r.contrat) throw new Error('Le script n\'est pas à jour — déployez la version LMB.');
-            m.fermer(); AMX.toast(r.avertissement || 'Contrat envoyé', r.avertissement ? 'attention' : 'ok', 6000); self.contrats();
+            if (estCie() && !(r.contrats && r.contrats.length === 2)) r.avertissement = 'Un seul contrat est parti : le script n\'est pas à jour.';
+            m.fermer(); AMX.toast(r.avertissement || (estCie() ? 'Les deux contrats sont envoyés' : 'Contrat envoyé'), r.avertissement ? 'attention' : 'ok', 6000); self.contrats();
           });
         }).catch(function (e) { occupe = false; dire(AMX.erreurTexte(e) + ' Avant de renvoyer, regardez la liste des contrats.'); });
         return false;
@@ -875,6 +887,8 @@
       concessions = r.concessions || [];
       var c = concession(f.loueA), cle = c && { stm: 'STM', hawks: 'HAWKS', hyundai: 'HYUNDAI', vw: 'VW', bmw: 'BMW' }[c.cle];
       if (cle && !coord.adresse && !selLocataire.value && !ins.adresse.value) { selLocataire.value = cle; remplirCie(); }
+      else if (cle && !selLocataire.value) selLocataire.value = cle;
+      majCie();
     }, function (e) { dire(AMX.erreurTexte(e)); });
   };
   var ETATS_C = { envoye: ['Envoyé', 'info'], ouvert: ['Ouvert', 'attention'], signe: ['Signé', 'ok'], echu: ['Échu', 'alerte'], annule: ['Annulé', ''] };

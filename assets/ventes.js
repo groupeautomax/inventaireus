@@ -209,6 +209,15 @@
   function peutAnnulerAj(a) { return AMX.ventes.peutCompta() || (genreAj(a) === 'fiApres' && AMX.ventes.peutCompleter()); }
   function compteTypes(liste) { var c = { neuf: 0, usage: 0, wholesale: 0 }; liste.forEach(function (v) { if (c[v.type] !== undefined) c[v.type]++; }); return c; }
   function pluriel(n, mot) { return n + ' ' + mot + (n > 1 ? 's' : ''); }
+  /* 3 déc. (S83AB37EB06, Marc-André Mongeon : « séparer le nom du wholesaler et l'encan ») : la plateforme (encan) et l'acheteur
+     sont gardés ensemble dans « Vendu à » sous la forme « OPENLANE · Nom du wholesaler », et séparés partout à l'affichage. */
+  var PLATEFORMES_WS = ['EBLOCK', 'OPENLANE', 'ADESA', 'MANHEIM', 'ACV', 'TRADEREV', 'AUTOBID', 'SPLIT'];
+  function plateformeDe(v) {
+    var t = String((v && v.venduA) || '').trim(), m = /^([^·]+?)\s*·\s*(.*)$/.exec(t);
+    if (m && PLATEFORMES_WS.indexOf(m[1].trim().toUpperCase()) >= 0) return { plateforme: m[1].trim().toUpperCase(), acheteur: m[2].trim() };
+    if (PLATEFORMES_WS.indexOf(t.toUpperCase()) >= 0) return { plateforme: t.toUpperCase(), acheteur: '' };
+    return { plateforme: '', acheteur: t };
+  }
   function produitsDe(v) {
     var x = v && v.produits; if (!x) return {};
     if (typeof x === 'string') { try { x = JSON.parse(x); } catch (e) { return {}; } }
@@ -1779,7 +1788,7 @@
     if (typeof XLSX === 'undefined') return;
     var d = cache.rep, montants = montantsVue(d), ref = this.vueRef();
     var lignes = this.exclusVisibles().map(function (v) {
-      var o = { Id: v.id, Concession: v.compagnie, 'Ligne du livre': v.horsVente, Type: TYPES[v.type] || v.type, 'Date vente': v.dateVente, 'Date livraison': v.dateLivraison, Client: v.client || v.venduA || '', '# stock': v.stock, NIV: v.vin, 'Véhicule': vehiculeTexte(v), Conseiller: v.conseiller, 'État': ETATS[v.statut] || v.statut, 'Onglet du livre': v.livreOnglet || '', 'Ligne': v.livreLigne || '' };
+      var o = { Id: v.id, Concession: v.compagnie, 'Ligne du livre': v.horsVente, Type: TYPES[v.type] || v.type, 'Date vente': v.dateVente, 'Date livraison': v.dateLivraison, Client: v.client || (v.type === 'wholesale' ? plateformeDe(v).acheteur : v.venduA) || '', Plateforme: v.type === 'wholesale' ? plateformeDe(v).plateforme : '', '# stock': v.stock, NIV: v.vin, 'Véhicule': vehiculeTexte(v), Conseiller: v.conseiller, 'État': ETATS[v.statut] || v.statut, 'Onglet du livre': v.livreOnglet || '', 'Ligne': v.livreLigne || '' };
       if (montants) { o.Prix = nombre(v.prixVente); o['Front prévu'] = frontE(v); o['Front réel'] = frontC(v); o['F&I prévu'] = fiE(v); o['F&I réel'] = fiC(v); }
       return o;
     });
@@ -1974,7 +1983,8 @@
     corps.appendChild(dl([
       ['Concession', AMX.COMPAGNIES_TOUTES[v.compagnie] || v.compagnie], ['Type', (TYPES[v.type] || v.type) + (v.type === 'wholesale' ? (marcheDe(v) === 'US' ? ' États-Unis' : ' Canada') : '') + ' · ' + libCategorie(v.type, v.categorie)], v.type === 'usage' && (v.cpoNiveau || v.cpo) ? ['CPO', (v.cpoLibelle || 'Pas CPO') + (v.cpo ? ' — livre : « ' + v.cpo + ' »' : '')] : null, ['Date de vente', AMX.fmtDate(v.dateVente)], ['Livraison', v.dateLivraison ? AMX.fmtDate(v.dateLivraison) : '—'],
       v.dateRdr ? ['Date RDR', AMX.fmtDate(v.dateRdr) + (v.codeRdr ? ' · code ' + v.codeRdr : '')] : (v.type === 'neuf' && v.statut !== 'annulee' && !v.horsVente ? ['Date RDR', h('span.puce' + (dateLivraisonOk(v) ? '.alerte' : ''), { text: 'pas inscrite au livre' })] : null),
-      [ws ? 'Vendu à' : 'Client', v.client || v.venduA || '—'], v.noClient ? ['No client (DMS)', v.noClient] : null, v.telephone ? ['Téléphone', AMX.telephoneTexte ? AMX.telephoneTexte(v.telephone) : v.telephone] : null, v.courriel ? ['Courriel', v.courriel] : null,
+      ws && plateformeDe(v).plateforme ? ['Encan / plateforme', plateformeDe(v).plateforme] : null,
+      [ws ? (plateformeDe(v).plateforme ? 'Wholesaler' : 'Vendu à') : 'Client', v.client || (ws ? plateformeDe(v).acheteur : v.venduA) || '—'], v.noClient ? ['No client (DMS)', v.noClient] : null, v.telephone ? ['Téléphone', AMX.telephoneTexte ? AMX.telephoneTexte(v.telephone) : v.telephone] : null, v.courriel ? ['Courriel', v.courriel] : null,
       ws ? ['Acheté de', v.acheteDe || '—'] : null, ['Véhicule', vehiculeTexte(v) || '—'], ['# Stock', v.stock || '—'], ['NIV', v.vin || '—'], v.type !== 'neuf' && (v.acheteur || ws) ? ['Acheteur interne', v.acheteur || '—'] : null, ['Conseiller', v.conseiller || '—'], ws && v.classe ? ['Catégorie', libClasse(v.classe)] : null,   /* 13 nov. (SA87F861E7B) : le wholesale a de nouveau conseiller, paiement et catégorie (le livre de BMW en a besoin) */   /* 9 nov. : l'acheteur de la fiche d'achat */
       montants ? ['Prix de vente', argent(v.prixVente)] : null, montants && ws ? ['Coûtant', argent(v.coutant)] : null, montants && ws && v.fraisVente !== undefined && v.fraisVente !== null && v.fraisVente !== '' ? ['Frais de vente', argent(v.fraisVente)] : null, ['Paiement', libPaiement(v.paiement) || '—'],
       montants ? [ws ? 'Profit estimé' : 'Front estimé (voiture)', argent(frontE(v))] : null, montants ? [ws ? 'Profit comptable' : 'Front comptable', frontC(v) === null ? 'pas encore inscrit' : argent(frontC(v))] : null,
@@ -2717,7 +2727,10 @@
     var evalMeta = { le: v.echangeEvalLe || '', par: v.echangeEvalPar || '' };
     var inNote = h('textarea.saisie#vente-note', { rows: '2', placeholder: 'Note (facultatif)' }); inNote.value = v.note || '';
     // Wholesale
-    var inVenduA = h('input.saisie#vente-vendua', { type: 'text', placeholder: 'Acheteur (EBLOCK, OPENLANE, un concessionnaire…)', value: v.venduA || '' });
+    var pVa = plateformeDe(v);
+    var inVenduA = h('input.saisie#vente-vendua', { type: 'text', placeholder: 'Nom du wholesaler ou du concessionnaire', value: pVa.acheteur });
+    var inPlateforme = h('select.saisie#vente-plateforme', [h('option', { value: '', text: 'Vente directe (pas d\'encan)' })].concat(PLATEFORMES_WS.map(function (p) { return h('option', { value: p, text: p === 'SPLIT' ? 'Autre encan' : p }); })));
+    inPlateforme.value = pVa.plateforme;
     var inAcheteDe = h('input.saisie#vente-achetede', { type: 'text', placeholder: 'Acheté de (Échange, Encan, Enterprise…)', value: v.acheteDe || '' });
     var inAcheteur = h('input.saisie#vente-acheteur', { type: 'text', list: 'vente-acheteurs', placeholder: 'Acheteur interne', value: v.acheteur || prefill.acheteur || '', autocomplete: 'off' });
     /* 9 nov. (Maxime : « quand un acheteur est nommé dans la fiche d'achat il doit suivre jusqu'à la comptabilité ») : l'acheteur
@@ -2771,7 +2784,7 @@
     var champAcheteur = h('div.champ', [h('label', { 'for': 'vente-acheteur', text: 'Acheteur interne (fiche d\'achat)' }), inAcheteur, elAcheteurFiche]);
     /* 21 nov. (S9059FDBA4D, Marc-André) : frais de la vente wholesale (encan, transport) → colonne « Frais Encan » du livre. */
     var inFraisVente = h('input.saisie#vente-frais-vente', { type: 'text', inputmode: 'decimal', placeholder: '0,00 $', value: v.fraisVente !== undefined && v.fraisVente !== null && v.fraisVente !== '' ? v.fraisVente : '' });
-    var blocWholesale = h('div.grille', [champ('vente-marche', 'Marché (onglet du livre)', segMarche), champ('vente-vendua', 'Vendu à', inVenduA, 'large'), champ('vente-achetede', 'Acheté de', inAcheteDe), champ('vente-coutant', 'Coûtant', inCoutant), champ('vente-frais-vente', 'Frais de vente (encan, transport)', inFraisVente)]);
+    var blocWholesale = h('div.grille', [champ('vente-marche', 'Marché (onglet du livre)', segMarche), champ('vente-plateforme', 'Encan / plateforme', inPlateforme), champ('vente-vendua', 'Wholesaler (vendu à)', inVenduA), champ('vente-achetede', 'Acheté de', inAcheteDe), champ('vente-coutant', 'Coûtant', inCoutant), champ('vente-frais-vente', 'Frais de vente (encan, transport)', inFraisVente)]);
     var blocClient = h('div.grille', [champ('vente-client', 'Client', inClient, 'large'), champ('vente-noclient', 'No client (DMS)', inNoClient), champ('vente-telephone', 'Téléphone', inTel), champ('vente-courriel', 'Courriel', inCourriel)]);
     var blocEchange2, btnEchange2;
     var blocEchange = h('div', [
@@ -3036,7 +3049,7 @@
         if (!vin && !stock && type !== 'neuf') { AMX.toast('Il faut le NIV ou le # stock du véhicule.', 'erreur'); inRecherche.focus(); return false; }
         if (!vin && !stock && !edition && !(inModele.value.trim() || inMarque.value.trim())) { AMX.toast('Neuf sans # stock ni NIV (locate, commande) : donnez au moins le modèle.', 'erreur'); inModele.focus(); return false; }
         if (type !== 'wholesale' && inClient.value.trim().length < 2) { AMX.toast('Le nom du client est obligatoire.', 'erreur'); inClient.focus(); return false; }
-        if (type === 'wholesale' && inVenduA.value.trim().length < 2) { AMX.toast('À qui le véhicule est-il vendu ?', 'erreur'); inVenduA.focus(); return false; }
+        if (type === 'wholesale' && inVenduA.value.trim().length < 2 && !inPlateforme.value) { AMX.toast('À qui le véhicule est-il vendu ?', 'erreur'); inVenduA.focus(); return false; }
         if (!inDate.value) { AMX.toast('La date de vente est obligatoire.', 'erreur'); inDate.focus(); return false; }
         var echVin = inEchVin.value.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
         if (echVin && echVin.length !== 17) { AMX.toast('Le NIV de l\'échange a 17 caractères (ou laissez-le vide).', 'erreur'); inEchVin.focus(); return false; }
@@ -3048,7 +3061,7 @@
           echangeStock: inEchStock.value.trim(), echangeModele: inEchModele.value.trim(), echangeVin: echVin, echangeKm: inEchKm.value.trim(), echangeValeur: inEchValeur.value.trim(), echangeEvaluation: inEchEval.value.trim(), echangeEvalLe: evalMeta.le, echangeEvalPar: evalMeta.par,
           echange2Vin: ech2Vin, echange2Stock: inEch2Stock.value.trim(), echange2Modele: inEch2Modele.value.trim(), echange2Km: inEch2Km.value.trim(), echange2Valeur: inEch2Valeur.value.trim(), echange2Evaluation: inEch2Eval.value.trim(),
           dateRdr: type === 'wholesale' ? '' : inRdr.value, codeRdr: type === 'wholesale' ? '' : inCodeRdr.value.trim(),
-          note: inNote.value.trim(), venduA: inVenduA.value.trim(), acheteDe: inAcheteDe.value.trim(), acheteur: type === 'neuf' ? undefined : inAcheteur.value.trim(), marche: type === 'wholesale' && !marcheFige ? marche : undefined, coutant: inCoutant.value.trim(), fraisVente: type === 'wholesale' ? inFraisVente.value.trim() : undefined, source: 'site' };
+          note: inNote.value.trim(), venduA: type === 'wholesale' && inPlateforme.value ? (inPlateforme.value + (inVenduA.value.trim() ? ' · ' + inVenduA.value.trim() : '')) : inVenduA.value.trim(), acheteDe: inAcheteDe.value.trim(), acheteur: type === 'neuf' ? undefined : inAcheteur.value.trim(), marche: type === 'wholesale' && !marcheFige ? marche : undefined, coutant: inCoutant.value.trim(), fraisVente: type === 'wholesale' ? inFraisVente.value.trim() : undefined, source: 'site' };
         /* 26 oct. : le profit F&I et les produits s'inscrivent dans leur propre fenêtre. 5 nov. : le nom du F&I et les pneus / jantes / mags partent avec la vente. */
         if (type !== 'wholesale') {
           corpsEnvoi.directeur = inDirecteur.value.trim();

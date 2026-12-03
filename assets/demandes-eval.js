@@ -474,7 +474,7 @@
       modifier: x.etat !== 'annulee' && x.etat !== 'refusee' && (x.deMoi || !!moi.direction),
       /* 12 nov. (Maxime) : corriger le montant déjà donné en cliquant sur l'évaluation — la direction ; l'évaluateur quand la
          demande n'a pas de circuit */
-      modifierValeur: !portail && x.etat === 'faite' && (!!moi.diriger || (x.circuit !== 'directeur' && (x.pourMoi || !!moi.evaluateur)))
+      modifierValeur: !portail && x.etat === 'faite' && (!!moi.diriger || x.pourMoi || !!moi.evaluateur)   /* 3 déc. (SA8D5EED1FE) : évaluateurs et direction */
     };
   }
   function priseParAutre(x) { return !!x.prise && !x.pourMoi; }

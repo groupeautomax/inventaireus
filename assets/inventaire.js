@@ -321,6 +321,9 @@
   // Total en $ d'une liste de véhicules (coût d'achat de la colonne Coût) — Maxime, 7 oct. :
   // « dans les inventaires il faudrait le total en $ par type d'inventaire ».
   var voitCouts = function () { return !AMX.voitCouts || AMX.voitCouts(); };   // 17 nov. : pas pour un vendeur (AMX.voitCouts)
+  /* 3 déc. (S4C0997540B) : un vendeur acheteur (Fred Malette) voit le coût de SES achats — le serveur (CoutsMasques.gs) ne lui envoie
+     le coût que pour ceux-là, donc un coût reçu se montre. */
+  var voitCoutDe = function (v) { return voitCouts() || !!(v && v.cout !== undefined && v.cout !== null && v.cout !== ''); };
   AMX.inventaire.sommeCouts = function (liste) {
     if (!voitCouts()) return { total: 0, n: 0, sans: (liste || []).length, texte: '', detail: '', masque: true };
     var total = 0, n = 0;
@@ -1060,7 +1063,7 @@
       h('div.cell.maj', [h('span.l', 'Mise à jour'), h('span.v', { text: AMX.fmtDate(v.maj, true) })]),
       h('div.cell.indic', [h('span.l', 'Suivi'), h('div.indicateurs', indicateurs)]),
       // 20 nov. (S57B2871C3C) : sous le coût (total, avec le PAD), le coût réel d'après le fichier du DMS (couts-dms.js)
-      voitCouts() ? h('div.montant', [h('span.l', 'Coût'), h('span', { text: v.cout ? AMX.fmtArgent(v.cout) : '—' }), AMX.coutsDms ? AMX.coutsDms.sousCout(v) : null]) : h('div.montant', { 'aria-hidden': 'true' }),
+      voitCoutDe(v) ? h('div.montant', [h('span.l', 'Coût'), h('span', { text: v.cout ? AMX.fmtArgent(v.cout) : '—' }), AMX.coutsDms ? AMX.coutsDms.sousCout(v) : null]) : h('div.montant', { 'aria-hidden': 'true' }),
       h('button.plus', { 'aria-label': 'Ouvrir la fiche', type: 'button', title: 'Ouvrir', html: I.chevron })
     ]);
     el.addEventListener('click', function () { if (autreRegistre) AMX.inventaire.aller(autreRegistre.toLowerCase(), { vin: v.vin }); else self.selectionner(v.vin); });
@@ -1187,7 +1190,7 @@
       var corps = h('div.grille.c2', [
         h('div.champ', [h('label', '# Stock'), inpStock]),
         h('div.champ', [h('label', 'Km'), inpKm2]),
-        voitCouts() ? h('div.champ', [h('label', 'Coût'), inpCout]) : null,
+        voitCoutDe(v) ? h('div.champ', [h('label', 'Coût'), inpCout]) : null,
         h('div.champ', [h('label', 'Compagnie'), selCompagnie]),
         h('div.champ.plein', [h('label', 'NIV (correction — modifie le registre)'), inpVin])
       ]);

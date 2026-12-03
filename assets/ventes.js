@@ -1113,6 +1113,13 @@
       var annulees = hors.filter(function (v) { return v.statut === 'annulee'; }), pasLivrees = hors.filter(function (v) { return v.statut !== 'annulee'; });
       var autreMois = pasLivrees.filter(function (v) { return dateLivraisonOk(v) && !livraisonPrevue(v); });
       var prevues = pasLivrees.filter(livraisonPrevue), sansDate = pasLivrees.filter(function (v) { return !dateLivraisonOk(v); }); /* 26 nov. : à livrer (date prévue à venir) / sans date */
+      /* 3 déc. (S406209C529, Mustafa Bhaloo : « inclure les livraisons prévues plus tard dans le mois ») : le total prévu du mois
+         = livrées + à livrer d'ici la fin du mois (date prévue dans le mois). Les livrées restent seules dans le compte du mois. */
+      if (pl.length === 7) {
+        var prevuesMois = prevues.filter(function (v) { return String(v.dateLivraison || '').slice(0, 7) === pl; });
+        if (prevuesMois.length) lignes.push(h('div.ventes-hors-livraison.ventes-prevues-mois', [h('span', { text: 'Prévu pour ' + moisLibelle(pl) + ' : ' +
+          pluriel(liste.length + prevuesMois.length, 'vente') + ' — ' + pluriel(liste.length, 'livrée') + ' + ' + prevuesMois.length + ' à livrer d\'ici la fin du mois.' })]));
+      }
       if (hors.length) {
       var lib = pl.length === 4 ? 'l\'année ' + pl : moisLibelle(pl);
       var morceaux = [sansDate.length ? pluriel(sansDate.length, 'vente') + ' sans date de livraison' : '',

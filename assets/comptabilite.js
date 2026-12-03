@@ -51,7 +51,7 @@
   function peutVoir() {
     var s = AMX.session || {}, p = s.perms || {}, r = String(s.role || '');
     if (r === 'inactif') return false;
-    return r === 'proprietaire' || !!p.gererAdmins || !!p.gererUtilisateurs || p.ventesCompta === true || p.comptabilite === true;
+    return r === 'proprietaire' || !!p.gererAdmins || !!p.gererUtilisateurs || p.ventesCompta === true || p.comptabilite === true || p.recevablesManuf === true;   /* 3 déc. : droit « Comptabilité — recevables manufacturier » */
   }
   function argent(n) { n = Number(n) || 0; return n ? n.toLocaleString('fr-CA', { minimumFractionDigits: 0, maximumFractionDigits: 0 }) + ' $' : '—'; }
   function argentPrecis(n) { n = Number(n) || 0; return n.toLocaleString('fr-CA', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' $'; }

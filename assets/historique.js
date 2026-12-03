@@ -147,6 +147,9 @@
       });
     };
     champ.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); chercher(); } });
+    /* 3 déc. (SA7BF0954CA) : un NIV complet collé ou tapé lance la recherche tout seul. */
+    var dernierAuto = '';
+    champ.addEventListener('input', AMX.debounce(function () { var v = String(champ.value || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase(); if (/^[A-HJ-NPR-Z0-9]{17}$/.test(v) && v !== dernierAuto) { dernierAuto = v; chercher(); } }, 450));
     var fermer = function () {};
     m = AMX.modale({ titre: q ? 'Historique — ' + q : 'Historique d\'un # stock', large: true, proteger: false, classe: 'hst-voile',
       corps: h('div.hst', [h('div.hst-cherche', [champ, h('button.btn.primaire', { type: 'button', text: 'Chercher', onclick: chercher })]), corps]),

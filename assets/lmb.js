@@ -683,7 +683,7 @@
     var ht = i ? (cap - r / Math.pow(1 + i, n)) * i / (1 - Math.pow(1 + i, -n)) : (cap - r) / n;
     return ht > 0 ? { avantTaxes: Math.round(ht * 100) / 100, total: Math.round(ht * 114.975) / 100 } : null;
   }
-  var lireNombre = function (t) { t = String(t || '').replace(/[^\d.,]/g, '').replace(',', '.'); var n = parseFloat(t); return isFinite(n) ? n : null; };
+  var lireNombre = function (t) { t = String(t || '').replace(/[^\d.,]/g, '').replace(/[.,]$/, ''); t = /,\d{1,2}$/.test(t) ? t.replace(/\./g, '').replace(',', '.') : t.replace(/,/g, ''); var n = parseFloat(t); return isFinite(n) ? n : null; };
   var fmtSaisie = function (n) { return n === undefined || n === null || n === '' ? '' : String(n).replace('.', ','); };
   /* Une écriture ne repart jamais toute seule. */
   function envoyer(b, delai) {
@@ -832,13 +832,18 @@
   var CH_CONTRAT = {
     client: [['nom', 'Nom ou compagnie'], ['prenom', 'Prénom'], ['courriel', 'Courriel'], ['telephone', 'Téléphone'], ['adresse', 'Adresse'], ['ville', 'Ville'], ['province', 'Province'], ['codePostal', 'Code postal'], ['permis', 'No de permis de conduire'], ['permisExp', 'Expiration du permis', 'date'], ['naissance', 'Date de naissance', 'date']],
     veh: [['marque', 'Marque'], ['modele', 'Modèle'], ['annee', 'Année'], ['vin', 'NIV'], ['plaque', 'Plaque'], ['couleur', 'Couleur'], ['km', 'Kilométrage'], ['date', 'Date', 'date']],
-    court: [['heure', 'Heure au départ'], ['retour', 'Retour prévu', 'date'], ['tauxMois', 'Tarif par mois', 'n'], ['nbMois', 'Nombre de mois', 'n'], ['tauxJour', 'Tarif par jour', 'n'], ['nbJours', 'Nombre de jours', 'n'], ['protection', 'Protection', 'n'], ['divers', 'Frais divers', 'n'], ['depot', 'Dépôt', 'n']],
-    long: [['prix', 'Prix avant taxes', 'n'], ['comptant', 'Comptant', 'n'], ['echange', 'Échange', 'n'], ['soldeEchange', 'Solde dû sur l\'échange', 'n'], ['residuelle', 'Valeur résiduelle', 'n'], ['duree', 'Durée (mois)', 'n'], ['taux', 'Taux annuel %', 'n'], ['kmAn', 'Km par année'], ['kmExc', 'Km excédentaire (¢)'], ['garantie', 'Garantie prolongée', 'n'], ['pneus', 'Droits sur pneus', 'n'], ['rdprm', 'RDPRM', 'n'], ['immatriculation', 'Immatriculation', 'n'], ['depotGarantie', 'Dépôt de garantie', 'n'], ['conseiller', 'Conseiller']]
+    court: [['heure', 'Heure au départ'], ['retour', 'Retour prévu', 'date'], ['tauxMois', 'Tarif par mois (avant taxes)', 'n'], ['nbMois', 'Nombre de mois', 'n'], ['tauxJour', 'Tarif par jour', 'n'], ['nbJours', 'Nombre de jours', 'n'], ['protection', 'Protection', 'n'], ['divers', 'Frais divers', 'n'], ['depot', 'Dépôt', 'n']],
+    long: [['prix', 'Prix avant taxes', 'n'], ['comptant', 'Comptant', 'n'], ['echange', 'Échange', 'n'], ['soldeEchange', 'Solde dû sur l\'échange', 'n'], ['residuelle', 'Valeur résiduelle', 'n'], ['duree', 'Durée (mois)', 'n'], ['taux', 'Taux annuel %', 'n'], ['loyer', 'Loyer avant taxes (vide = calculé)', 'n'], ['kmAn', 'Km par année'], ['kmExc', 'Km excédentaire (¢)'], ['garantie', 'Garantie prolongée', 'n'], ['pneus', 'Droits sur pneus', 'n'], ['rdprm', 'RDPRM', 'n'], ['immatriculation', 'Immatriculation', 'n'], ['depotGarantie', 'Dépôt de garantie', 'n'], ['conseiller', 'Conseiller']]
   };
   Lmb.prototype.contrat = function (l) {
     var self = this, f = l.f, calc = f.calc || null, coord = f.coord || {}, mod = String(f.modele || '').trim(), an = (/\b(19|20)\d{2}\b/.exec(mod) || [''])[0], mots = mod.replace(an, ' ').replace(/\s+/g, ' ').trim().split(' ');
     var v = { nom: f.loueA || '', courriel: coord.courriel, telephone: coord.telephone, adresse: coord.adresse, ville: coord.ville, province: coord.province || 'QC', codePostal: coord.codePostal, marque: mots[0] || '', modele: mots.slice(1).join(' '), annee: an, vin: f.vin, plaque: f.plaque, km: (calc && calc.km) || f.km, date: f.contrat || aujourdhui(), tauxMois: f._mois, nbMois: 1 };
     if (calc) { v.prix = calc.prix; v.comptant = calc.depot; v.echange = calc.echange; v.residuelle = calc.residuelle; v.duree = calc.duree; v.taux = calc.taux; v.kmAn = calc.kmAn; v.kmExc = calc.kmExc; }
+    /* Le paiement d'un long terme est gardé taxes comprises : le tarif du contrat, lui, est avant taxes. */
+    if (calc) {
+      var pc = paiement(calc), ht = calc.paiementHt || (calc.paiement ? Math.round(calc.paiement / 1.14975 * 100) / 100 : 0) || (pc && pc.avantTaxes);
+      if (ht) { v.tauxMois = ht; if (!pc || Math.abs(pc.avantTaxes - ht) > 0.01) v.loyer = ht; }
+    }
     var type = calc ? 'long' : 'court', ins = {}, concessions = [], avis = h('div'), occupe = false;
     var grille = function (liste) { return h('div.lmb-nl-grille', liste.map(function (x) { ins[x[0]] = h('input.saisie', { type: x[2] === 'date' ? 'date' : 'text', inputmode: x[2] === 'n' ? 'decimal' : undefined, autocomplete: 'off', value: fmtSaisie(v[x[0]]) }); return h('label.champ', [h('span', { text: x[1] }), ins[x[0]]]); })); };
     var choix = function (cle, lib, opts) { ins[cle] = h('select.saisie', opts.map(function (o) { return h('option', { value: o[0], text: o[1] }); })); return h('label.champ', [h('span', { text: lib }), ins[cle]]); };
@@ -855,6 +860,7 @@
     selLocataire.addEventListener('change', function () { remplirCie(); majCie(); });
     var zoneCourt = h('div', [grille(CH_CONTRAT.court), h('div.lmb-nl-grille', [choix('responsabilite', 'Dommages', [['', 'Pas un véhicule de remplacement'], ['remplacement', 'Véhicule de remplacement'], ['limitation', 'Limitation de responsabilité']])])]);
     var zoneLong = h('div', [grille(CH_CONTRAT.long), h('div.lmb-nl-grille', [choix('optionAchat', 'Option d\'achat', [['oui', 'Oui (valeur résiduelle)'], ['non', 'Non']]), choix('neuf', 'Véhicule', [['non', 'Occasion'], ['oui', 'Neuf']])])]);
+    ['prix', 'garantie', 'echange', 'soldeEchange', 'comptant', 'residuelle', 'duree', 'taux'].forEach(function (k) { ins[k].addEventListener('input', function () { ins.loyer.value = ''; }); });
     var montrer = function () { zoneCourt.hidden = type !== 'court'; zoneLong.hidden = type !== 'long'; Array.prototype.forEach.call(seg.children, function (b) { b.classList.toggle('actif', b.value === type); }); };
     var seg = h('div.segment', [['court', 'Court terme'], ['long', 'Long terme']].map(function (x) { return h('button', { type: 'button', value: x[0], text: x[1], onclick: function () { type = x[0]; montrer(); } }); }));
     var pad = h('div.lmb-tablette'), tablette = null;

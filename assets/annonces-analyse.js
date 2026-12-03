@@ -945,8 +945,26 @@
      Chaque jour, Einstein relit 14 jours et choisit les véhicules mis de l'avant / retirés du flux Google ; en mode « proposer »
      il attend un clic ici, en mode « appliquer » il le fait tout seul (garde-fous côté serveur). Le reste (prix, photos, fiches)
      reste à l'équipe. L'état `pilote` voyage avec l'analyse (GET annoncesAnalyse). ---- */
-  var GESTES_PILOTE = { mettre_avant: 'Mettre de l\'avant', retirer_avant: 'Retirer de l\'avant', photos: 'Photos', prix: 'Prix', budget: 'Budget', fiche: 'Fiche sur le site', ficheGoogle: 'Fiche Google', corrigerGoogle: 'Corriger dans Google', attendre: 'Attendre', autre: 'Autre', textesAds: 'Textes Google Ads', campagneAds: 'Campagne Google Ads', budgetAds: 'Budget Google Ads', partNeuf: 'Part du neuf' };
-  var ETATS_PILOTE = { fait: 'fait', propose: 'à approuver', ignore: 'ignoré', refuse: 'retenu par les garde-fous', a_faire: 'à faire par l\'équipe', erreur: 'erreur' };
+  var GESTES_PILOTE = { mettre_avant: 'Mettre de l\'avant', retirer_avant: 'Retirer de l\'avant', photos: 'Photos', prix: 'Prix', budget: 'Budget', fiche: 'Fiche sur le site', ficheGoogle: 'Fiche Google', corrigerGoogle: 'Corriger dans Google', attendre: 'Attendre', autre: 'Autre', textesAds: 'Textes Google Ads', campagneAds: 'Campagne Google Ads', budgetAds: 'Budget Google Ads', partNeuf: 'Part du neuf', exclureMots: 'Recherches à exclure', valeurAds: 'Valeur des conversions', alerteAds: 'Alerte' };
+  var ETATS_PILOTE = { fait: 'fait', propose: 'à approuver', ignore: 'ignoré', refuse: 'retenu par les garde-fous', a_faire: 'à faire par l\'équipe', erreur: 'erreur', annule: 'remis comme avant' };
+  /* 3 déc. : alertes, essai en cours, recherches des clients, heures, lieux, leçons (AnnoncesCerveau.gs) */
+  function cerveau(el, c) {
+    if (!c) return;
+    var arg = function (n) { return AMX.fmtArgent(n || 0); };
+    (c.alertes || []).forEach(function (a) { el.appendChild(h('div.prop', { style: a.ton === 'rouge' ? 'border-color:var(--rouge);background:var(--rouge-bg)' : '', text: '⚠ ' + a.texte })); });
+    if (c.essai) el.appendChild(h('p.expl', { text: 'Essai en cours : ' + c.essai.titre + ' (depuis le ' + c.essai.depuis + '). Verdict vers le ' + c.essai.verdictVers + ' ; aucun autre changement de fond d\'ici là.' }));
+    if (!c.pret) { el.appendChild(h('p.expl', { text: 'Les recherches des clients arrivent avec la version 4 du script Google Ads.' })); return; }
+    if ((c.pratiques || []).length) { var aFaire = c.pratiques.filter(function (x) { return x.ton === 'ambre'; }).length;
+      el.appendChild(h('details', [h('summary', 'Meilleures pratiques Google Ads' + (aFaire ? ' — ' + aFaire + ' à améliorer' : ' — tout est bon'))].concat(c.pratiques.map(function (x) { return h('div', { style: 'font-size:15px;padding:4px 0;color:' + (x.ton === 'ambre' ? 'var(--ambre)' : 'var(--encre)'), text: (x.ton === 'vert' ? '✓ ' : x.ton === 'ambre' ? '! ' : '• ') + x.texte }); })))); }
+    var table = function (titre, tete, lignes) { if (!lignes.length) return; el.appendChild(h('details', [h('summary', titre), h('div', { style: 'overflow-x:auto' }, [h('table', { style: 'width:100%;font-size:15px;border-collapse:collapse' }, [h('thead', [h('tr', tete.map(function (t, i) { return h('th', { style: 'padding:6px 8px;text-align:' + (i ? 'right' : 'left'), text: t }); }))]), h('tbody', lignes.map(function (l) { return h('tr', l.map(function (x, i) { return h('td', { style: 'padding:6px 8px;border-top:1px solid var(--ligne);text-align:' + (i ? 'right' : 'left'), text: String(x) }); })); }))])])])); };
+    var R = ['clics', 'dépense', 'conv.'], v = function (x) { return [x.clics, arg(x.cout), x.conversions]; };
+    table('Ce que les gens cherchent (30 jours)', ['Recherche'].concat(R), (c.recherches || []).map(function (x) { return [x.terme].concat(v(x)); }));
+    table('Mots-clés', ['Mot-clé', 'qualité'].concat(R), (c.motsCles || []).map(function (x) { return [x.mot, x.qualite || '—'].concat(v(x)); }));
+    var par = {}; (c.creneaux || []).forEach(function (x) { var k = x.dimension + ' ' + x.cle, o = par[k] || (par[k] = { clics: 0, cout: 0, conversions: 0 }); o.clics += x.clics; o.cout += x.cout; o.conversions = Math.round((o.conversions + x.conversions) * 10) / 10; });
+    table('Heures, jours, appareils', ['Moment'].concat(R), Object.keys(par).sort(function (a, b) { return a.localeCompare(b, 'fr', { numeric: true }); }).map(function (k) { return [k].concat(v(par[k])); }));
+    table('Villes', ['Ville'].concat(R), (c.lieux || []).map(function (x) { return [x.lieu].concat(v(x)); }));
+    table('Ce qu\'Einstein a appris', ['Essai', 'verdict', 'chiffres'], (c.lecons || []).map(function (x) { return [x.titre, x.verdict, x.chiffres]; }));
+  }
   Vue.prototype.cartePilote = function () {
     var self = this, d = this.rep || {}, P = d.pilote, a = d.ads || {}, el = h('section.ana-pilote');
     if (!a.branche) { el.hidden = true; return el; }
@@ -963,17 +981,19 @@
     var refs = this.indexRefs();
     var ligne = function (e, avecBoutons) {
       var cls = e.etat === 'fait' ? '.fait' : (e.etat === 'propose' ? '' : '.gris');
-      return h('div.prop' + cls, [h('b', { text: (GESTES_PILOTE[e.geste] || e.geste) + (e.refs && e.refs.length ? ' · ' + e.refs.length + ' véhicule' + (e.refs.length > 1 ? 's' : '') : '') + ' — ' + (e.titre || '') }),
+      return h('div.prop' + cls, [h('b', { text: (GESTES_PILOTE[e.geste] || e.geste) + (e.refs && e.refs.length ? ' · ' + e.refs.length + (e.geste === 'exclureMots' ? ' recherche' : e.vins && e.vins.length ? ' véhicule' : ' élément') + (e.refs.length > 1 ? 's' : '') : '') + ' — ' + (e.titre || '') }),
         h('div', { text: e.pourquoi || '' }),
-        e.refs && e.refs.length ? h('div.refs', e.refs.slice(0, 12).map(function (r) { var x = refs[r] || refs[String(r).toUpperCase()]; return h('button', { type: 'button', title: 'Voir ce véhicule', text: (x && x.vehicule ? x.vehicule.replace(/^\d{4}\s+/, '').slice(0, 30) + ' · ' : '') + r, onclick: function () { self.aller('vehicules', { filtre: '', q: String(r) }); } }); })) : null,
+        e.refs && e.refs.length ? h('div.refs', e.refs.slice(0, 12).map(function (r) { var x = refs[r] || refs[String(r).toUpperCase()]; if (!(e.vins && e.vins.length) && e.consigne) return h('span', { style: 'display:inline-block;font-size:15px;margin:2px 10px 2px 0', text: '« ' + r + ' »' }); return h('button', { type: 'button', title: 'Voir ce véhicule', text: (x && x.vehicule ? x.vehicule.replace(/^\d{4}\s+/, '').slice(0, 30) + ' · ' : '') + r, onclick: function () { self.aller('vehicules', { filtre: '', q: String(r) }); } }); })) : null,
         e.refus && e.refus.length ? h('div.refus', { text: 'Retenu : ' + e.refus.slice(0, 4).join(' ; ') }) : null,
         e.textes && e.textes.titres ? h('details', [h('summary', { text: 'Les textes' }), h('div', { text: 'Titres : ' + e.textes.titres.join(' · ') }), h('div', { text: 'Titres longs : ' + (e.textes.longsTitres || []).join(' · ') }), h('div', { text: 'Descriptions : ' + (e.textes.descriptions || []).join(' · ') })]) : null,
-        e.consigne ? h('div.refus', { text: 'Consigne au script Google Ads v3 : ' + ({ a_appliquer: 'à appliquer au prochain passage du script', apercu: 'aperçu (le script simule, à approuver ici)', fait: 'appliquée dans Google Ads', apercu_fait: 'aperçu fait par le script', erreur: 'erreur du script', ignore: 'ignorée' }[e.consigneEtat] || e.consigneEtat || 'écrite') + (e.consigneResultat ? ' — ' + String(e.consigneResultat).slice(0, 200) : '') }) : null,
+        e.consigne ? h('div.refus', { text: 'Consigne au script Google Ads : ' + ({ a_appliquer: 'à appliquer au prochain passage du script', apercu: 'aperçu (le script simule, à approuver ici)', fait: 'appliquée dans Google Ads', apercu_fait: 'aperçu fait par le script', erreur: 'erreur du script', ignore: 'ignorée' }[e.consigneEtat] || e.consigneEtat || 'écrite') + (e.consigneResultat ? ' — ' + String(e.consigneResultat).slice(0, 200) : '') }) : null,
         h('div.quand', { text: quand(e.le) + ' · ' + (ETATS_PILOTE[e.etat] || e.etat) + (e.par && e.par !== 'einstein' ? ' par ' + e.par : '') + (e.erreur ? ' · ' + e.erreur : '') }),
+        e.geste === 'exclureMots' && e.etat === 'fait' ? h('button.btn', { type: 'button', text: 'Permettre de nouveau', onclick: function () { self.pilote({ quoi: 'remettre', id: e.id }); } }) : null,
         avecBoutons ? h('div.boutons', [h('button.btn.primaire', { type: 'button', text: e.consigne ? 'Appliquer dans Google Ads' : 'Appliquer dans le flux', onclick: function () { self.pilote({ quoi: 'appliquer', id: e.id }); } }), h('button.btn', { type: 'button', text: 'Ignorer', onclick: function () { self.pilote({ quoi: 'ignorer', id: e.id }); } })]) : null]);
     };
     if (props.length) { el.appendChild(h('h3', { text: props.length + ' proposition' + (props.length > 1 ? 's' : '') + ' à approuver', style: { fontSize: '18px', margin: '14px 0 0' } })); props.forEach(function (e) { el.appendChild(ligne(e, true)); }); }
     else if (mode !== 'off') el.appendChild(h('p.expl', { text: 'Aucune proposition en attente.' }));
+    cerveau(el, P.cerveau);
     if (autres.length) el.appendChild(h('details', [h('summary', { text: 'Journal d\'Einstein (' + autres.length + ')' })].concat(autres.slice(0, 20).map(function (e) { return ligne(e, false); }))));
     return el;
   };
@@ -984,6 +1004,7 @@
       corps.action = 'annoncesResultats'; corps.op = 'pilote'; corps.compagnie = cie;
       return AMX.post(corps, { secours: false, delai: 150000 }).then(function (r) {
         if (!r || r.refuse || r.ok === false) throw new Error((r && r.erreur) || 'Refusé');
+        if (r.pilote && self.rep && self.rep.pilote && !r.pilote.cerveau) r.pilote.cerveau = self.rep.pilote.cerveau;
         if (r.pilote && self.rep && cie === (self.cie || 'BMW')) { self.rep.pilote = r.pilote; Object.keys(cache).forEach(function (k) { if (k.indexOf(cie + '|') === 0) cache[k].rep.pilote = r.pilote; }); }
         if (r.message) AMX.toast(r.message, 'ok', 7000);
         if (corps.quoi === 'appliquer' || corps.quoi === 'lancer') { if (AMX.fluxGoogle && AMX.fluxGoogle.charger) AMX.fluxGoogle.charger(cie, true).then(function (f) { if (!self.detruit) { self.flux = f; self.rendre(); } }).catch(function () {}); }

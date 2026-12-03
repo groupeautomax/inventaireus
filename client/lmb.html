@@ -177,6 +177,17 @@
       el('label', { 'class': 'ok' }, [ok, el('span', { text: 'J\'ai lu toutes les pages de ce document et je le signe électroniquement.' })]), bouton, err]));
     tablette = creerTablette(pad, {});
   }
+  function argent(n) { return (Number(n) || 0).toLocaleString('fr-CA', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' $'; }
+  function jour(s) { return s ? new Date(s + 'T12:00:00').toLocaleDateString('fr-CA', { day: 'numeric', month: 'long', year: 'numeric' }) : ''; }
+  function dette() {
+    fetch(SCRIPT_URL + '?lmbContrat=' + encodeURIComponent(P.get('d')) + '&dette=1&k=' + encodeURIComponent(K) + '&_=' + Date.now()).then(function (r) { return r.json(); }).then(function (r) {
+      if (!r || !r.ok || !r.lmbDette) return message('Lien invalide', 'Demandez un nouveau lien.');
+      var s = r.dette; main.textContent = ''; document.getElementById('tete').textContent = r.nom; document.title = 'Votre dette';
+      var rang = function (t, v) { return v ? el('p', { 'class': 'doux', text: t + ' : ' + v }) : null; };
+      main.appendChild(el('div', { 'class': 'bloc centre' }, [el('p', { 'class': 'doux', text: [r.vehicule, r.plaque].filter(Boolean).join(' · ') }), el('h2', { text: 'Dette au ' + jour(s.date) }), el('h1', { text: argent(s.dette), style: 'font-size:42px' }), el('p', { 'class': 'doux', text: 'avant taxes' })]));
+      main.appendChild(el('div', { 'class': 'bloc' }, [rang('Solde après le dernier prélèvement', argent(s.solde)), rang('Intérêt depuis (' + s.jours + ' j × ' + argent(s.interetJour) + ')', s.jours ? argent(s.couru) : ''), rang('Prochain prélèvement', s.prochain ? jour(s.prochain) + (s.paiement ? ' · ' + argent(s.paiement) : '') : '')]));
+    }).catch(function () { message('Pas de réponse', 'Rechargez la page dans un instant.'); });
+  }
   function lire() {
     if (!/^LC-\d+$/.test(ID) || !K) return message('Lien invalide', 'Demandez un nouveau lien.');
     fetch(SCRIPT_URL + '?lmbContrat=' + encodeURIComponent(ID) + '&k=' + encodeURIComponent(K) + '&_=' + Date.now()).then(function (r) { return r.json(); }).then(function (r) {
@@ -185,7 +196,7 @@
       d = r; afficher();
     }).catch(function () { message('Pas de réponse', 'Rechargez la page dans un instant.'); });
   }
-  lire();
+  if (P.get('d')) { document.getElementById('tete').textContent = 'Location'; main.firstChild.textContent = 'Chargement…'; dette(); } else lire();
 })();
 </script>
 </body>

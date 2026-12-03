@@ -1032,6 +1032,12 @@
     });
     this.elNiv.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); self.elNiv.blur(); } });
     this.elNiv.addEventListener('input', function () { self.rendreLiens(); });
+    /* 3 déc. (SA7BF0954CA, Louis Prassinos ; Maxime : « partout où on cherche, juste mettre un NIV, sans rafraîchir ») : un NIV
+       complet (17 caractères) collé ou tapé se charge tout seul — plus besoin de sortir de la case ni d'appuyer sur Entrée. */
+    this.elNiv.addEventListener('input', AMX.debounce(function () {
+      var vin = String(self.elNiv.value || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+      if (/^[A-HJ-NPR-Z0-9]{17}$/.test(vin) && vin !== String(self.vinCharge || '').toUpperCase()) { self.elNiv.value = vin; self.charger(vin); }
+    }, 450));
     [this.elMarque, this.elModele, this.elAnnee].forEach(function (el) { el.addEventListener('input', AMX.debounce(function () { self.rendreSommaire(); self.chargerRappels(); }, 600)); });
     this.elKm.addEventListener('input', function () { self.rendreMarche(); self.rendreExport(); });
     this.elKm.addEventListener('change', function () { self.rendreOpenlane(); self.rendreKm(); });

@@ -219,7 +219,7 @@
     avis: function () { return '#/relance/avis'; },
     equite: function (a) { return '#/relance/equite' + (a.compagnie ? '?cie=' + a.compagnie : ''); }
   };
-  var NOMS_ACTION = { ouvrir_page: 'Ouvrir', demande_evaluation: 'Ouvrir la demande remplie', inscrire_vente: 'Ouvrir la vente remplie', fiche_achat: 'Ouvrir la fiche d\'achat', changer_statut: 'Confirmer le changement' };
+  var NOMS_ACTION = { ouvrir_page: 'Ouvrir', demande_evaluation: 'Ouvrir la demande remplie', inscrire_vente: 'Ouvrir la vente remplie', fiche_achat: 'Ouvrir la fiche d\'achat', changer_statut: 'Confirmer le changement', modifier: 'Confirmer', demande_code: 'Envoyer au développeur' };
   function executerAction(a) {
     if (a.type === 'ouvrir_page') {
       if (a.page === 'historique' && AMX.historique && AMX.historique.ouvrir) { AMX.historique.ouvrir(a.vin || a.stock || a.q || ''); return Promise.resolve(); }
@@ -242,19 +242,34 @@
         AMX.toast('Statut changé : ' + (a.statutLibelle || a.statut), 'ok');
       });
     }
+    if (a.type === 'modifier' || a.type === 'demande_code') {
+      return AMX.post(Object.assign({}, a.corps), { secours: false, delai: 120000 }).then(function (x) {
+        if (!x || x.refuse || x.ok === false) throw new Error((x && x.erreur) || 'Refusé.');
+        if (x.trouve === false) throw new Error('Véhicule introuvable au registre : rien n\'a changé.');
+        try { if (a.type === 'modifier' && a.corps.vin && AMX.inventaire && AMX.inventaire.tout) ['US', 'CAN', 'DETAIL'].forEach(function (f) { if (AMX.inventaire.lire) AMX.inventaire.lire(f, true); }); } catch (e) {}
+        AMX.toast(a.type === 'modifier' ? 'Changement enregistré' : 'Demande envoyée au développeur', 'ok');
+      });
+    }
     return Promise.reject(new Error('Geste inconnu.'));
   }
   function carteAction(m, a) {
     var c = h('div.maxai-action' + (a.etat ? '.' + a.etat : ''));
     c.appendChild(h('div.maxai-action-texte', { text: a.resume }));
-    if (a.etat === 'fait') { c.appendChild(h('div.maxai-action-etat', { text: a.type === 'changer_statut' ? '✓ Fait' : '✓ Ouvert' })); return c; }
+    if (a.type === 'modifier') {
+      c.appendChild(h('div', { style: 'font-size:13px;margin-top:6px', text: a.nom }));
+      c.appendChild(h('div', { style: 'font-size:13px', text: 'Avant : ' + a.avant }));
+      c.appendChild(h('div', { style: 'font-size:13px;font-weight:700', text: 'Après : ' + a.apres }));
+    }
+    if (a.type === 'demande_code') c.appendChild(h('div', { style: 'font-size:13px;margin-top:6px;white-space:pre-wrap', text: a.apres }));
+    var envoi = a.type === 'changer_statut' || a.type === 'modifier' || a.type === 'demande_code';
+    if (a.etat === 'fait') { c.appendChild(h('div.maxai-action-etat', { text: a.type === 'demande_code' ? '✓ Envoyée — pas encore codée' : envoi ? '✓ Fait' : '✓ Ouvert' })); return c; }
     if (a.etat === 'ignore') { c.appendChild(h('div.maxai-action-etat', { text: 'Ignoré' })); return c; }
     var ok = h('button.btn.petit.primaire', { type: 'button', text: NOMS_ACTION[a.type] || 'Confirmer' });
     var non = h('button.btn.petit.fantome', { type: 'button', text: 'Ignorer', onclick: function () { a.etat = 'ignore'; garder(); rendre(); } });
     ok.onclick = function () {
       var go = function () {
         ok.disabled = true; non.disabled = true;
-        executerAction(a).then(function () { a.etat = 'fait'; garder(); if (a.type !== 'changer_statut') fermer(); rendre(); })
+        executerAction(a).then(function () { a.etat = 'fait'; garder(); if (!envoi) fermer(); rendre(); })
           .catch(function (e) { ok.disabled = false; non.disabled = false; AMX.toast(AMX.erreurTexte(e), 'erreur', 8000); });
       };
       if (a.type === 'changer_statut') AMX.confirmer('Changer le statut ?', 'NIV ' + a.vin + ' → « ' + (a.statutLibelle || a.statut) + ' ». Le changement est envoyé avec votre compte.', { ok: 'Changer le statut' }).then(function (oui) { if (oui) go(); });

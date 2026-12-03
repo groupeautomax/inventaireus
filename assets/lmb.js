@@ -16,6 +16,8 @@
   var h = AMX.h;
 
   var CSS = [
+    '.lmb-sugg[hidden] { display: none !important; } .lmb-sugg { display: grid; gap: 4px; margin: 6px 0 10px; max-height: 260px; overflow: auto; } .lmb-sugg button { text-align: left; border: 1px solid var(--ligne); background: var(--carte); border-radius: 10px; padding: 9px 12px; cursor: pointer; font: inherit; } .lmb-sugg button:hover { border-color: var(--vert); } .lmb-sugg span { display: block; font-size: 13px; color: var(--encre-3); }',
+    '.lmb-nl-titre { margin: 14px 0 6px; font-size: 15px; } .lmb-tablette { border: 1px solid var(--ligne-forte, var(--ligne)); border-radius: 12px; height: 170px; background: #fff; touch-action: none; } .lmb-reprise { padding: 18px; display: flex; gap: 14px; align-items: center; flex-wrap: wrap; justify-content: space-between; margin-bottom: 12px; }',
     '.lmb-vues { display: flex; gap: 6px; flex-wrap: wrap; margin: 0 0 10px; }',
     '.lmb-vues button { border: 1px solid var(--ligne); background: var(--carte); border-radius: 999px; padding: 6px 13px; font-size: 13px; font-weight: 600; color: var(--encre-2); cursor: pointer; display: inline-flex; gap: 6px; align-items: center; }',
     '.lmb-vues button.actif { background: var(--vert-fonce); border-color: var(--vert-fonce); color: #fff; }',
@@ -62,7 +64,12 @@
     '.lmb-contrat-maitre a { font-weight: 700; color: var(--vert-fonce); }',
     '.lmb-masquees { margin-top: 14px; border: 1px dashed var(--ligne); border-radius: 10px; padding: 8px 12px; background: var(--carte); }',
     '.lmb-masquees summary { cursor: pointer; font-weight: 700; color: var(--encre-2); font-size: 13px; }',
-    '.lmb-masquees .lmb-liste-simple li { opacity: .85; }'
+    '.lmb-masquees .lmb-liste-simple li { opacity: .85; }',
+    '.lmb-autres { width: auto; max-width: 220px; } .lmb-gros { font-size: 15px; padding: 10px 18px; }',
+    '.lmb-groupe { margin: 0 0 10px; padding: 0; overflow: hidden; } .lmb-groupe summary { display: flex; gap: 12px; align-items: baseline; padding: 14px 16px; cursor: pointer; font-size: 16px; list-style: none; } .lmb-groupe summary::-webkit-details-marker { display: none; } .lmb-groupe summary::before { content: "▸"; color: var(--encre-3); } .lmb-groupe[open] summary::before { content: "▾"; } .lmb-groupe summary .n { color: var(--encre-3); font-size: 14px; } .lmb-groupe summary .m { margin-left: auto; white-space: nowrap; }',
+    '.lmb-loc { display: grid; grid-template-columns: minmax(0, 1fr) 150px 120px; gap: 12px; width: 100%; text-align: left; border: 0; border-top: 1px solid var(--ligne); background: none; padding: 11px 16px; font: inherit; color: inherit; cursor: pointer; } .lmb-loc:hover { background: var(--carte-2); } .lmb-loc b { display: block; font-size: 15px; } .lmb-loc span span { color: var(--encre-3); font-size: 13px; } .lmb-loc .b, .lmb-loc .c { text-align: right; } .lmb-loc b.defaut { color: var(--encre-3); font-style: italic; font-weight: 600; }',
+    '@media (max-width: 640px) { .lmb-loc { grid-template-columns: minmax(0, 1fr) 100px; } .lmb-loc .b { display: none; } .lmb-groupe summary { flex-wrap: wrap; } }',
+    '.lmb-nl-grille { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px; margin-top: 12px; } .lmb-nl-grille[hidden] { display: none; } .lmb-nl-res > div { margin-top: 12px; padding: 12px; border-radius: 8px; background: var(--vert-clair); display: flex; gap: 14px; align-items: baseline; } .lmb-nl-res b { font-size: 20px; color: var(--vert-fonce); }'
   ].join('\n');
   function css() { if (!document.getElementById('css-lmb')) { var s = document.createElement('style'); s.id = 'css-lmb'; s.textContent = CSS; document.head.appendChild(s); } }
 
@@ -126,7 +133,7 @@
     var s = ((rep && rep.sources) || []).filter(function (x) { return x.type === 'contrats' && x.id; })[0];
     return { lien: s ? s.lien : 'https://docs.google.com/spreadsheets/d/' + ID_FICHIER_MAITRE + '/edit', nom: (s && s.classeur) || 'Calcul LMB - Suivi Location', source: s || null };
   }
-  function lienLigne(s, l) { return s.lien + (s.lien.indexOf('#') >= 0 ? '&' : '#') + 'range=A' + l.r; }
+  function lienLigne(s, l) { return s.base || !s.lien ? '' : s.lien + (s.lien.indexOf('#') >= 0 ? '&' : '#') + 'range=A' + l.r; }
   function cleNiv(v) { return String(v || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); }
   function indexVendus(rep) {
     var idx = { vin: {}, fin: {}, stock: {} };
@@ -189,6 +196,27 @@
     if (st && idx.stock[st] && (!v || !cleNiv(idx.stock[st].l.f.vin))) return idx.stock[st];
     return null;
   }
+  /* 3 déc. (Maxime) : montant manquant = 500 $ par mois pour toutes les concessions sauf JFK, « à moins que le montant soit
+     déjà inscrit autrement » (colonne du coût, sinon paiement du contrat au calculateur). Affiché seulement : le classeur ne
+     change pas. */
+  var MOIS_DEFAUT = 500;
+  var PAS_LOUE = /^(vendu|demande de|pas encore)/;
+  var CONCESSIONS = [['stm', 'Ste-Marie', /\b(stm|ste marie|sainte marie|courtoisie)\b/], ['hawks', 'Hawkesbury', /\bhawk/], ['hyundai', 'Hyundai Longueuil', /\bhyundai\b/], ['vw', 'VW Brossard', /\b(volks\w*|vw)\b/], ['bmw', 'BMW Sherbrooke', /\bbmw\b/]];
+  function concession(loueA) {
+    var t = AMX.texteCherche(loueA || '').replace(/[^a-z0-9]+/g, ' ');
+    if (!t || /\bjfk\b/.test(t)) return null;
+    /* une autre concession l'emporte sur le seul mot « courtoisie » */
+    var c = CONCESSIONS.slice(1).filter(function (x) { return x[2].test(t); })[0] || (CONCESSIONS[0][2].test(t) ? CONCESSIONS[0] : null);
+    return c ? { cle: c[0], nom: c[1] } : null;
+  }
+  function poserMois(f) {
+    var c = concession(f.loueA), m = f._contratMaitre && f._contratMaitre.l.f;
+    f._groupe = c ? 'cie:' + c.cle : (f._clientCle || ''); f._groupeNom = c ? c.nom : (f._client || 'Non inscrit');
+    f._mois = undefined; f._moisSource = '';
+    if (typeof f.cout === 'number' && f.cout > 0) { f._mois = f.cout; f._moisSource = 'classeur'; }
+    else if (m && typeof m.paiement === 'number' && m.paiement > 0) { f._mois = m.paiement; f._moisSource = 'contrat'; }
+    else if (f._actif && c) { f._mois = MOIS_DEFAUT; f._moisSource = 'defaut'; }
+  }
   function preparer(rep) {
     var auj = aujourdhui(), idxV = indexVendus(rep), idxC = indexContrats(rep), masques = cache.masques || {};
     (rep.sources || []).forEach(function (s) {
@@ -203,7 +231,8 @@
           f._loc = typeLoc(f);
           f._vendu = s.type === 'flotte' ? vendu(idxV, f) : null;
           try { Object.defineProperty(f, '_contratMaitre', { value: s.type === 'flotte' ? contratDe(idxC, f) : null, enumerable: false, configurable: true, writable: true }); } catch (eC) {}
-          f._actif = s.type === 'flotte' && !!f.vin && !f.retour && !f.retourTexte && !f._vendu;
+          f._actif = s.type === 'flotte' && !!f.vin && !f.retour && !f.retourTexte && !f._vendu && !!f.loueA && !PAS_LOUE.test(AMX.texteCherche(f.loueA));
+          poserMois(f);
           var al = [];
           if (s.type === 'flotte') {
             if (f._actif && f._loc === 'LEASE' && !f.rdprm) al.push(['rdprm', 'RDPRM non noté']);
@@ -248,18 +277,22 @@
     css();
     var self = this;
     this.conteneur = conteneur; this.detruit = false;
-    this.vue = (ctx && ctx.params && ctx.params.vue) || AMX.memo.lire('lmb_vue', 'resume');
+    this.vue = (ctx && ctx.params && ctx.params.vue) || 'actives';
     this.q = ''; this.filtres = {}; this.client = ''; this.explicites = {};
     this.erreur = '';
     AMX.vider(conteneur);
+    var page = h('div.page'); conteneur.appendChild(page); conteneur = page;
+    this.btnNouvelle = h('button.btn.primaire.lmb-gros', { type: 'button', text: '+ Nouvelle location', onclick: function () { self.nouvelle(); } });
     this.btnRafraichir = h('button.btn', { type: 'button', text: 'Rafraîchir', onclick: function () { self.charger(true); } });
     this.btnExport = h('button.btn', { type: 'button', text: 'Exporter (Excel)', onclick: function () { self.exporter(); } });
     this.btnSources = h('button.btn', { type: 'button', text: 'Onglets connectés', onclick: function () { self.ouvrirSources(); } });
-    this.btnOuvrir = h('button.btn.primaire', { type: 'button', text: 'Ouvrir le classeur', onclick: function () { var s = self.sourceVue() || (self.rep && self.rep.sources[0]); if (s) window.open(s.lien, '_blank', 'noopener'); } });
+    this.btnOuvrir = h('button.btn', { type: 'button', text: 'Ouvrir le classeur', onclick: function () { var s = self.sourceVue() || (self.rep && self.rep.sources[0]); if (s && s.lien) window.open(s.lien, '_blank', 'noopener'); } });
+    this.btnContrats = h('button.btn', { type: 'button', text: 'Contrats', onclick: function () { self.contrats(); } });
+    this.btnReglages = h('button.btn', { type: 'button', text: 'Réglages des contrats', onclick: function () { self.reglages(); } });
     this.elSous = h('p');
     conteneur.appendChild(h('div.entete-page', [
       h('div', [h('h1', 'Location LMB'), this.elSous]),
-      h('div.actions', AMX.actionsEntete([this.btnRafraichir, this.btnExport, this.btnSources, this.btnOuvrir], [this.btnOuvrir]))
+      h('div.actions', AMX.actionsEntete([this.btnRafraichir, this.btnExport, this.btnSources, this.btnOuvrir, this.btnReglages, this.btnContrats, this.btnNouvelle], [this.btnContrats, this.btnNouvelle]))
     ]));
     this.elVues = h('div.lmb-vues');
     this.inRecherche = h('input.saisie.recherche', { type: 'search', placeholder: 'Chercher : stock, NIV, client, plaque, modèle, montant…', autocomplete: 'off', 'aria-label': 'Chercher dans LMB' });
@@ -306,7 +339,7 @@
         if (self.rep) self.rep = preparer(self.rep);
         if (fini) fini();
         self.rendre();
-        AMX.toast(masquer ? pluriel(n, 'ligne') + ' retirée' + (n > 1 ? 's' : '') + ' du suivi (le classeur ne change pas)' : pluriel(n, 'ligne') + ' remise' + (n > 1 ? 's' : '') + ' au suivi', 'ok');
+        AMX.toast(masquer ? pluriel(n, 'ligne') + ' retirée' + (n > 1 ? 's' : '') + ' du suivi (rien n\'est effacé)' : pluriel(n, 'ligne') + ' remise' + (n > 1 ? 's' : '') + ' au suivi', 'ok');
         return true;
       }).catch(function (e) { AMX.toast(AMX.erreurTexte(e), 'erreur'); return false; });
     };
@@ -326,12 +359,12 @@
   Lmb.prototype.naviguer = function (ctx) { var p = (ctx && ctx.params) || {}; if (p.vue) { this.vue = p.vue; this.rendre(); } if (p.q !== undefined) { this.inRecherche.value = p.q; this.q = p.q; this.rafraichir(); } };
   Lmb.prototype.charger = function (force) {
     var self = this;
-    if (force) { this.btnRafraichir.disabled = true; this.btnRafraichir.textContent = 'Lecture des classeurs…'; }
+    if (force) { this.btnRafraichir.disabled = true; this.btnRafraichir.textContent = 'Lecture…'; }
     charger(force).then(function (d) {
       if (self.detruit) return;
       self.btnRafraichir.disabled = false; self.btnRafraichir.textContent = 'Rafraîchir';
       self.erreur = ''; self.rep = preparer(d); self.rendre();
-      if (force) AMX.toast('Classeurs relus', 'ok');
+      if (force) AMX.toast('À jour', 'ok');
     }, function (e) {
       if (self.detruit) return;
       self.btnRafraichir.disabled = false; self.btnRafraichir.textContent = 'Rafraîchir';
@@ -345,7 +378,7 @@
   Lmb.prototype.sources = function (type) { return (this.rep && this.rep.sources || []).filter(function (s) { return !type || s.type === type; }); };
   Lmb.prototype.rendreSous = function () {
     var d = this.rep, t = [];
-    t.push('Compagnie de location du Groupe Automax — lecture seule des classeurs');
+    t.push('Compagnie de location');
     if (d && d.luLe) t.push((cache.copieLe ? 'copie du ' + AMX.copieTexte(cache.copieLe) : 'lus ' + AMX.fmtDate(d.luLe, true).replace(/^\S+\s/, 'à ')));
     if (this.erreur && d) t.push('mise à jour impossible : ' + this.erreur);
     this.elSous.textContent = t.join(' · ');
@@ -386,7 +419,7 @@
   Lmb.prototype.choisirClient = function (cle) {
     var self = this;
     this.client = cle || ''; this.explicites = {}; this.filtres = {};
-    if (this.client && this.vue !== 'resume') {
+    if (this.client && this.vue !== 'resume' && this.vue !== 'actives') {
       var s0 = this.sourceVue();
       if (!s0 || !this.trouvees(s0).length) {
         var autre = this.sources().filter(function (s) { return !s.erreur && self.trouvees(s).length; })[0];
@@ -408,26 +441,31 @@
   Lmb.prototype.rendre = function () {
     if (this.detruit || !this.rep) return;
     var self = this;
-    if (this.vue !== 'resume' && !this.sourceVue()) this.vue = 'resume';
-    AMX.memo.ecrire('lmb_vue', this.vue);
+    if (this.vue !== 'resume' && this.vue !== 'actives' && !this.sourceVue()) this.vue = 'actives';
     this.rendreSous();
     AMX.vider(this.elVues);
     var bouton = function (cle, titre, n, erreur) {
       return h('button' + (self.vue === cle ? '.actif' : '') + (erreur ? '.erreur' : ''), { type: 'button', onclick: function () { self.vue = cle; self.filtres = {}; self.explicites = {}; self.rendre(); } }, [titre, n !== null ? h('span.n', { text: AMX.fmtNombre(n) }) : null]);
     };
+    var nAct = this.actives().length;
+    this.elVues.appendChild(bouton('actives', 'Locations actives', nAct));
     this.elVues.appendChild(bouton('resume', 'Résumé', null));
-    this.sources().forEach(function (s) { self.elVues.appendChild(bouton(s.cle, s.nom, s.erreur ? null : (s.lignes || []).length, !!s.erreur)); });
-    var fm = fichierMaitre(this.rep);
-    this.elVues.appendChild(h('a.lmb-maitre', { href: fm.lien, target: '_blank', rel: 'noopener', title: fm.nom + ' — soldes, échéanciers et calculs des locations long terme' }, ['Fichier maître de calcul ↗']));
+    var autres = h('select.saisie.lmb-autres', { 'aria-label': 'Autres onglets', onchange: function () { if (!autres.value) return; self.vue = autres.value; self.filtres = {}; self.explicites = {}; self.rendre(); } }, [h('option', { value: '', text: 'Autres onglets…' })].concat(this.sources().map(function (s) { return h('option', { value: s.cle, text: s.nom + (s.erreur ? ' (à partager)' : ' — ' + (s.lignes || []).length) }); })));
+    autres.value = this.sourceVue() ? this.vue : '';
+    this.elVues.appendChild(autres);
+    var fm = fichierMaitre(this.rep), base = !!this.rep.base;
+    this.btnNouvelle.hidden = this.btnContrats.hidden = !base;
+    if (!base) this.elVues.appendChild(h('a.lmb-maitre', { href: fm.lien, target: '_blank', rel: 'noopener', title: fm.nom + ' — soldes, échéanciers et calculs des locations long terme' }, ['Fichier maître de calcul ↗']));
     var sv = this.sourceVue();
+    this.btnOuvrir.hidden = !!(sv && sv.base) || (base && !sv);
     this.btnOuvrir.textContent = sv && sv.type === 'contrats' ? 'Ouvrir le fichier maître' : 'Ouvrir le classeur';
     this.rendreClients();
     this.rafraichir();
   };
   Lmb.prototype.rafraichir = function () {
     if (!this.rep) return;
-    if (this.vue === 'resume' && this.selection && this.selection.actif()) this.selection.quitter();
-    if (this.vue === 'resume') this.rendreResume(); else this.rendreSource(this.sourceVue());
+    if (!this.sourceVue() && this.selection && this.selection.actif()) this.selection.quitter();
+    if (this.vue === 'actives') this.rendreActives(); else if (this.vue === 'resume') this.rendreResume(); else this.rendreSource(this.sourceVue());
   };
 
   /* ------------------------------------------------------------------------------- résumé */
@@ -444,7 +482,7 @@
     AMX.porteeChiffres(this.elPortee, { n: toutes, unite: ['ligne', 'lignes'], contexte: 'tous les onglets connectés', filtres: [this.client ? 'Client : ' + this.clientNom() : '', q.trim() ? '« ' + q.trim() + ' »' : ''], effacer: function () { self.effacerFiltres(); } });
     var actifs = flotte.filter(function (l) { return l.f._actif; });
     var lease = actifs.filter(function (l) { return l.f._loc === 'LEASE'; }).length, rental = actifs.filter(function (l) { return l.f._loc === 'RENTAL'; }).length;
-    var revenu = somme(actifs, 'cout'), avecCout = actifs.filter(function (l) { return typeof l.f.cout === 'number' && l.f.cout > 0; }).length;
+    var revenu = somme(actifs, '_mois'), avecCout = actifs.filter(function (l) { return l.f._mois > 0; }).length;
     var solde = somme(contrats, 'solde'), interet = somme(contrats, 'interetJour');
     var sept = contrats.filter(function (l) { return l.f._joursProchain !== undefined && l.f._joursProchain >= 0 && l.f._joursProchain <= 7; });
     var profit = somme(achats, 'profit');
@@ -456,7 +494,7 @@
     var cleFlotte = (this.sources('flotte')[0] || {}).cle, cleContrats = (this.sources('contrats')[0] || {}).cle, cleAchats = (this.sources('achats')[0] || {}).cle;
     var vendusRetires = flotte.filter(function (l) { return l.f._vendu; }).length;
     this.elKpis.appendChild(tuile(AMX.fmtNombre(actifs.length), 'Véhicules en location', lease + ' LEASE · ' + rental + ' RENTAL · ' + (actifs.length - lease - rental) + ' autres' + (vendusRetires ? ' · ' + vendusRetires + ' vendu' + (vendusRetires > 1 ? 's' : '') + ' retiré' + (vendusRetires > 1 ? 's' : '') : ''), cleFlotte ? { cle: cleFlotte } : null, null, { lignes: actifs, droite: function (l) { return l.f._loc + (typeof l.f.cout === 'number' ? ' · ' + argent2(l.f.cout) + ' / mois' : ''); } }));
-    this.elKpis.appendChild(tuile(argent(revenu), 'Location mensuelle', avecCout ? 'moyenne ' + argent(revenu / avecCout) + ' · ' + pluriel(avecCout, 'véhicule') : 'coût de location non inscrit', cleFlotte ? { cle: cleFlotte } : null, null, { lignes: actifs.filter(function (l) { return typeof l.f.cout === 'number' && l.f.cout > 0; }), valeur: 'cout' }));
+    this.elKpis.appendChild(tuile(argent(revenu), 'Location mensuelle', avecCout ? 'moyenne ' + argent(revenu / avecCout) + ' · ' + pluriel(avecCout, 'véhicule') : 'coût de location non inscrit', cleFlotte ? { cle: cleFlotte } : null, null, { lignes: actifs.filter(function (l) { return l.f._mois > 0; }), valeur: '_mois' }));
     if (this.sources('contrats').length) {
       this.elKpis.appendChild(tuile(argent(solde), 'Solde des contrats', pluriel(contrats.length, 'contrat') + ' · intérêt ' + argent2(interet) + ' / jour', cleContrats ? { cle: cleContrats } : null, null, { lignes: contrats, valeur: 'solde', droite: function (l) { return typeof l.f.interetJour === 'number' ? 'intérêt ' + argent2(l.f.interetJour) + ' / jour' : ''; } }));
       this.elKpis.appendChild(tuile(argent(somme(sept, 'paiement')), 'Prélèvements 7 jours', pluriel(sept.length, 'contrat'), cleContrats ? { cle: cleContrats, filtres: { contrats: 'prochain' } } : null, null, { lignes: sept, valeur: 'paiement', droite: function (l) { return l.f.prochain ? 'le ' + dateCourte(l.f.prochain) : ''; } }));
@@ -533,7 +571,7 @@
   };
   Lmb.prototype.carteLocataires = function (actifs) {
     var self = this, par = {};
-    actifs.forEach(function (l) { var k = l.f._client || 'Non inscrit', cle = l.f._clientCle || ''; if (!par[cle]) par[cle] = { nom: k, cle: cle, n: 0, cout: 0 }; par[cle].n++; if (typeof l.f.cout === 'number') par[cle].cout += l.f.cout; });
+    actifs.forEach(function (l) { var k = l.f._client || 'Non inscrit', cle = l.f._clientCle || ''; if (!par[cle]) par[cle] = { nom: k, cle: cle, n: 0, cout: 0 }; par[cle].n++; par[cle].cout += l.f._mois || 0; });
     var liste = Object.keys(par).map(function (k) { return par[k]; }).sort(function (a, b) { return b.n - a.n || b.cout - a.cout; }).slice(0, 10), max = liste.length ? liste[0].n : 1;
     var ul = h('ul.lmb-liste-simple'), cleF = (this.sources('flotte')[0] || {}).cle;
     liste.forEach(function (x) {
@@ -584,6 +622,303 @@
   };
 
   /* ------------------------------------------------------------------------------- vue d'un onglet */
+  function moisEl(f) {
+    if (f._moisSource === 'defaut') return [h('span', { style: { color: 'var(--encre-3)', fontStyle: 'italic' }, text: argent2(f._mois) }), h('span.s', { text: 'par défaut' })];
+    return [h('span', { text: argent2(f._mois) }), f._moisSource === 'contrat' ? h('span.s', { text: 'du contrat' }) : null];
+  }
+  /* ------------------------------------------------------------------------------- locations actives (3 déc.) */
+  Lmb.prototype.actives = function () {
+    var out = []; this.sources('flotte').forEach(function (s) { (s.lignes || []).forEach(function (l) { if (l.f._actif) out.push(l); }); });
+    return out;
+  };
+  Lmb.prototype.rendreActives = function () {
+    var self = this, parClient = AMX.memo.lire('lmb_par', 'client') !== 'stock', cle = this.client, q = this.q;
+    AMX.vider(this.elPastilles); AMX.vider(this.elKpis); AMX.vider(this.elCorps);
+    var err = this.sources('flotte').filter(function (s) { return s.erreur; })[0];
+    if (err) { AMX.vider(this.elPortee); this.rendreSource(err); return; }
+    if (this.rep.base === null) this.elCorps.appendChild(this.carteReprise());
+    this.elPastilles.appendChild(h('div.segment', [['client', 'Par client'], ['stock', 'Par stock']].map(function (x) {
+      var actif = (x[0] === 'client') === parClient;
+      return h('button' + (actif ? '.actif' : ''), { type: 'button', 'aria-pressed': actif ? 'true' : 'false', text: x[1], onclick: function () { AMX.memo.ecrire('lmb_par', x[0]); self.rendreActives(); } });
+    })));
+    var liste = this.actives().filter(function (l) { return (!cle || l.f._clientCle === cle) && AMX.correspond(l.c.concat([l.f._groupeNom]), q); });
+    AMX.porteeChiffres(this.elPortee, { n: liste.length, unite: ['location active', 'locations actives'], contexte: '', filtres: [cle ? 'Client : ' + this.clientNom() : '', q.trim() ? '« ' + q.trim() + ' »' : ''], effacer: function () { self.effacerFiltres(); } });
+    var def = liste.filter(function (l) { return l.f._moisSource === 'defaut'; }), sans = liste.filter(function (l) { return !l.f._moisSource; });
+    var t = function (v, lib, sous, d) { self.elKpis.appendChild(h('button.kpi', { type: 'button', onclick: function () { self.ouvrirDetail(Object.assign({ titre: lib, total: v }, d)); } }, [h('span.libelle', { text: lib }), h('span.valeur', { text: v }), h('span.sous', { text: sous })])); };
+    t(AMX.fmtNombre(liste.length), 'Locations actives', '', { lignes: liste, valeur: '_mois' });
+    t(argent(somme(liste, '_mois')), 'Par mois', def.length ? 'dont ' + def.length + ' à 500 $ par défaut' : '', { lignes: liste.filter(function (l) { return l.f._mois > 0; }), valeur: '_mois', droite: function (l) { return l.f._moisSource === 'defaut' ? 'par défaut' : ''; } });
+    t(AMX.fmtNombre(sans.length), 'Sans montant', 'à inscrire', { lignes: sans });
+    if (!liste.length) { this.elCorps.appendChild(h('div.lmb-vide', { text: 'Aucune location.' })); return; }
+    var nVin = {}; this.actives().forEach(function (l) { var v = cleNiv(l.f.vin); nVin[v] = (nVin[v] || 0) + 1; });
+    var rangee = function (l) {
+      var f = l.f, c = f._contratMaitre && f._contratMaitre.l.f;
+      return h('button.lmb-loc', { type: 'button', onclick: function () { self.detail(l._src, l); } }, [
+        h('span.a', [h('b', { text: f.modele || '—' }), h('span', { text: [f.stock, f.plaque, parClient ? (f._groupeNom !== f._client ? f.loueA : '') : f._groupeNom, f.note].filter(Boolean).join(' · ') }), nVin[cleNiv(f.vin)] > 1 ? h('span.puce.attention', { text: 'NIV en double' }) : null]),
+        h('span.b', c ? [h('b', { text: typeof c.solde === 'number' ? argent(c.solde) : '' }), h('span', { text: c.prochain ? 'prochain ' + dateCourte(c.prochain) : (c.statut || '') })] : []),
+        h('span.c', [f._mois ? h('b' + (f._moisSource === 'defaut' ? '.defaut' : ''), { text: argent2(f._mois) }) : h('b.defaut', { text: '—' }), h('span', { text: f._moisSource === 'defaut' ? 'par défaut' : (f._mois ? 'par mois' : '') })])
+      ]);
+    };
+    var tri = function (a, b) { return String(a.f.stock || '').localeCompare(String(b.f.stock || ''), 'fr', { numeric: true }); };
+    if (!parClient) { this.elCorps.appendChild(h('div.carte', liste.slice().sort(tri).map(rangee))); return; }
+    var par = {}; liste.forEach(function (l) { var k = l.f._groupe, g = par[k] || (par[k] = { nom: l.f._groupeNom, l: [] }); g.l.push(l); });
+    var groupes = Object.keys(par).map(function (k) { return par[k]; }).sort(function (a, b) { return b.l.length - a.l.length || a.nom.localeCompare(b.nom, 'fr'); });
+    groupes.forEach(function (g) {
+      self.elCorps.appendChild(h('details.carte.lmb-groupe', { open: groupes.length === 1 || q.trim() ? true : undefined }, [
+        h('summary', [h('b', { text: g.nom }), h('span.n', { text: pluriel(g.l.length, 'véhicule') }), h('b.m', { text: somme(g.l, '_mois') ? argent(somme(g.l, '_mois')) + ' / mois' : '—' })])
+      ].concat(g.l.sort(tri).map(rangee))));
+    });
+  };
+  /* ------------------------------------------------------------------------------- tout se fait dans ScanAutomax (3 déc.) */
+  function paiement(o) {
+    var cap = (o.prix || 0) - (o.depot || 0) - (o.echange || 0), n = o.duree, i = (o.taux || 0) / 1200, r = o.residuelle || 0;
+    if (!(cap > 0) || !(n >= 1)) return null;
+    var ht = i ? (cap - r / Math.pow(1 + i, n)) * i / (1 - Math.pow(1 + i, -n)) : (cap - r) / n;
+    return ht > 0 ? { avantTaxes: Math.round(ht * 100) / 100, total: Math.round(ht * 114.975) / 100 } : null;
+  }
+  var lireNombre = function (t) { t = String(t || '').replace(/[^\d.,]/g, '').replace(',', '.'); var n = parseFloat(t); return isFinite(n) ? n : null; };
+  var fmtSaisie = function (n) { return n === undefined || n === null || n === '' ? '' : String(n).replace('.', ','); };
+  /* Une écriture ne repart jamais toute seule. */
+  function envoyer(b, delai) {
+    return AMX.post(Object.assign({ action: 'lmbSources' }, b), { secours: false, delai: delai || 90000 }).then(function (r) {
+      if (!r || r.refuse) throw new Error((r && r.erreur) || 'Refusé.');
+      if (r.ok === false && r.code !== 'DEJA') throw new Error(/inconnue/i.test(r.erreur || '') ? 'Le script n\'est pas à jour — déployez la version LMB.' : (r.erreur || 'Refusé.'));
+      return r;
+    });
+  }
+  function nomCie(c) { return (AMX.COMPAGNIES_TOUTES || {})[c] || c || ''; }
+  Lmb.prototype.carteReprise = function () {
+    var self = this;
+    return h('div.carte.lmb-reprise', [h('div', [h('b', { text: 'Passer les locations dans ScanAutomax' }), h('p.doux', { style: { margin: '4px 0 0' }, text: 'Copie une fois la liste et les calculs du fichier Google. Ensuite, tout se fait ici.' })]),
+      h('button.btn.primaire.lmb-gros', { type: 'button', text: 'Reprendre les locations', onclick: function (e) {
+        var b = e.currentTarget; b.disabled = true; b.textContent = 'Lecture…';
+        var fin = function () { b.disabled = false; b.textContent = 'Reprendre les locations'; };
+        envoyer({ op: 'reprise', simuler: true }, 120000).then(function (r) {
+          if (!r.simulation) throw new Error('Le script n\'est pas à jour — déployez la version LMB.');
+          return AMX.confirmer('Reprendre les locations', pluriel(r.aAjouter, 'location') + ' à copier, dont ' + r.avecCalcul + ' avec un calcul long terme. Le fichier Google ne change pas, mais il ne sera plus lu pour les locations et les calculs.').then(function (oui) {
+            if (!oui) return fin();
+            b.textContent = 'Copie…';
+            return envoyer({ op: 'reprise' }, 120000).then(function (x) { AMX.toast(pluriel(x.aAjouter, 'location') + ' dans ScanAutomax', 'ok'); self.charger(true); });
+          });
+        }).catch(function (e2) { fin(); AMX.toast(AMX.erreurTexte(e2), 'erreur'); });
+      } })]);
+  };
+  /* Tous les stocks des concessions (neufs et occasions), pour en louer un par LMB. */
+  function stocks() {
+    if (cache.stocks && Date.now() - cache.stocks.le < 300000) return cache.stocks.p;
+    var occ = AMX.inventaire ? AMX.inventaire.tout().catch(function () { return []; }) : Promise.resolve([]);
+    var nf = AMX.neufs ? AMX.neufs.charger().then(function (d) { return (d && d.vehicules) || []; }).catch(function () { return []; }) : Promise.resolve([]);
+    var p = Promise.all([occ, nf]).then(function (x) {
+      var par = {}, out = [];
+      x[1].forEach(function (v) {
+        if (!v.vin || v.sortiLe) return;
+        var o = par[v.vin] || (par[v.vin] = { vin: v.vin, cie: v.compagnie, genre: 'Neuf' });
+        if (!o.stock && v.stock) o.stock = v.stock;
+        o.modele = o.modele && o.modele.length >= 8 ? o.modele : [v.marque, v.modele, v.annee].filter(Boolean).join(' ');
+        o.cout = o.cout || +v.coutFacture || +v.coutCalc || 0; o.km = o.km || +v.km || 0; o.couleur = o.couleur || v.couleur || '';
+      });
+      x[0].forEach(function (v) {
+        if (!v.vin || par[v.vin] || /^(arrive|comptabilise)$/.test(v.statut || '')) return;
+        par[v.vin] = { vin: v.vin, cie: v.compagnie, genre: 'Occasion', stock: v.stock, modele: v.modele, cout: typeof v.cout === 'number' ? v.cout : lireNombre(v.cout) || 0 };
+      });
+      Object.keys(par).forEach(function (k) { out.push(par[k]); });
+      return out;
+    });
+    cache.stocks = { le: Date.now(), p: p };
+    return p;
+  }
+  Lmb.prototype.nouvelle = function (l) {
+    var self = this, f0 = (l && l.f) || {}, c0 = f0.calc || {}, noms = {};
+    Object.keys(AMX.COMPAGNIES_TOUTES || {}).forEach(function (k) { noms[nomCie(k)] = true; });
+    this.actives().forEach(function (x) { noms[x.f._client] = true; });
+    var ch = {}, champ = function (cle, lib, attr) { ch[cle] = h('input.saisie', Object.assign({ type: 'text', autocomplete: 'off' }, attr || {})); return h('label.champ', [h('span', { text: lib }), ch[cle]]); };
+    var long = !!f0.calc, maitre = !!c0.maitre, zone = h('div.lmb-nl-grille', { hidden: !long }), res = h('div.lmb-nl-res'), avis = h('div'), simple, origine = f0.origine || '', stockDetail = f0.stockDetail || '';
+    var dl = h('datalist', { id: 'lmb-clients' }, Object.keys(noms).filter(Boolean).sort().map(function (n) { return h('option', { value: n }); }));
+    var seg = h('div.segment', [[false, 'Location simple'], [true, 'Long terme (calcul)']].map(function (x) {
+      return h('button' + (x[0] === long ? '.actif' : ''), { type: 'button', text: x[1], onclick: function (e) { long = x[0]; Array.prototype.forEach.call(seg.children, function (b) { b.classList.toggle('actif', b === e.currentTarget); }); zone.hidden = !long; simple.hidden = long; calculer(); } });
+    }));
+    var inStock = h('input.saisie', { type: 'search', placeholder: '# stock, NIV ou modèle, toutes les concessions', autocomplete: 'off', 'aria-label': 'Choisir un stock d\'une concession' }), sugg = h('div.lmb-sugg', { hidden: true }), elOrigine = h('p.doux', { style: { margin: '0 0 8px' } });
+    var montrerOrigine = function () { elOrigine.textContent = origine ? 'Stock de ' + origine + (stockDetail ? ' · ' + stockDetail : '') : ''; };
+    var prendre = function (v) {
+      sugg.hidden = true; inStock.value = '';
+      ch.vin.value = v.vin; ch.modele.value = String(v.modele || '').toUpperCase(); origine = nomCie(v.cie); stockDetail = v.stock || ''; montrerOrigine();
+      ch.coutant.value = v.cout ? fmtSaisie(v.cout) : ''; if (v.cout && !ch.prix.value) ch.prix.value = fmtSaisie(v.cout);
+      if (v.km) ch.km.value = v.km;
+      if (v.genre === 'Occasion' && AMX.ficheDe) AMX.ficheDe(v.vin).then(function (d) { var k = d && lireNombre(d['f-km']); if (k && !ch.km.value && ch.vin.value === v.vin) ch.km.value = k; }, function () {});
+      calculer();
+    };
+    inStock.addEventListener('input', AMX.debounce(function () {
+      var q = inStock.value.trim(); if (q.length < 2) { sugg.hidden = true; return; }
+      sugg.hidden = false; AMX.vider(sugg); sugg.appendChild(h('span', { text: 'Recherche…' }));
+      stocks().then(function (liste) {
+        if (inStock.value.trim() !== q) return;
+        var t = cleNiv(q), r = liste.filter(function (v) { return AMX.correspond([v.stock, v.vin, v.modele, nomCie(v.cie)], q) || (t.length >= 4 && v.vin.slice(-t.length) === t); });
+        r.sort(function (a, b) { return (cleNiv(b.stock) === t ? 1 : 0) - (cleNiv(a.stock) === t ? 1 : 0) || String(a.stock || 'zz').localeCompare(String(b.stock || 'zz'), 'fr', { numeric: true }); });
+        AMX.vider(sugg);
+        if (!r.length) sugg.appendChild(h('span', { text: 'Aucun véhicule.' }));
+        r.slice(0, 12).forEach(function (v) { sugg.appendChild(h('button', { type: 'button', onclick: function () { prendre(v); } }, [h('b', { text: (v.stock ? v.stock + ' · ' : '') + (v.modele || v.vin) }), h('span', { text: [nomCie(v.cie), v.genre, v.vin.slice(-8), v.cout ? 'coûtant ' + argent(v.cout) : ''].filter(Boolean).join(' · ') })])); });
+      });
+    }, 250));
+    var corps = h('div', [l ? null : h('label.champ', [h('span', { text: 'Choisir un stock d\'une concession' }), inStock]), sugg, elOrigine, seg,
+      h('div.lmb-nl-grille', [champ('client', 'Client (ou concession)', { list: 'lmb-clients', value: f0.loueA || '' }), champ('vin', 'NIV', { maxlength: '17', placeholder: 'NIV (17 caractères)', value: f0.vin || '' }), champ('modele', 'Véhicule', { placeholder: 'GMC SIERRA 1500 2026', value: f0.modele || '' }), champ('date', 'Date du contrat', { type: 'date', value: f0.contrat || (l ? '' : aujourdhui()) }), champ('plaque', 'Plaque', { value: f0.plaque || '' }), champ('coutant', 'Coûtant', { inputmode: 'decimal', value: fmtSaisie(f0.coutant) }), champ('note', 'Note', { value: f0.note || '' })]), dl,
+      simple = h('div.lmb-nl-grille', { hidden: long }, [champ('montant', 'Montant par mois', { inputmode: 'decimal', value: fmtSaisie(f0.cout) })]), zone, res, avis]);
+    var CALC = ['prix', 'depot', 'echange', 'residuelle', 'duree', 'taux', 'jour', 'km'];
+    [['prix', 'Prix avant taxes'], ['depot', 'Dépôt'], ['echange', 'Échange'], ['residuelle', 'Valeur résiduelle'], ['duree', 'Durée (mois)'], ['taux', 'Taux annuel %'], ['jour', 'Jour de prélèvement'], ['km', 'Kilométrage']].forEach(function (x) { zone.appendChild(champ(x[0], x[1], { inputmode: 'decimal', value: fmtSaisie(c0[x[0]]), disabled: maitre ? true : undefined })); });
+    if (maitre) { zone.appendChild(h('p.doux', { text: 'Ce calcul vient du fichier maître : il ne change pas.' })); Array.prototype.forEach.call(seg.children, function (b) { b.disabled = true; }); }
+    var calcul = function () { var o = {}; CALC.forEach(function (k) { o[k] = lireNombre(ch[k].value); }); return o; };
+    function calculer() {
+      AMX.vider(res); if (!long || maitre) return;
+      var p = paiement(calcul());
+      if (p) res.appendChild(h('div', [h('b', { text: argent2(p.total) + ' par mois' }), h('span', { text: argent2(p.avantTaxes) + ' avant taxes' })]));
+    }
+    montrerOrigine(); calculer();
+    zone.addEventListener('input', calculer);
+    ch.client.addEventListener('input', function () { if (!ch.montant.value || ch.montant._auto) { var c = concession(ch.client.value); ch.montant.value = c ? '500' : ''; ch.montant._auto = !!c; } });
+    ch.montant.addEventListener('input', function () { ch.montant._auto = false; });
+    ch.vin.addEventListener('input', AMX.debounce(function () {
+      var v = cleNiv(ch.vin.value); if (v.length !== 17 || ch.modele.value.trim()) return;
+      AMX.get({ decoder: v }).then(function (d) { if (d && d.ok !== false && d.modele && !ch.modele.value.trim()) ch.modele.value = [d.marque, d.modele, d.annee].filter(Boolean).join(' ').toUpperCase(); }, function () {});
+    }, 300));
+    var envoi = false;
+    var inscrire = function (forcer, apres) {
+      if (envoi) return false; envoi = true; AMX.vider(avis); avis.appendChild(h('p.doux', { text: 'Enregistrement…' }));
+      var fini = function (e) { envoi = false; AMX.vider(avis); if (e) avis.appendChild(h('div.lmb-erreur-source', { text: e })); };
+      var b = { op: 'location', forcer: !!forcer, client: ch.client.value, vin: ch.vin.value, modele: ch.modele.value, date: ch.date.value, plaque: ch.plaque.value, note: ch.note.value, coutant: ch.coutant.value, origine: origine, stockDetail: stockDetail };
+      if (l) b.id = f0.baseId; else b.genre = long ? 'LEASE' : (concession(ch.client.value) ? 'RENTAL' : 'LEASE');
+      if (long) { if (!maitre) b.calcul = calcul(); } else b.montant = ch.montant.value;
+      envoyer(b).then(function (r) {
+        if (r.code === 'DEJA') { fini(r.erreur); return AMX.confirmer('Déjà en location', r.erreur + ' L\'inscrire quand même ?').then(function (oui) { if (oui) inscrire(true, apres); }); }
+        if (!r.id) throw new Error('Le script n\'est pas à jour — déployez la version LMB.');
+        m.fermer(); AMX.toast(r.stock + (l ? ' enregistré' : ' inscrit'), 'ok'); self.charger(true);
+        if (apres) self.contrat({ f: Object.assign({}, f0, { baseId: r.id, stock: r.stock, loueA: ch.client.value, vin: cleNiv(ch.vin.value), modele: ch.modele.value.toUpperCase(), plaque: ch.plaque.value, contrat: ch.date.value, km: lireNombre(ch.km.value), cout: r.montant, _mois: r.montant, calc: long ? (maitre ? c0 : calcul()) : null }) });
+      }).catch(function (e) { fini(AMX.erreurTexte(e)); });
+      return false;
+    };
+    var m = AMX.modale({ titre: l ? 'Modifier ' + (f0.stock || 'la location') : 'Nouvelle location', large: true, corps: corps, boutons: [{ texte: 'Annuler' }].concat(l ? [] : [{ texte: 'Inscrire seulement', action: function () { return inscrire(false, false); } }], [l ? { texte: 'Enregistrer', classe: 'primaire', action: function () { return inscrire(false, false); } } : { texte: 'Inscrire et faire le contrat', classe: 'primaire', action: function () { return inscrire(false, true); } }]) });
+  };
+  Lmb.prototype.terminer = function (l) {
+    var self = this, d = h('input.saisie', { type: 'date', value: aujourdhui() }), k = h('input.saisie', { type: 'text', inputmode: 'numeric' });
+    AMX.modale({ titre: 'Véhicule revenu — ' + (l.f.stock || l.f.modele || ''), corps: h('div.lmb-nl-grille', [h('label.champ', [h('span', { text: 'Date de retour' }), d]), h('label.champ', [h('span', { text: 'Km au retour' }), k])]),
+      boutons: [{ texte: 'Annuler' }, { texte: 'Terminer la location', classe: 'primaire', action: function () { return envoyer({ op: 'fermer', id: l.f.baseId, date: d.value, km: k.value }).then(function () { AMX.toast('Location terminée', 'ok'); self.charger(true); return true; }, function (e) { AMX.toast(AMX.erreurTexte(e), 'erreur'); return false; }); } }] });
+  };
+  Lmb.prototype.rouvrir = function (l) {
+    var self = this; envoyer({ op: 'rouvrir', id: l.f.baseId }).then(function () { AMX.toast('Location rouverte', 'ok'); self.charger(true); }, function (e) { AMX.toast(AMX.erreurTexte(e), 'erreur'); });
+  };
+  /* ------------------------------------------------------------------------------- contrats */
+  function ouvrirPdf(promesse, nom) {
+    var w = window.open('', '_blank');
+    return promesse.then(function (r) {
+      if (!r.pdf) throw new Error('Le script n\'est pas à jour — déployez la version LMB.');
+      var b = atob(r.pdf), o = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) o[i] = b.charCodeAt(i);
+      var u = URL.createObjectURL(new Blob([o], { type: 'application/pdf' }));
+      if (w) w.location = u; else { var a = h('a', { href: u, download: nom || 'contrat.pdf' }); document.body.appendChild(a); a.click(); a.remove(); }
+      return r;
+    }).catch(function (e) { if (w) w.close(); AMX.toast(AMX.erreurTexte(e), 'erreur'); });
+  }
+  function enJpeg(png) {
+    return new Promise(function (ok, non) {
+      var im = new Image(); im.onerror = non;
+      im.onload = function () { var c = document.createElement('canvas'); c.width = im.width; c.height = im.height; var x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(im, 0, 0); ok(c.toDataURL('image/jpeg', 0.85)); };
+      im.src = png;
+    });
+  }
+  var CH_CONTRAT = {
+    client: [['nom', 'Nom ou compagnie'], ['prenom', 'Prénom'], ['courriel', 'Courriel'], ['telephone', 'Téléphone'], ['adresse', 'Adresse'], ['ville', 'Ville'], ['province', 'Province'], ['codePostal', 'Code postal'], ['permis', 'No de permis de conduire'], ['permisExp', 'Expiration du permis', 'date'], ['naissance', 'Date de naissance', 'date']],
+    veh: [['marque', 'Marque'], ['modele', 'Modèle'], ['annee', 'Année'], ['vin', 'NIV'], ['plaque', 'Plaque'], ['couleur', 'Couleur'], ['km', 'Kilométrage'], ['date', 'Date', 'date']],
+    court: [['heure', 'Heure au départ'], ['retour', 'Retour prévu', 'date'], ['tauxMois', 'Tarif par mois', 'n'], ['nbMois', 'Nombre de mois', 'n'], ['tauxJour', 'Tarif par jour', 'n'], ['nbJours', 'Nombre de jours', 'n'], ['protection', 'Protection', 'n'], ['divers', 'Frais divers', 'n'], ['depot', 'Dépôt', 'n']],
+    long: [['prix', 'Prix avant taxes', 'n'], ['comptant', 'Comptant', 'n'], ['echange', 'Échange', 'n'], ['soldeEchange', 'Solde dû sur l\'échange', 'n'], ['residuelle', 'Valeur résiduelle', 'n'], ['duree', 'Durée (mois)', 'n'], ['taux', 'Taux annuel %', 'n'], ['kmAn', 'Km par année'], ['kmExc', 'Km excédentaire (¢)'], ['garantie', 'Garantie prolongée', 'n'], ['pneus', 'Droits sur pneus', 'n'], ['rdprm', 'RDPRM', 'n'], ['immatriculation', 'Immatriculation', 'n'], ['depotGarantie', 'Dépôt de garantie', 'n'], ['conseiller', 'Conseiller']]
+  };
+  Lmb.prototype.contrat = function (l) {
+    var self = this, f = l.f, calc = f.calc || null, coord = f.coord || {}, mod = String(f.modele || '').trim(), an = (/\b(19|20)\d{2}\b/.exec(mod) || [''])[0], mots = mod.replace(an, ' ').replace(/\s+/g, ' ').trim().split(' ');
+    var v = { nom: f.loueA || '', courriel: coord.courriel, telephone: coord.telephone, adresse: coord.adresse, ville: coord.ville, province: coord.province || 'QC', codePostal: coord.codePostal, marque: mots[0] || '', modele: mots.slice(1).join(' '), annee: an, vin: f.vin, plaque: f.plaque, km: (calc && calc.km) || f.km, date: f.contrat || aujourdhui(), tauxMois: f._mois, nbMois: 1 };
+    if (calc) { v.prix = calc.prix; v.comptant = calc.depot; v.echange = calc.echange; v.residuelle = calc.residuelle; v.duree = calc.duree; v.taux = calc.taux; v.kmAn = calc.kmAn; v.kmExc = calc.kmExc; }
+    var type = calc ? 'long' : 'court', ins = {}, concessions = [], avis = h('div'), occupe = false;
+    var grille = function (liste) { return h('div.lmb-nl-grille', liste.map(function (x) { ins[x[0]] = h('input.saisie', { type: x[2] === 'date' ? 'date' : 'text', inputmode: x[2] === 'n' ? 'decimal' : undefined, autocomplete: 'off', value: fmtSaisie(v[x[0]]) }); return h('label.champ', [h('span', { text: x[1] }), ins[x[0]]]); })); };
+    var choix = function (cle, lib, opts) { ins[cle] = h('select.saisie', opts.map(function (o) { return h('option', { value: o[0], text: o[1] }); })); return h('label.champ', [h('span', { text: lib }), ins[cle]]); };
+    var selLocateur = h('select.saisie', [h('option', { value: 'LMB', text: 'Location LMB' })].concat(Object.keys(AMX.COMPAGNIES_TOUTES || {}).map(function (c) { return h('option', { value: c, text: nomCie(c) }); })));
+    var selLocataire = h('select.saisie', [h('option', { value: '', text: 'Un client' })].concat(Object.keys(AMX.COMPAGNIES_TOUTES || {}).map(function (c) { return h('option', { value: c, text: nomCie(c) }); })));
+    var remplirCie = function () {
+      var c = concessions.filter(function (x) { return x.cle === selLocataire.value; })[0]; if (!c) return;
+      ['nom', 'adresse', 'ville', 'province', 'codePostal', 'telephone', 'courriel'].forEach(function (k) { ins[k].value = c[k] || ''; });
+      ins.prenom.value = '';
+    };
+    selLocataire.addEventListener('change', remplirCie);
+    var zoneCourt = h('div', [grille(CH_CONTRAT.court), h('div.lmb-nl-grille', [choix('responsabilite', 'Dommages', [['', 'Pas un véhicule de remplacement'], ['remplacement', 'Véhicule de remplacement'], ['limitation', 'Limitation de responsabilité']])])]);
+    var zoneLong = h('div', [grille(CH_CONTRAT.long), h('div.lmb-nl-grille', [choix('optionAchat', 'Option d\'achat', [['oui', 'Oui (valeur résiduelle)'], ['non', 'Non']]), choix('neuf', 'Véhicule', [['non', 'Occasion'], ['oui', 'Neuf']])])]);
+    var montrer = function () { zoneCourt.hidden = type !== 'court'; zoneLong.hidden = type !== 'long'; Array.prototype.forEach.call(seg.children, function (b) { b.classList.toggle('actif', b.value === type); }); };
+    var seg = h('div.segment', [['court', 'Court terme'], ['long', 'Long terme']].map(function (x) { return h('button', { type: 'button', value: x[0], text: x[1], onclick: function () { type = x[0]; montrer(); } }); }));
+    var pad = h('div.lmb-tablette'), tablette = null;
+    var corps = h('div', [seg, h('div.lmb-nl-grille', [h('label.champ', [h('span', { text: 'Locateur' }), selLocateur]), h('label.champ', [h('span', { text: 'Locataire' }), selLocataire])]),
+      h('h3.lmb-nl-titre', { text: 'Locataire' }), grille(CH_CONTRAT.client), h('h3.lmb-nl-titre', { text: 'Véhicule' }), grille(CH_CONTRAT.veh), h('h3.lmb-nl-titre', { text: 'Contrat' }), zoneCourt, zoneLong,
+      h('h3.lmb-nl-titre', { text: 'Votre signature (locateur)' }), pad, h('button.btn.petit.fantome', { type: 'button', text: 'Effacer', onclick: function () { if (tablette) tablette.effacer(); } }), h('p.doux', { text: 'Ce qui manque (adresse, permis…) sera demandé au client avant de signer.' }), avis]);
+    var champs = function () { var o = {}; Object.keys(ins).forEach(function (k) { o[k] = ins[k].value; }); if (selLocataire.value) o.entreprise = 'oui'; if (type === 'court') CH_CONTRAT.long.forEach(function (x) { delete o[x[0]]; }); else CH_CONTRAT.court.forEach(function (x) { delete o[x[0]]; }); return o; };
+    var dire = function (t, doux) { AMX.vider(avis); if (t) avis.appendChild(h(doux ? 'p.doux' : 'div.lmb-erreur-source', { text: t })); };
+    var m = AMX.modale({ titre: 'Contrat — ' + (f.stock || f.modele || ''), large: true, corps: corps, boutons: [{ texte: 'Fermer' },
+      { texte: 'Aperçu PDF', action: function () { ouvrirPdf(envoyer({ op: 'contratApercu', type: type, champs: champs(), locateur: selLocateur.value }), 'apercu.pdf'); return false; } },
+      { texte: 'Signer et envoyer au client', classe: 'primaire', action: function () {
+        if (occupe) return false;
+        var png = tablette && tablette.image(); if (!png) { dire('Signez dans le cadre.'); return false; }
+        if (!/@/.test(ins.courriel.value)) { dire('Inscrivez le courriel du client.'); ins.courriel.focus(); return false; }
+        occupe = true;
+        AMX.confirmer('Envoyer le contrat', 'Le courriel part à ' + ins.courriel.value.trim() + ', au nom de ' + selLocateur.options[selLocateur.selectedIndex].text + '.').then(function (oui) {
+          if (!oui) { occupe = false; return; }
+          dire('Envoi…', true);
+          return enJpeg(png).then(function (jpg) { return envoyer({ op: 'contratEnvoyer', type: type, champs: champs(), signature: jpg, locId: f.baseId || '', locateur: selLocateur.value }, 120000); }).then(function (r) {
+            if (!r.contrat) throw new Error('Le script n\'est pas à jour — déployez la version LMB.');
+            m.fermer(); AMX.toast(r.avertissement || 'Contrat envoyé', r.avertissement ? 'attention' : 'ok', 6000); self.contrats();
+          });
+        }).catch(function (e) { occupe = false; dire(AMX.erreurTexte(e) + ' Avant de renvoyer, regardez la liste des contrats.'); });
+        return false;
+      } }] });
+    montrer();
+    setTimeout(function () { if (AMX.tablette) tablette = AMX.tablette(pad, {}); }, 60);
+    envoyer({ op: 'contratListe' }, 45000).then(function (r) {
+      concessions = r.concessions || [];
+      var c = concession(f.loueA), cle = c && { stm: 'STM', hawks: 'HAWKS', hyundai: 'HYUNDAI', vw: 'VW', bmw: 'BMW' }[c.cle];
+      if (cle && !coord.adresse && !selLocataire.value && !ins.adresse.value) { selLocataire.value = cle; remplirCie(); }
+    }, function (e) { dire(AMX.erreurTexte(e)); });
+  };
+  var ETATS_C = { envoye: ['Envoyé', 'info'], ouvert: ['Ouvert', 'attention'], signe: ['Signé', 'ok'], echu: ['Échu', 'alerte'], annule: ['Annulé', ''] };
+  Lmb.prototype.contrats = function () {
+    var self = this, corps = h('div', [h('p.doux', { text: 'Lecture…' })]);
+    AMX.modale({ titre: 'Contrats', large: true, proteger: false, corps: corps, boutons: [{ texte: 'Fermer' }] });
+    var lire = function () {
+      envoyer({ op: 'contratListe' }, 45000).then(function (r) {
+        AMX.vider(corps);
+        if (!Array.isArray(r.contrats)) throw new Error('Le script n\'est pas à jour — déployez la version LMB.');
+        if (!r.contrats.length) { corps.appendChild(h('div.lmb-vide', { text: 'Aucun contrat. Ouvrez une location, puis « Faire le contrat ».' })); return; }
+        corps.appendChild(h('ul.lmb-liste-simple', r.contrats.map(function (c) {
+          var e = ETATS_C[c.etat] || [c.etat, ''];
+          return h('li', [h('div.g', { style: { flex: '1' } }, [h('b', { text: c.nom + ' · ' + c.vehicule }), h('span', { text: [c.id, c.type === 'court' ? 'court terme' : 'long terme', c.signeLe ? 'signé le ' + dateCourte(c.signeLe.slice(0, 10)) : 'envoyé le ' + dateCourte(String(c.envoyeLe).slice(0, 10)), c.courriel].join(' · ') })]),
+            h('div.d', { style: { display: 'flex', gap: '6px', alignItems: 'center', flexWrap: 'wrap', justifyContent: 'flex-end' } }, [h('span.puce' + (e[1] ? '.' + e[1] : ''), { text: e[0] }),
+              h('button.btn.petit', { type: 'button', text: 'PDF', onclick: function () { ouvrirPdf(envoyer({ op: 'contratPdf', id: c.id }), c.id + '.pdf'); } }),
+              c.lien && c.etat !== 'echu' ? h('button.btn.petit', { type: 'button', text: 'Copier le lien', onclick: function () { AMX.copier(c.lien, 'Lien copié'); } }) : null,
+              c.etat !== 'signe' && c.etat !== 'annule' ? h('button.btn.petit.fantome', { type: 'button', text: 'Annuler', onclick: function () { AMX.confirmer('Annuler ce contrat', 'Le lien du client ne marchera plus.').then(function (oui) { if (oui) envoyer({ op: 'contratAnnuler', id: c.id }).then(lire, function (x) { AMX.toast(AMX.erreurTexte(x), 'erreur'); }); }); } }) : null])]);
+        })));
+      }).catch(function (e) { AMX.vider(corps); corps.appendChild(h('div.lmb-erreur-source', { text: AMX.erreurTexte(e) })); });
+    };
+    lire();
+  };
+  Lmb.prototype.reglages = function () {
+    var ch = {}, corps = h('div', [h('p.doux', { text: 'Lecture…' })]);
+    AMX.modale({ titre: 'Location LMB sur les contrats', corps: corps, boutons: [{ texte: 'Annuler' }, { texte: 'Enregistrer', classe: 'primaire', action: function () {
+      if (!ch.nom) return false; var r = {}; Object.keys(ch).forEach(function (k) { r[k] = ch[k].value; });
+      return envoyer({ op: 'contratReglages', reglages: r }).then(function () { AMX.toast('Enregistré', 'ok'); return true; }, function (e) { AMX.toast(AMX.erreurTexte(e), 'erreur'); return false; });
+    } }] });
+    envoyer({ op: 'contratReglages' }, 45000).then(function (d) {
+      if (!d.reglages) throw new Error('Le script n\'est pas à jour — déployez la version LMB.');
+      AMX.vider(corps);
+      corps.appendChild(h('div.lmb-nl-grille', [['nom', 'Nom légal'], ['adresse', 'Adresse'], ['ville', 'Ville, province, code postal'], ['telephone', 'Téléphone'], ['courriel', 'Courriel'], ['tps', 'No TPS'], ['tvq', 'No TVQ']].map(function (x) { ch[x[0]] = h('input.saisie', { type: 'text', value: d.reglages[x[0]] || '' }); return h('label.champ', [h('span', { text: x[1] }), ch[x[0]]]); })));
+    }).catch(function (e) { AMX.vider(corps); corps.appendChild(h('div.lmb-erreur-source', { text: AMX.erreurTexte(e) })); });
+  };
+  /* Le lien privé du client, demandé au clic et jamais gardé. */
+  Lmb.prototype.lienClient = function (f) {
+    AMX.post({ action: 'lmbSources', op: 'lienClient', stock: f.stock, vin: f.vin }, { delai: 60000 }).then(function (r) {
+      if (!r || r.ok === false || !r.lien) throw new Error((r && r.erreur && !/inconnue/i.test(r.erreur)) ? r.erreur : 'Le script n\'est pas à jour — déployez Lmb.gs.');
+      AMX.modale({ titre: 'Page du client — ' + r.stock, proteger: false, corps: h('p', { text: 'Le client y voit son solde et ses prélèvements. Ce lien est privé : envoyez-le seulement à lui.' }),
+        boutons: [{ texte: 'Fermer' }, { texte: 'Copier le lien', action: function () { AMX.copier(r.lien, 'Lien copié'); return false; } }, { texte: 'Ouvrir', classe: 'primaire', action: function () { window.open(r.lien, '_blank', 'noopener'); return false; } }] });
+    }).catch(function (e) { AMX.toast(AMX.erreurTexte(e), 'erreur'); });
+  };
+
   var PASTILLES = {
     flotte: [['actifs', 'En location'], ['lease', 'LEASE'], ['rental', 'RENTAL'], ['retour', 'Retournés'], ['vendus', 'Vendus (onglet Vendus)', 1], ['tous', 'Toutes les lignes'], ['al:rdprm', 'RDPRM non noté', 1], ['al:radiation', 'RDPRM pas radié', 1], ['al:fp', 'Floor plan pas payé', 1], ['al:contrat', 'Sans date de contrat', 1], ['note', 'Avec une note', 2]],
     contrats: [['tous', 'Tous'], ['prochain', 'Prélèvement 7 j'], ['fin90', 'Fin dans 90 j'], ['incomplet', 'Incomplets', 1]]
@@ -673,10 +1008,10 @@
     var t = function (v, lib, sous, d) { k.appendChild(h('button.kpi', { type: 'button', title: 'Voir le détail', onclick: function () { self.ouvrirDetail(Object.assign({ titre: lib + ' — ' + s.nom, total: v }, d || { lignes: liste })); } }, [h('span.libelle', { text: lib }), h('span.valeur', { text: v }), sous ? h('span.sous', { text: sous }) : null])); };
     var avec = function (champ) { return liste.filter(function (l) { return typeof l.f[champ] === 'number' && l.f[champ] !== 0; }); };
     if (s.type === 'flotte') {
-      var cout = avec('cout'), lease = liste.filter(function (l) { return l.f._loc === 'LEASE'; }), rental = liste.filter(function (l) { return l.f._loc === 'RENTAL'; }), alertes = liste.filter(function (l) { return (l.f._alertes || []).length || l.f._vendu; });
+      var cout = avec('_mois'), lease = liste.filter(function (l) { return l.f._loc === 'LEASE'; }), rental = liste.filter(function (l) { return l.f._loc === 'RENTAL'; }), alertes = liste.filter(function (l) { return (l.f._alertes || []).length || l.f._vendu; });
       var typeEtCout = function (l) { return l.f._loc + (typeof l.f.cout === 'number' ? ' · ' + argent2(l.f.cout) + ' / mois' : ''); };
       t(AMX.fmtNombre(liste.length), 'Lignes', liste.filter(function (l) { return l.f._actif; }).length + ' en location', { lignes: liste, droite: typeEtCout });
-      t(argent(somme(liste, 'cout')), 'Location mensuelle', cout.length ? 'moyenne ' + argent(somme(cout, 'cout') / cout.length) : '', { lignes: cout, valeur: 'cout' });
+      t(argent(somme(liste, '_mois')), 'Location mensuelle', cout.length ? 'moyenne ' + argent(somme(cout, '_mois') / cout.length) : '', { lignes: cout, valeur: '_mois' });
       t(String(lease.length), 'LEASE', 'baux clients', { lignes: lease, valeur: 'cout' });
       t(String(rental.length), 'RENTAL', 'courtoisie, concessions', { lignes: rental, valeur: 'cout' });
       t(String(alertes.length), 'À surveiller', 'lignes avec une alerte', { lignes: alertes, droite: function (l) { return (l.f._vendu ? ['Vendu'] : []).concat((l.f._alertes || []).map(function (a) { return a[1]; })).join(' · '); } });
@@ -727,8 +1062,8 @@
       ['Plaque', function (f) { return f.plaque || '—'; }],
       ['Loué à', function (f) { return f.loueA || '—'; }],
       ['Type', function (f) { return f._loc === 'Autre' ? (f.type || '—') : h('span.puce' + (f._loc === 'LEASE' ? '.info' : (f._loc === 'RENTAL' ? '.ok' : '.attention')), { text: f._loc }); }],
-      ['Contrat', function (f) { var c = f._contratMaitre; return [f.contrat ? dateCourte(f.contrat) : (f.contratTexte || '—'), c ? h('a.lmb-lien-maitre', { href: lienLigne(c.s, c.l), target: '_blank', rel: 'noopener', title: 'Ouvrir le contrat dans le fichier maître de calcul', onclick: function (e) { e.stopPropagation(); } }, ['Fichier maître' + (typeof c.l.f.solde === 'number' ? ' · solde ' + argent(c.l.f.solde) : '') + ' ↗']) : null]; }],
-      ['Location / mois', function (f) { return argent2(f.cout); }, 'num'],
+      ['Contrat', function (f) { var c = f._contratMaitre; return [f.contrat ? dateCourte(f.contrat) : (f.contratTexte || '—'), c && !c.s.base ? h('a.lmb-lien-maitre', { href: lienLigne(c.s, c.l), target: '_blank', rel: 'noopener', title: 'Ouvrir le contrat dans le fichier maître de calcul', onclick: function (e) { e.stopPropagation(); } }, ['Fichier maître' + (typeof c.l.f.solde === 'number' ? ' · solde ' + argent(c.l.f.solde) : '') + ' ↗']) : null]; }],
+      ['Location / mois', function (f) { return moisEl(f); }, 'num'],
       ['Retour', function (f) { return f.retour ? [dateCourte(f.retour), f.kmRetour ? h('span.s', { text: AMX.fmtNombre(f.kmRetour) + ' km' }) : null] : (f.retourTexte || ''); }],
       ['Note', function (f) { return f.note || ''; }, 'note'],
       ['À surveiller', function (f) { return (f._vendu ? [h('span.puce', { text: 'Vendu (' + f._vendu.onglet + ')', style: { marginRight: '4px' } })] : []).concat((f._alertes || []).map(function (a) { return h('span.puce.' + (a[0] === 'rdprm' ? 'alerte' : 'attention'), { text: a[1], style: { marginRight: '4px' } }); })); }]
@@ -800,23 +1135,27 @@
     var dl = h('dl.lmb-detail'), ent = (l.b && s.blocs && s.blocs[l.b]) || s.entetes;
     ent.forEach(function (e, i) { var v = l.c[i]; if (!v) return; dl.appendChild(h('dt', { text: e })); dl.appendChild(h('dd', { text: v })); });
     if (!dl.firstChild) dl.appendChild(h('dd', { text: 'Ligne vide.' }));
-    var self = this, lien = s.lien + (s.lien.indexOf('#') >= 0 ? '&' : '#') + 'range=A' + l.r, m = l.f._masque;
+    var self = this, lien = lienLigne(s, l), m = l.f._masque;
     var avis = m ? h('div.lmb-erreur-source', { style: { borderLeftColor: 'var(--ambre)', background: 'var(--ambre-bg)' }, text: 'Retirée du suivi' + (m.le ? ' le ' + AMX.fmtDateCourte(m.le) : '') + (m.par ? ' par ' + m.par : '') + (m.r ? ' — « ' + m.r + ' »' : '') + '. Elle reste dans le classeur.' }) : null;
     var note = l.f.note ? h('div.lmb-note', { style: { margin: '0 0 10px' }, text: 'Note : ' + l.f.note }) : null;
     var c = l.f._contratMaitre, blocC = null;
     if (c) {
       var fc = c.l.f;
       blocC = h('div.lmb-contrat-maitre', [
-        h('b', { text: 'Contrat au fichier maître de calcul' + (fc.stock ? ' — ' + fc.stock : '') }),
+        h('b', { text: c.s.base ? 'Calcul' : 'Contrat au fichier maître de calcul' + (fc.stock ? ' — ' + fc.stock : '') }),
         h('span', { text: [fc.client, fc.statut, typeof fc.solde === 'number' ? 'solde ' + argent2(fc.solde) : '', typeof fc.paiement === 'number' ? 'paiement ' + argent2(fc.paiement) + ' / mois' : '', fc.prochain ? 'prochain prélèvement ' + dateCourte(fc.prochain) : '', fc._fin ? 'fin ' + dateCourte(fc._fin) : ''].filter(Boolean).join(' · ') }),
-        h('a', { href: lienLigne(c.s, c.l), target: '_blank', rel: 'noopener', text: 'Ouvrir le contrat dans le fichier maître ↗' })
+        lienLigne(c.s, c.l) ? h('a', { href: lienLigne(c.s, c.l), target: '_blank', rel: 'noopener', text: 'Ouvrir le contrat dans le fichier maître ↗' }) : null
       ]);
     }
     var estMaitre = s.type === 'contrats';
-    AMX.modale({ titre: titreLigne(s, l) || s.nom, corps: h('div', [h('p.doux', { style: { margin: '0 0 10px' }, text: s.nom + ' · ' + (s.classeur || '') + ' › ' + s.onglet + ', ligne ' + l.r }), avis, note, blocC, dl]), large: true,
-      boutons: [{ texte: 'Fermer' },
-        { texte: m ? 'Reprendre le suivi' : 'Ne plus suivre', action: function () { if (m) return self.masquer([l], false); self.masquer([l], true); return true; } },
-        { texte: estMaitre ? 'Ouvrir dans le fichier maître' : 'Ouvrir la ligne dans Google Sheets', classe: 'primaire', action: function () { window.open(lien, '_blank', 'noopener'); return false; } }] });
+    AMX.modale({ titre: titreLigne(s, l) || s.nom, corps: h('div', [h('p.doux', { style: { margin: '0 0 10px' }, text: s.base ? 'Inscrit dans ScanAutomax' : s.nom + ' · ' + (s.classeur || '') + ' › ' + s.onglet + ', ligne ' + l.r }), avis, note, blocC, dl]), large: true,
+      boutons: [{ texte: 'Fermer' }].concat(estMaitre || (c && (!s.base || (l.f.calc && l.f.calc.maitre))) ? [{ texte: 'Lien client', action: function () { self.lienClient(estMaitre ? l.f : { stock: c.l.f.stock || l.f.stock, vin: l.f.vin }); return false; } }] : [], [
+        { texte: m ? 'Reprendre le suivi' : 'Ne plus suivre', action: function () { if (m) return self.masquer([l], false); self.masquer([l], true); return true; } }],
+        s.base && !estMaitre ? [
+          l.f.retour || l.f.retourTexte ? { texte: 'Rouvrir', action: function () { self.rouvrir(l); return true; } } : { texte: 'Véhicule revenu', action: function () { self.terminer(l); return true; } },
+          { texte: 'Modifier', action: function () { self.nouvelle(l); return true; } },
+          { texte: 'Faire le contrat', classe: 'primaire', action: function () { self.contrat(l); return true; } }
+        ] : lien ? [{ texte: estMaitre ? 'Ouvrir dans le fichier maître' : 'Ouvrir la ligne dans Google Sheets', classe: 'primaire', action: function () { window.open(lien, '_blank', 'noopener'); return false; } }] : []) });
   };
 
   /* ------------------------------------------------------------------------------- onglets connectés */

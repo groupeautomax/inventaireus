@@ -1361,6 +1361,15 @@
       { id: 'acces', titre: 'Accès RH', de: 'rhacces', onglet: '', parent: 'ressources', cle: 'rh/acces', icone: 'cadenas', couleur: 'gris', ouvrir: 'Qui a accès',
         visible: function () { return AMX.rhNiveau() === 'complet'; }, desc: 'Donner ou retirer le droit « Ressources humaines » (embauche et contacts d\'urgence) et ouvrir des volets aux DG et directeurs.' }   /* 17 nov. : rh-acces.js */
     ] },
+    /* 3 déc. (Maxime : « on fait un nouvel onglet pour comptabilité où on va mettre recevable manufacturier, séparé en flotte et
+       détail ») : comptabilite.js, Recevables.gs. Comptabilité, direction et administrateurs (AMX.recevables.peutVoir). */
+    { id: 'compta', titre: 'Comptabilité', court: 'Compta', icone: 'resultat', ordre: 47, onglets: [
+      { id: 'menu', titre: 'Comptabilité', hub: true, racine: true, icone: 'resultat', desc: 'Ce que les manufacturiers nous doivent : les primes et les incitatifs refusés, en attente ou à réclamer, par concession.' },
+      { id: 'recevables', titre: 'Recevables manufacturier', de: 'recevables', onglet: '', icone: 'resultat', couleur: 'rouge', ouvrir: 'Voir les refus à régler',
+        desc: 'Les primes PARC (flotte) et les incitatifs au détail refusés par GM et pas encore payés, classés par type de refus, avec ce qu\'il faut faire. En rouge : plus de 30 jours.',
+        visible: function () { return !!(AMX.recevables && AMX.recevables.peutVoir()); },
+        vues: [{ id: 'flotte', titre: 'Flotte' }, { id: 'detail', titre: 'Détail' }] }
+    ] },
     { id: 'outils', titre: 'Outils', icone: 'outils', ordre: 50, onglets: [
       { id: 'menu', titre: 'Outils', hub: true, racine: true, icone: 'outils', desc: 'Les imports des portails, les opportunités d\'achat, les audits et les comptes.' },
       /* 3 nov. (Maxime : « regroupe dans un onglet que tu appelles Import l'onglet eBlock, OpenLane, CARFAX et D2C ») : une

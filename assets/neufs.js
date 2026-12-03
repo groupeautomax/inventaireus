@@ -2104,6 +2104,35 @@
     this.elTable.appendChild(h('table.tableau', [h('thead', [entete]), corps]));
   };
 
+  /* 3 déc. (Maxime : « les factures du manufacturier, tu peux les joindre au stock neuf pour qu'on y ait accès visuellement ») :
+     la facture GM (rapport RBLD141A de GM Exchange, importée avec les autres rapports GM) dans la fiche d'un neuf GM.
+     Chargée à l'ouverture de la fiche (?factureManuf=NIV) ; seulement pour les comptes qui voient les coûts. */
+  function blocFactureGm(v) {
+    var boite = h('div.neufs-facture-gm', [h('p.doux.petit', { text: 'Recherche de la facture GM…' })]);
+    var argent = function (n) { return n === null || n === undefined ? '—' : AMX.fmtArgent(n, 2); };
+    AMX.get({ factureManuf: v.vin }, { discret: true, secours: false }).then(function (r) {
+      boite.innerHTML = '';
+      var f = r && r.factures && r.factures[0];
+      if (!f) { boite.appendChild(h('p.doux.petit', { text: r && r.refuse ? 'Réservé aux personnes qui voient les coûts.' : 'Aucune facture GM reçue pour ce NIV (import des rapports GM Exchange : Comptabilité › Recevables manufacturier).' })); return; }
+      var paires = [['Facture', f.factureNo], ['Date', f.dateTr ? AMX.fmtDate(f.dateTr) : ''], ['Expédié', f.expedie ? AMX.fmtDate(f.expedie) : ''], ['Commande', f.commande],
+        ['PDSF total', argent(f.pdsf)], ['Montant équipement', argent(f.montantEquipement)], ['Transport', argent(f.transport)], ['Programme d\'excellence', f.excellence ? argent(f.excellence) : ''],
+        ['Taxes', argent(f.taxes)], ['Total facturé', argent(f.total)], ['Net (avant taxes)', argent(f.net)], ['Mémo (retenue)', f.memo ? argent(f.memo) : ''],
+        ['Fin du financement gratuit', f.finTran ? AMX.fmtDate(f.finTran) : ''], ['Début des intérêts', f.debInt ? AMX.fmtDate(f.debInt) : ''], ['Banque', f.banque]];
+      boite.appendChild(h('dl', paires.filter(function (p) { return p[1] && p[1] !== '—'; }).map(function (p) { return [h('dt', { text: p[0] }), h('dd', { text: String(p[1]) })]; })));
+      if ((f.options || []).length) boite.appendChild(h('table.neufs-table', { style: { marginTop: '8px', fontSize: '12px' } }, [
+        h('thead', [h('tr', [h('th', 'Code'), h('th', 'Description'), h('th', { style: { textAlign: 'right' } }, 'PDSF'), h('th', { style: { textAlign: 'right' } }, 'Montant')])]),
+        h('tbody', f.options.map(function (o) { return h('tr', [h('td', { text: o.code }), h('td', { text: o.description }), h('td', { style: { textAlign: 'right' }, text: argent(o.pdsf) }), h('td', { style: { textAlign: 'right' }, text: argent(o.montant) })]); }))]));
+      var brut = h('pre', { style: { display: 'none', fontSize: '11px', lineHeight: '1.3', overflowX: 'auto', background: 'var(--fond-2, #f6f6f4)', padding: '8px', borderRadius: '6px' }, text: f.texte || '' });
+      boite.appendChild(h('div', { style: { marginTop: '6px', display: 'flex', gap: '8px' } }, [
+        h('button.btn.petit', { type: 'button', text: 'Voir la facture telle quelle', onclick: function () { brut.style.display = brut.style.display === 'none' ? 'block' : 'none'; } }),
+        h('button.btn.petit', { type: 'button', text: 'Imprimer', onclick: function () { var w = window.open('', '_blank'); if (!w) return; w.document.write('<pre style="font:12px/1.3 monospace">' + String(f.texte || '').replace(/[&<>]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]; }) + '</pre>'); w.document.close(); w.print(); } })]));
+      boite.appendChild(brut);
+      if (r.factures.length > 1) boite.appendChild(h('p.doux.petit', { text: (r.factures.length - 1) + ' facture(s) plus ancienne(s) pour ce NIV (avis de crédit ou refacturation).' }));
+    }, function () { boite.innerHTML = ''; boite.appendChild(h('p.doux.petit', { text: 'Facture GM indisponible pour l\'instant.' })); });
+    return boite;
+  }
+  function estMarqueGm(v) { return /^(CHEVROLET|GMC|BUICK|CADILLAC|CHEV)/i.test(String(v.marque || '')) || /^(STM|HAWKS)$/.test(String(v.compagnie || '').toUpperCase()); }
+
   VueNeufs.prototype.ouvrir = function (v) {
     var d = this.donnees || {}, t = tranche(v.jours), s = statutDms(v), x = v.extra || {};
     var dl = function (paires) { return h('dl', paires.filter(function (p) { return p[1] !== '' && p[1] !== null && p[1] !== undefined; }).map(function (p) { return [h('dt', { text: p[0] }), h('dd', { text: String(p[1]) })]; })); };
@@ -2115,6 +2144,8 @@
       AMX.blocPhotosVehicule ? h('h4', 'Photos') : null,
       AMX.blocPhotosVehicule ? AMX.blocPhotosVehicule(v.vin, { vide: 'Aucune photo de ce véhicule sur le site de la concession.' }) : null,
       stk ? h('div', { style: { margin: '8px 0 4px' } }, [h('a.btn.petit', { href: stk.url, target: '_blank', rel: 'noopener', title: 'Étiquette d\'origine du constructeur (' + stk.source + '), en PDF', text: 'Window sticker ↗' })]) : null,
+      d.montants && estMarqueGm(v) ? h('h4', 'Facture GM') : null,
+      d.montants && estMarqueGm(v) ? blocFactureGm(v) : null,
       h('h4', 'Véhicule'),
       dl([['NIV', v.vin], ['# Stock', v.stock], ['Moteur', moteurDe(v)], ['Km', AMX.fmtNombre(kmDe(v).km) + ' km (' + KM_SOURCES[kmDe(v).source] + ')'], ['Code modèle', v.modelNum], ['Type', typeUnite(v) === 'flotte' ? 'Flotte (' + (x.typeCommande || '') + ')' : (x.typeCommande ? 'Détail (' + x.typeCommande + ')' : '')], ['FAN / NCP (compte parc)', x.ncp ? x.ncp + (x.ncpNom ? ' — ' + x.ncpNom : '') : ''], ['FAN utilisateur final', x.ncpFinal], ['Commande', x.commande], ['Évolution (code GM)', x.code ? x.code + (x.etape ? ' — ' + x.etape : '') : ''], ['Livraison prévue (ETA)', x.eta ? AMX.fmtDate(x.eta) : ''], ['Série', x.serie], ['Carrosserie', v.carrosserie === 'T' ? 'Camion / VUS' : (v.carrosserie === 'C' ? 'Auto' : '')], ['Groupe', x.groupe], ['Couleur', v.couleur + (v.couleurCode ? ' (' + v.couleurCode + ')' : '')], ['Intérieur', v.couleurInt], ['Cylindres', x.cylindres], ['Transmission', x.transmission], ['Carburant', x.carburant]]),
       h('h4', { text: origineDe(v) === 'constructeur' ? 'Au portail du constructeur' : 'Au DMS / fichier' }),

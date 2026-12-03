@@ -501,7 +501,7 @@
     } else if ((alerteValide(ctx.params.alerte)) && ctx.params.alerte !== this.filtres.alerte) {
       this.filtres.alerte = ctx.params.alerte; this.filtres.recherche = ''; this.construireRail(); this.rendre();
     } else if (ctx.params.vin && ctx.params.vin !== this.selection) {
-      this.selection = ctx.params.vin; this.filtres.recherche = ''; this.rendre();
+      this.selection = ctx.params.vin; this.filtres.recherche = ''; if (this.elRechercheUi2) this.elRechercheUi2.value = ''; this.rendre();
     }
   };
 
@@ -549,7 +549,7 @@
     var self = this, f = this.filtres, cfg = this.cfg;
     if (this.ui2) { this.construireFiltresUi2(); return; }
     AMX.vider(this.elRail);
-    var rech = h('div.recherche', [h('span', { html: I.recherche }), h('input.saisie', { type: 'search', placeholder: 'VIN, modèle, # stock — tous statuts, tous registres', value: f.recherche, oninput: AMX.debounce(function (e) { f.recherche = e.target.value; f.alerte = ''; self.rendre(); }, 120) })]);
+    var rech = h('div.recherche', [h('span', { html: I.recherche }), h('input.saisie', { type: 'search', placeholder: 'VIN, modèle, # stock — tous statuts, tous registres', value: f.recherche, oninput: AMX.debounce(function (e) { f.recherche = e.target.value; f.alerte = ''; if (self.selection) self.selectionner(''); self.rendre(); }, 120) })]);
     // Concession : rangée de pastilles sous l'en-tête (16 oct., même présentation que Neufs et partout), compte des
     // véhicules actifs du registre par concession, choix gardé pour tout le site (AMX.choisirCompagnie).
     var actifsCie = cfg.statuts.filter(function (s) { return s !== 'arrive' && s !== 'comptabilise'; }), vehicules = this.vehicules;
@@ -608,7 +608,7 @@
     this.elCies = h('div');
     this.elRegistres = h('div.segment.choix-registre', { 'aria-label': 'Registre' });
     this.elRechercheUi2 = h('input.saisie', { type: 'search', placeholder: 'NIV, modèle, # stock — tous statuts, tous registres', value: this.filtres.recherche, 'aria-label': 'Chercher dans les occasions',
-      oninput: AMX.debounce(function (e) { self.filtres.recherche = e.target.value; self.filtres.alerte = ''; self.construireFiltresUi2(); self.rendre(); }, 140) });
+      oninput: AMX.debounce(function (e) { self.filtres.recherche = e.target.value; self.filtres.alerte = ''; if (self.selection) self.selectionner(''); self.construireFiltresUi2(); self.rendre(); }, 140) });   /* 3 déc. (SA7BF0954CA) : une nouvelle recherche ferme la fiche ouverte — plus besoin de rafraîchir */
     var menu = AMX.menuActions([
       { texte: 'Rafraîchir', icone: I.rafraichir, action: function () { self.charger(true); } },
       { texte: 'Exporter Excel', icone: I.telecharger, action: function () { self.exporter(); } },

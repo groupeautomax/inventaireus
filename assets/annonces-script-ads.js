@@ -75,7 +75,7 @@
     "  if (rows) ecrire(ss, 'Appels', ['debut', 'duree', 'indicatif', 'statut', 'type', 'emplacement', 'campagne'], ap, 7);",
     "  /* v3 : l'inventaire des groupes de composants Performance Max (titres, titres longs, descriptions, étiquette de performance) */",
     "  var comp = [];",
-    "  rows = essai('SELECT campaign.name, asset_group.name, asset_group.status, asset_group_asset.field_type, asset_group_asset.performance_label, asset.text_asset.text, asset.resource_name FROM asset_group_asset WHERE asset.type = TEXT AND asset_group_asset.status != REMOVED');",
+    "  rows = essai('SELECT campaign.name, asset_group.name, asset_group.status, asset_group_asset.field_type, asset.text_asset.text, asset.resource_name FROM asset_group_asset WHERE asset.type = TEXT AND asset_group_asset.status != REMOVED');",
     "  (rows || []).forEach(function (r) { comp.push([r.campaign.name, r.assetGroup.name, r.assetGroup.status || '', r.assetGroupAsset.fieldType || '', r.assetGroupAsset.performanceLabel || '', (r.asset.textAsset || {}).text || '', r.asset.resourceName || '']); });",
     "  if (rows) ecrire(ss, 'Composants', ['campagne', 'groupe', 'statut', 'champ', 'performance', 'texte', 'ressource'], comp, 7);",
     "  finesse(ss, PLAGE);",

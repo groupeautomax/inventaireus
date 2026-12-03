@@ -1118,6 +1118,18 @@
     } else if (vq) {
       elVersQui = h('div.alerte-bloc.erreur.svc-versqui', { style: { marginBottom: '10px' } }, [h('span', { html: I.alerte }), h('div', { text: 'Personne ne recevra cette demande : ' + nomCie + ' n\'a ni compte « Service » ni directeur. Réglez-le dans Outils › Comptes et droits › Demandes de travaux au service.' })]);
     }
+    /* 3 déc. (S7623F2ECD9, Louis Prassinos : « juste avoir à cocher à qui on veut envoyer ; en vacances on choisit le remplaçant ») :
+       à l'envoi d'une nouvelle demande, les personnes du service se cochent ; cochées d'office : celles qui la recevaient avant. */
+    var casesDest = {};
+    if (!existante && vq && Array.isArray(vq.candidats) && vq.candidats.length > 1) {
+      var defaut = {}; (vq.defaut || []).forEach(function (c) { defaut[String(c).toLowerCase()] = 1; });
+      elVersQui = h('div.champ.svc-versqui', { style: { marginBottom: '10px' } }, [h('label', 'Envoyer à'),
+        h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '6px 14px' } }, vq.candidats.map(function (x) {
+          var cb = h('input', { type: 'checkbox', checked: defaut[String(x.courriel).toLowerCase()] ? 'checked' : undefined });
+          casesDest[x.courriel] = cb;
+          return h('label.case', [cb, h('span', { text: x.nom || x.courriel })]);
+        }))]);
+    }
     var corps = h('div', [
       h('p', { style: { margin: '0 0 12px', color: 'var(--encre-2)', lineHeight: '1.5' }, text: (s.modele || '') + ' · ' + s.vin + (s.stock ? ' · # ' + s.stock : '') + (retouche
         ? ' — véhicule déjà prêt à vendre : le service reçoit un courriel et inscrit le numéro du bon de travail. Le suivi de mise en marché n\'est pas rouvert.'
@@ -1138,6 +1150,8 @@
         var payload = existante ? { action: 'demandeAction', id: existante.id, geste: 'renvoyer' } : { action: 'demandeCreer', vin: s.vin };
         if (!existante && retouche) payload.type = 'retouche';
         Object.assign(payload, { travaux: choisis, autre: autre, notes: notes.value.trim(), budget: budget.value.trim(), urgence: urgence.value });
+        var dest = Object.keys(casesDest).filter(function (c) { return casesDest[c].checked; });
+        if (Object.keys(casesDest).length) { if (!dest.length) { AMX.toast('Cochez au moins une personne du service.', 'attention'); return false; } payload.choisis = dest; }
         return envoyer(payload).then(function () { return true; }, function () { return false; });
       } }] });
   }

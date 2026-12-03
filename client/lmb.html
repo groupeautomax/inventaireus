@@ -49,7 +49,9 @@
   function pdfUrl(b64) { var b = atob(b64), o = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) o[i] = b.charCodeAt(i); return URL.createObjectURL(new Blob([o], { type: 'application/pdf' })); }
   function signe(r, texte) {
     main.textContent = '';
-    main.appendChild(el('div', { 'class': 'bloc centre' }, [el('h1', { text: 'Contrat signé' }), el('p', { 'class': 'doux', text: texte }), r.pdf ? el('a', { href: pdfUrl(r.pdf), download: r.fichier || 'contrat.pdf', text: 'Télécharger ma copie (PDF)' }) : null]));
+    main.appendChild(el('div', { 'class': 'bloc centre' }, [el('h1', { text: 'Contrat signé' }), el('p', { 'class': 'doux', text: texte }), r.pdf ? el('a', { href: pdfUrl(r.pdf), download: r.fichier || 'contrat.pdf', text: 'Télécharger ma copie (PDF)' }) : null,
+      r.suivant ? el('p', { 'class': 'doux', text: 'Il reste un contrat à signer : ' + r.suivant.titre + '.' }) : null,
+      r.suivant ? el('a', { href: '?c=' + encodeURIComponent(r.suivant.id) + '&k=' + encodeURIComponent(r.suivant.k), text: 'Signer le deuxième contrat' }) : null]));
     window.scrollTo(0, 0);
   }
   function creerTablette(conteneur, opts) {

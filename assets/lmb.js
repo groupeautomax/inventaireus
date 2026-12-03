@@ -735,6 +735,31 @@
     cache.stocks = { le: Date.now(), p: p };
     return p;
   }
+  /* Photo du permis → champs (Einstein) ; la photo n'est gardée nulle part. surLu(champs). */
+  function boutonPermis(surLu) {
+    var inp = h('input', { type: 'file', accept: 'image/*,application/pdf', hidden: true }), b = h('button.btn.lmb-gros', { type: 'button', text: 'Permis : photo ou fichier', onclick: function () { inp.value = ''; inp.click(); } }), dit = h('span.doux');
+    inp.addEventListener('change', function () {
+      var f = inp.files && inp.files[0]; if (!f) return;
+      b.disabled = true; dit.textContent = 'Lecture du permis…';
+      var fin = function (t) { b.disabled = false; dit.textContent = t; }, im = new Image(), u = URL.createObjectURL(f);
+      var lire = function (data) {
+        envoyer({ op: 'contratPermis', image: data }, 90000).then(function (r) {
+          if (!r.permisLu) throw new Error('Le script n\'est pas à jour — déployez la version LMB.');
+          surLu(r.champs); var echu = r.champs.permisExp && r.champs.permisExp < aujourdhui(); fin(echu ? 'Attention : permis expiré.' : 'Permis lu : vérifiez.');
+        }).catch(function (e) { fin(AMX.erreurTexte(e)); });
+      };
+      if (f.type === 'application/pdf') { URL.revokeObjectURL(u); var fr = new FileReader(); fr.onload = function () { lire(fr.result); }; fr.onerror = function () { fin('Fichier illisible.'); }; fr.readAsDataURL(f); return; }
+      im.onerror = function () { URL.revokeObjectURL(u); fin('Photo illisible.'); };
+      im.onload = function () {
+        var k = Math.min(1, 1800 / Math.max(im.width, im.height)), c = document.createElement('canvas'); c.width = Math.round(im.width * k); c.height = Math.round(im.height * k);
+        var x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(im, 0, 0, c.width, c.height); URL.revokeObjectURL(u);
+        lire(c.toDataURL('image/jpeg', 0.85));
+      };
+      im.src = u;
+    });
+    return h('div', { style: { display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap', margin: '4px 0 12px' } }, [b, inp, dit]);
+  }
+  var COORD = [['courriel', 'Courriel du locataire', 'email'], ['telephone', 'Téléphone', 'tel'], ['adresse', 'Adresse'], ['ville', 'Ville'], ['province', 'Province'], ['codePostal', 'Code postal']];
   Lmb.prototype.nouvelle = function (l) {
     var self = this, f0 = (l && l.f) || {}, c0 = f0.calc || {}, noms = {};
     Object.keys(AMX.COMPAGNIES_TOUTES || {}).forEach(function (k) { noms[nomCie(k)] = true; });
@@ -767,8 +792,22 @@
         r.slice(0, 12).forEach(function (v) { sugg.appendChild(h('button', { type: 'button', onclick: function () { prendre(v); } }, [h('b', { text: (v.stock ? v.stock + ' · ' : '') + (v.modele || v.vin) }), h('span', { text: [nomCie(v.cie), v.genre, v.vin.slice(-8), v.cout ? 'coûtant ' + argent(v.cout) : ''].filter(Boolean).join(' · ') })])); });
       });
     }, 250));
-    var corps = h('div', [l ? null : h('label.champ', [h('span', { text: 'Choisir un stock d\'une concession' }), inStock]), sugg, elOrigine, seg,
-      h('div.lmb-nl-grille', [champ('client', 'Client (ou concession)', { list: 'lmb-clients', value: f0.loueA || '' }), champ('vin', 'NIV', { maxlength: '17', placeholder: 'NIV (17 caractères)', value: f0.vin || '' }), champ('modele', 'Véhicule', { placeholder: 'GMC SIERRA 1500 2026', value: f0.modele || '' }), champ('date', 'Date du contrat', { type: 'date', value: f0.contrat || (l ? '' : aujourdhui()) }), champ('plaque', 'Plaque', { value: f0.plaque || '' }), champ('coutant', 'Coûtant', { inputmode: 'decimal', value: fmtSaisie(f0.coutant) }), champ('note', 'Note', { value: f0.note || '' })]), dl,
+    /* Le locataire : déjà dans le système, une nouvelle personne ou une nouvelle compagnie. */
+    var mode = '', perso = {}, cd0 = f0.coord || {}, zP, zC, zS, zPermis;
+    var chClient = champ('client', 'Client (ou concession)', { list: 'lmb-clients', value: f0.loueA || '' });
+    var nomLoc = function () { return (mode === 'personne' ? ch.prenom.value + ' ' + ch.nomP.value : mode === 'compagnie' ? ch.nomC.value : ch.client.value).replace(/\s+/g, ' ').trim(); };
+    var segL = h('div.segment', [['', 'Dans le système'], ['personne', 'Nouvelle personne'], ['compagnie', 'Nouvelle compagnie']].map(function (x) { return h('button' + (x[0] === '' ? '.actif' : ''), { type: 'button', text: x[1], onclick: function (e) { mode = x[0]; Array.prototype.forEach.call(segL.children, function (b) { b.classList.toggle('actif', b === e.currentTarget); }); montrerLoc(); } }); }));
+    zS = h('div.lmb-nl-grille', [chClient]); zP = h('div.lmb-nl-grille', [champ('prenom', 'Prénom'), champ('nomP', 'Nom')]); zC = h('div.lmb-nl-grille', [champ('nomC', 'Nom de la compagnie')]);
+    var zCoord = h('div.lmb-nl-grille', COORD.map(function (x) { return champ(x[0], x[1], { type: x[2] || 'text', value: cd0[x[0]] || (x[0] === 'province' ? 'QC' : '') }); }));
+    zPermis = boutonPermis(function (p) {
+      perso = { permis: p.permis, permisExp: p.permisExp, permisProv: p.permisProv, naissance: p.naissance };
+      if (mode === 'personne') { if (p.prenom) ch.prenom.value = p.prenom; if (p.nom) ch.nomP.value = p.nom; ['adresse', 'ville', 'province', 'codePostal'].forEach(function (k) { if (p[k]) ch[k].value = p[k]; }); }
+    });
+    var montrerLoc = function () { zS.hidden = mode !== ''; zP.hidden = mode !== 'personne'; zC.hidden = mode !== 'compagnie'; zPermis.hidden = mode === ''; zCoord.hidden = mode === '' && !!concession(ch.client.value); };
+    var reprendreCoord = function () { montrerLoc(); var n = AMX.texteCherche(ch.client.value || ''); var x = n && self.actives().filter(function (a) { return a.f.coord && AMX.texteCherche(a.f.loueA || '') === n; })[0]; if (x) COORD.forEach(function (k) { if (x.f.coord[k[0]]) ch[k[0]].value = x.f.coord[k[0]]; }); };
+    ch.client.addEventListener('change', reprendreCoord); montrerLoc();
+    var corps = h('div', [l ? null : h('label.champ', [h('span', { text: 'Choisir un stock d\'une concession' }), inStock]), sugg, elOrigine, h('h3.lmb-nl-titre', { text: 'Locataire' }), l ? null : segL, zPermis, zS, zP, zC, zCoord, h('h3.lmb-nl-titre', { text: 'Location' }), seg,
+      h('div.lmb-nl-grille', [champ('vin', 'NIV', { maxlength: '17', placeholder: 'NIV (17 caractères)', value: f0.vin || '' }), champ('modele', 'Véhicule', { placeholder: 'GMC SIERRA 1500 2026', value: f0.modele || '' }), champ('date', 'Date du contrat', { type: 'date', value: f0.contrat || (l ? '' : aujourdhui()) }), champ('plaque', 'Plaque', { value: f0.plaque || '' }), champ('coutant', 'Coûtant', { inputmode: 'decimal', value: fmtSaisie(f0.coutant) }), champ('note', 'Note', { value: f0.note || '' })]), dl,
       simple = h('div.lmb-nl-grille', { hidden: long }, [champ('montant', 'Montant par mois', { inputmode: 'decimal', value: fmtSaisie(f0.cout) })]), zone, res, avis]);
     var CALC = ['prix', 'depot', 'echange', 'residuelle', 'duree', 'taux', 'jour', 'km'];
     [['prix', 'Prix avant taxes'], ['depot', 'Dépôt'], ['echange', 'Échange'], ['residuelle', 'Valeur résiduelle'], ['duree', 'Durée (mois)'], ['taux', 'Taux annuel %'], ['jour', 'Jour de prélèvement'], ['km', 'Kilométrage']].forEach(function (x) { zone.appendChild(champ(x[0], x[1], { inputmode: 'decimal', value: fmtSaisie(c0[x[0]]), disabled: maitre ? true : undefined })); });
@@ -789,16 +828,21 @@
     }, 300));
     var envoi = false;
     var inscrire = function (forcer, apres) {
-      if (envoi) return false; envoi = true; AMX.vider(avis); avis.appendChild(h('p.doux', { text: 'Enregistrement…' }));
+      if (envoi) return false;
+      var nom = nomLoc(), dansCie = !mode && concession(ch.client.value), manque = !nom ? 'Inscrivez le locataire.' : mode === 'personne' && !(ch.prenom.value.trim() && ch.nomP.value.trim()) ? 'Inscrivez le prénom et le nom.' : (mode || ch.courriel.value.trim()) && !dansCie && !/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(ch.courriel.value.trim()) ? 'Inscrivez le courriel du locataire.' : /\blmb\b/i.test(nom) && !l ? 'Location LMB est le locateur, pas le locataire.' : '';
+      if (manque) { AMX.vider(avis); avis.appendChild(h('div.lmb-erreur-source', { text: manque })); return false; }
+      var coord = null; if (!dansCie && COORD.some(function (k) { return k[0] !== 'province' && ch[k[0]].value.trim(); })) { coord = {}; COORD.forEach(function (k) { coord[k[0]] = ch[k[0]].value.trim(); }); }
+      envoi = true; AMX.vider(avis); avis.appendChild(h('p.doux', { text: 'Enregistrement…' }));
       var fini = function (e) { envoi = false; AMX.vider(avis); if (e) avis.appendChild(h('div.lmb-erreur-source', { text: e })); };
-      var b = { op: 'location', forcer: !!forcer, client: ch.client.value, vin: ch.vin.value, modele: ch.modele.value, date: ch.date.value, plaque: ch.plaque.value, note: ch.note.value, coutant: ch.coutant.value, origine: origine, stockDetail: stockDetail };
-      if (l) b.id = f0.baseId; else b.genre = long ? 'LEASE' : (concession(ch.client.value) ? 'RENTAL' : 'LEASE');
+      var b = { op: 'location', forcer: !!forcer, client: nom, locataire: mode, vin: ch.vin.value, modele: ch.modele.value, date: ch.date.value, plaque: ch.plaque.value, note: ch.note.value, coutant: ch.coutant.value, origine: origine, stockDetail: stockDetail };
+      if (coord) b.coord = coord;
+      if (l) b.id = f0.baseId; else b.genre = long ? 'LEASE' : (concession(nom) ? 'RENTAL' : 'LEASE');
       if (long) { if (!maitre) b.calcul = calcul(); } else b.montant = ch.montant.value;
       envoyer(b).then(function (r) {
         if (r.code === 'DEJA') { fini(r.erreur); return AMX.confirmer('Déjà en location', r.erreur + ' L\'inscrire quand même ?').then(function (oui) { if (oui) inscrire(true, apres); }); }
         if (!r.id) throw new Error('Le script n\'est pas à jour — déployez la version LMB.');
         m.fermer(); AMX.toast(r.stock + (l ? ' enregistré' : ' inscrit'), 'ok'); self.charger(true);
-        if (apres) self.contrat({ f: Object.assign({}, f0, { baseId: r.id, stock: r.stock, loueA: ch.client.value, vin: cleNiv(ch.vin.value), modele: ch.modele.value.toUpperCase(), plaque: ch.plaque.value, contrat: ch.date.value, km: lireNombre(ch.km.value), cout: r.montant, _mois: r.montant, calc: long ? (maitre ? c0 : calcul()) : null }) });
+        if (apres) self.contrat({ f: Object.assign({}, f0, { baseId: r.id, stock: r.stock, loueA: nom, coord: coord || f0.coord, locataire: mode || f0.locataire, perso: Object.assign({}, perso, mode === 'personne' ? { prenom: ch.prenom.value.trim(), nom: ch.nomP.value.trim() } : {}), vin: cleNiv(ch.vin.value), modele: ch.modele.value.toUpperCase(), plaque: ch.plaque.value, contrat: ch.date.value, km: lireNombre(ch.km.value), cout: r.montant, _mois: r.montant, calc: long ? (maitre ? c0 : calcul()) : null }) });
       }).catch(function (e) { fini(AMX.erreurTexte(e)); });
       return false;
     };
@@ -838,7 +882,8 @@
   };
   Lmb.prototype.contrat = function (l) {
     var self = this, f = l.f, calc = f.calc || null, coord = f.coord || {}, mod = String(f.modele || '').trim(), an = (/\b(19|20)\d{2}\b/.exec(mod) || [''])[0], mots = mod.replace(an, ' ').replace(/\s+/g, ' ').trim().split(' ');
-    var v = { nom: f.loueA || '', courriel: coord.courriel, telephone: coord.telephone, adresse: coord.adresse, ville: coord.ville, province: coord.province || 'QC', codePostal: coord.codePostal, marque: mots[0] || '', modele: mots.slice(1).join(' '), annee: an, vin: f.vin, plaque: f.plaque, km: (calc && calc.km) || f.km, date: f.contrat || aujourdhui(), tauxMois: f._mois, nbMois: 1 };
+    var v = { nom: /\blmb\b/i.test(f.loueA || '') ? '' : f.loueA || '', courriel: coord.courriel, telephone: coord.telephone, adresse: coord.adresse, ville: coord.ville, province: coord.province || 'QC', codePostal: coord.codePostal, marque: mots[0] || '', modele: mots.slice(1).join(' '), annee: an, vin: f.vin, plaque: f.plaque, km: (calc && calc.km) || f.km, date: f.contrat || aujourdhui(), tauxMois: f._mois, nbMois: 1 };
+    if (f.perso) Object.keys(f.perso).forEach(function (k) { if (f.perso[k]) v[k] = f.perso[k]; });
     if (calc) { v.prix = calc.prix; v.comptant = calc.depot; v.echange = calc.echange; v.residuelle = calc.residuelle; v.duree = calc.duree; v.taux = calc.taux; v.kmAn = calc.kmAn; v.kmExc = calc.kmExc; }
     /* Le paiement d'un long terme est gardé taxes comprises : le tarif du contrat, lui, est avant taxes. */
     if (calc) {
@@ -846,18 +891,18 @@
       if (ht) { v.tauxMois = ht; if (!pc || Math.abs(pc.avantTaxes - ht) > 0.01) v.loyer = ht; }
     }
     var type = calc ? 'long' : 'court', ins = {}, concessions = [], avis = h('div'), occupe = false;
-    var grille = function (liste) { return h('div.lmb-nl-grille', liste.map(function (x) { ins[x[0]] = h('input.saisie', { type: x[2] === 'date' ? 'date' : 'text', inputmode: x[2] === 'n' ? 'decimal' : undefined, autocomplete: 'off', value: fmtSaisie(v[x[0]]) }); return h('label.champ', [h('span', { text: x[1] }), ins[x[0]]]); })); };
+    var grille = function (liste) { return h('div.lmb-nl-grille', liste.map(function (x) { ins[x[0]] = h('input.saisie', { type: x[2] === 'date' ? 'date' : 'text', inputmode: x[2] === 'n' ? 'decimal' : undefined, autocomplete: 'off', value: (x[2] === 'n' ? fmtSaisie(v[x[0]]) : v[x[0]] || '') }); return h('label.champ', [h('span', { text: x[1] }), ins[x[0]]]); })); };
     var choix = function (cle, lib, opts) { ins[cle] = h('select.saisie', opts.map(function (o) { return h('option', { value: o[0], text: o[1] }); })); return h('label.champ', [h('span', { text: lib }), ins[cle]]); };
-    var selLocateur = h('select.saisie', [h('option', { value: 'LMB', text: 'Location LMB' })].concat(Object.keys(AMX.COMPAGNIES_TOUTES || {}).map(function (c) { return h('option', { value: c, text: nomCie(c) }); })));
-    var selLocataire = h('select.saisie', [h('option', { value: '', text: 'Un client' })].concat(Object.keys(AMX.COMPAGNIES_TOUTES || {}).map(function (c) { return h('option', { value: c, text: nomCie(c) }); })));
+    var selLocataire = h('select.saisie', [h('option', { value: '', text: 'Une personne' }), h('option', { value: '__cie', text: 'Une compagnie' })].concat(Object.keys(AMX.COMPAGNIES_TOUTES || {}).map(function (c) { return h('option', { value: c, text: nomCie(c) }); })));
     var remplirCie = function () {
       var c = concessions.filter(function (x) { return x.cle === selLocataire.value; })[0]; if (!c) return;
       ['nom', 'adresse', 'ville', 'province', 'codePostal', 'telephone', 'courriel'].forEach(function (k) { ins[k].value = c[k] || ''; });
       ins.prenom.value = '';
     };
     var avisDeux = h('p', { hidden: true, style: { margin: '8px 0', fontWeight: '600' }, text: 'Concession : le contrat court terme ET le contrat long terme partent ensemble.' });
-    var estCie = function () { return !!selLocataire.value; };
+    var estCie = function () { return !!selLocataire.value && selLocataire.value !== '__cie'; };
     var majCie = function () { avisDeux.hidden = !estCie(); if (estCie() && !ins.duree.value) ins.duree.value = '12'; var md = corps.closest('.modale'), b = md && md.querySelector('.modale-pied .btn.primaire'); if (b) b.textContent = estCie() ? 'Signer et envoyer les deux contrats' : 'Signer et envoyer au client'; };
+    if (f.locataire === 'compagnie') selLocataire.value = '__cie';
     selLocataire.addEventListener('change', function () { remplirCie(); majCie(); });
     var zoneCourt = h('div', [grille(CH_CONTRAT.court), h('div.lmb-nl-grille', [choix('responsabilite', 'Dommages', [['', 'Pas un véhicule de remplacement'], ['remplacement', 'Véhicule de remplacement'], ['limitation', 'Limitation de responsabilité']])])]);
     var zoneLong = h('div', [grille(CH_CONTRAT.long), h('div.lmb-nl-grille', [choix('optionAchat', 'Option d\'achat', [['oui', 'Oui (valeur résiduelle)'], ['non', 'Non']]), choix('neuf', 'Véhicule', [['non', 'Occasion'], ['oui', 'Neuf']])])]);
@@ -865,22 +910,25 @@
     var montrer = function () { zoneCourt.hidden = type !== 'court'; zoneLong.hidden = type !== 'long'; Array.prototype.forEach.call(seg.children, function (b) { b.classList.toggle('actif', b.value === type); }); };
     var seg = h('div.segment', [['court', 'Court terme'], ['long', 'Long terme']].map(function (x) { return h('button', { type: 'button', value: x[0], text: x[1], onclick: function () { type = x[0]; montrer(); } }); }));
     var pad = h('div.lmb-tablette'), tablette = null;
-    var corps = h('div', [seg, avisDeux, h('div.lmb-nl-grille', [h('label.champ', [h('span', { text: 'Locateur' }), selLocateur]), h('label.champ', [h('span', { text: 'Locataire' }), selLocataire])]),
-      h('h3.lmb-nl-titre', { text: 'Locataire' }), grille(CH_CONTRAT.client), h('h3.lmb-nl-titre', { text: 'Véhicule' }), grille(CH_CONTRAT.veh), h('h3.lmb-nl-titre', { text: 'Contrat' }), zoneCourt, zoneLong,
+    var corps = h('div', [seg, avisDeux, h('div.lmb-nl-grille', [h('div.champ', [h('span', { text: 'Locateur' }), h('b', { text: 'Location LMB' })]), h('label.champ', [h('span', { text: 'Locataire' }), selLocataire])]),
+      h('h3.lmb-nl-titre', { text: 'Locataire' }), boutonPermis(function (p) {
+        var personne = selLocataire.value === '';
+        ['permis', 'permisExp', 'permisProv', 'naissance'].concat(personne ? ['prenom', 'nom', 'adresse', 'ville', 'province', 'codePostal'] : []).forEach(function (k) { if (ins[k] && p[k]) ins[k].value = p[k]; });
+      }), grille(CH_CONTRAT.client), h('h3.lmb-nl-titre', { text: 'Véhicule' }), grille(CH_CONTRAT.veh), h('h3.lmb-nl-titre', { text: 'Contrat' }), zoneCourt, zoneLong,
       h('h3.lmb-nl-titre', { text: 'Votre signature (locateur)' }), pad, h('button.btn.petit.fantome', { type: 'button', text: 'Effacer', onclick: function () { if (tablette) tablette.effacer(); } }), h('p.doux', { text: 'Ce qui manque (adresse, permis…) sera demandé au client avant de signer.' }), avis]);
-    var champs = function () { var o = {}; Object.keys(ins).forEach(function (k) { o[k] = ins[k].value; }); if (estCie()) { o.entreprise = 'oui'; return o; } if (type === 'court') CH_CONTRAT.long.forEach(function (x) { delete o[x[0]]; }); else CH_CONTRAT.court.forEach(function (x) { delete o[x[0]]; }); return o; };
+    var champs = function () { var o = {}; Object.keys(ins).forEach(function (k) { o[k] = ins[k].value; }); if (estCie()) { o.entreprise = 'oui'; return o; } if (selLocataire.value === '__cie') o.compagnie = 'oui'; if (type === 'court') CH_CONTRAT.long.forEach(function (x) { delete o[x[0]]; }); else CH_CONTRAT.court.forEach(function (x) { delete o[x[0]]; }); return o; };
     var dire = function (t, doux) { AMX.vider(avis); if (t) avis.appendChild(h(doux ? 'p.doux' : 'div.lmb-erreur-source', { text: t })); };
     var m = AMX.modale({ titre: 'Contrat — ' + (f.stock || f.modele || ''), large: true, corps: corps, boutons: [{ texte: 'Fermer' },
-      { texte: 'Aperçu PDF', action: function () { ouvrirPdf(envoyer({ op: 'contratApercu', type: type, champs: champs(), locateur: selLocateur.value }), 'apercu.pdf'); return false; } },
+      { texte: 'Aperçu PDF', action: function () { ouvrirPdf(envoyer({ op: 'contratApercu', type: type, champs: champs()}), 'apercu.pdf'); return false; } },
       { texte: 'Signer et envoyer au client', classe: 'primaire', action: function () {
         if (occupe) return false;
         var png = tablette && tablette.image(); if (!png) { dire('Signez dans le cadre.'); return false; }
         if (!/@/.test(ins.courriel.value)) { dire('Inscrivez le courriel du client.'); ins.courriel.focus(); return false; }
         occupe = true;
-        AMX.confirmer('Envoyer le contrat', (estCie() ? 'Les deux contrats (court et long terme) partent' : 'Le courriel part') + ' à ' + ins.courriel.value.trim() + ', au nom de ' + selLocateur.options[selLocateur.selectedIndex].text + '.').then(function (oui) {
+        AMX.confirmer('Envoyer le contrat', (estCie() ? 'Les deux contrats (court et long terme) partent' : 'Le courriel part') + ' à ' + ins.courriel.value.trim() + ', au nom de Location LMB.').then(function (oui) {
           if (!oui) { occupe = false; return; }
           dire('Envoi…', true);
-          return enJpeg(png).then(function (jpg) { return envoyer({ op: 'contratEnvoyer', type: type, champs: champs(), signature: jpg, locId: f.baseId || '', locateur: selLocateur.value }, 120000); }).then(function (r) {
+          return enJpeg(png).then(function (jpg) { return envoyer({ op: 'contratEnvoyer', type: type, champs: champs(), signature: jpg, locId: f.baseId || ''}, 120000); }).then(function (r) {
             if (!r.contrat) throw new Error('Le script n\'est pas à jour — déployez la version LMB.');
             if (estCie() && !(r.contrats && r.contrats.length === 2)) r.avertissement = 'Un seul contrat est parti : le script n\'est pas à jour.';
             m.fermer(); AMX.toast(r.avertissement || (estCie() ? 'Les deux contrats sont envoyés' : 'Contrat envoyé'), r.avertissement ? 'attention' : 'ok', 6000); self.contrats();
@@ -953,7 +1001,7 @@
     var msg = h('textarea.saisie', { rows: 8 }); msg.value = 'Bonjour,\n\nVoici ' + (cts.length ? 'le contrat' + (r.lien ? ' et le lien pour suivre la dette' : '') : 'le lien pour suivre la dette') + ' de la location : ' + veh + '.' + (s ? '\n\nDette aujourd\'hui, avant taxes : ' + argent2(s.dette) + (s.prochain ? '. Prochain prélèvement : ' + dateCourte(s.prochain) : '') + '.' : '') + '\n\nMerci,\n' + (lmb.nom || 'Location LMB');
     var err = h('p', { style: { color: 'var(--rouge)', fontWeight: '600', margin: '8px 0 0' } }), occupe = false;
     var champ = function (t, e) { return h('label.champ', { style: { display: 'block', marginBottom: '10px' } }, [h('span', { text: t }), e]); }, coche = function (b, t) { return h('label', { style: { display: 'flex', gap: '8px', alignItems: 'center', padding: '6px 0' } }, [b, h('span', { text: t })]); };
-    AMX.modale({ titre: 'Courriel', corps: h('div', [champ('À', a), lmb.courriel ? h('button.btn.petit', { type: 'button', text: 'À Location LMB', style: { marginBottom: '10px' }, onclick: function () { a.value = lmb.courriel; } }) : null, champ('Objet', objet), champ('Message', msg)].concat(
+    AMX.modale({ titre: 'Courriel', corps: h('div', [champ('À', a), champ('Objet', objet), champ('Message', msg)].concat(
       cts.map(function (x) { return coche(x.b, 'Joindre ' + x.c.id + ' (' + (x.c.type === 'court' ? 'court terme' : 'long terme') + (x.c.etat === 'signe' ? ', signé' : ', pas signé') + ')'); }), cts.length ? [] : [h('p.doux', { text: 'Aucun contrat fait dans ScanAutomax pour cette location.' })], r.lien ? [coche(bl, 'Joindre le lien privé de la dette')] : [], [err])),
       boutons: [{ texte: 'Annuler' }, { texte: 'Envoyer', classe: 'primaire', action: function () {
         if (occupe) return false; occupe = true; err.textContent = '';

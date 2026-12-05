@@ -226,7 +226,7 @@
     tentative = tentative || 1;
     if (manuel) this.btnRafraichir.classList.add('occupe');
     // 9 nov. : « Rafraîchir » demande au serveur de reconstruire sa liste (?frais=1) ; sinon il répond de son cache (10 min au plus).
-    return AMX.get(manuel ? { openlane: 1, frais: 1 } : { openlane: 1 }, { secours: false }).then(function (d) {
+    return AMX.get(manuel ? { openlane: 1, frais: 1 } : { openlane: 1 }, { secours: false, gz: true }).then(function (d) {
       if (gen !== self.generation) return;
       self.btnRafraichir.classList.remove('occupe');
       if (d && d.refuse) { self.refus = d.erreur || 'Accès refusé.'; self.rendre(); return; }
@@ -627,7 +627,7 @@
           document.dispatchEvent(new CustomEvent('amx:openlane'));
           if (!force && Date.now() - olQuand < 3600000) { olPromesse = null; return olIndex; }
         }
-        return AMX.get({ openlane: 1 }, { essais: 2 }).then(function (d) {
+        return AMX.get({ openlane: 1 }, { essais: 2, gz: true }).then(function (d) {
           olPromesse = null;
           if (!d || !d.ok) { if (!olIndex) olIndex = {}; return olIndex; }
           if (d.direct !== undefined) directConnu = !!d.direct;

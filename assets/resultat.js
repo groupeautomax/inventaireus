@@ -169,7 +169,9 @@
       '.resultat-page .carte-entete h2 { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; min-width: 0; }',
       '.resultat-page .carte-entete h2 .sous { font-weight: 400; font-size: 12px; color: var(--encre-3); }',
       '.resultat-page .resultat-actions { display: flex; gap: 6px; align-items: center; flex: none; }',
-      '.resultat-page .resultat-note { margin: -6px 0 14px; line-height: 1.5; }',
+      '.resultat-page .resultat-note { margin: -4px 0 14px; line-height: 1.5; font-size: 14px; color: var(--encre-3); } .resultat-page .resultat-note > summary { cursor: pointer; font-weight: 600; color: var(--encre-2, #374151); } .resultat-page .resultat-note[open] > summary { margin-bottom: 6px; }',
+      '.resultat-page .kpis .kpi .sous { white-space: normal; overflow: visible; text-overflow: clip; line-height: 1.3; font-size: 13px; }',
+      '.resultat-page .resultat-plus-ind { margin: 10px 0 4px; } .resultat-page .resultat-plus-ind > summary { cursor: pointer; font-size: 15px; font-weight: 600; color: var(--encre-2, #374151); padding: 4px 0; } .resultat-page .resultat-plus-ind[open] > summary { margin-bottom: 8px; }',
       '.resultat-page .entete-page p .puce { margin-left: 8px; vertical-align: 1px; cursor: help; }',
       '.resultat-pos { color: var(--vert); }',
       '.resultat-neg { color: var(--rouge); }',
@@ -593,7 +595,7 @@
 
     this.elVide = h('div');
     this.elKpis = h('div.kpis');
-    this.elNote = h('p.resultat-note.doux.petit.cache');
+    this.elNote = h('details.resultat-note.cache');
     this.elAttente = h('div.carte.resultat-attente.cache');
     this.elIndicateurs = h('div.carte.resultat-indicateurs.cache');
     this.elEvolution = h('div.carte.resultat-evolution.cache');
@@ -801,6 +803,8 @@
     AMX.vider(this.elNote);
     if (!this.lignes || this.refus) { this.elNote.classList.add('cache'); return; }
     this.elNote.classList.remove('cache');
+    /* 5 déc. (Maxime : « simple, sans petits caractères ») : la note de méthode est repliée derrière une ligne. */
+    this.elNote.appendChild(h('summary', { text: 'Comment ces chiffres sont calculés' }));
     if (this.estNeuf()) {
       var exN = this.exclus || {};
       this.elNote.appendChild(document.createTextNode(
@@ -1008,7 +1012,12 @@
       tuile(i.delais.length ? Math.round(i.delaiMoyen) + ' j' : '—', 'Délai de livraison', i.delais.length ? 'vente → livraison · médiane ' + i.delaiMedian + ' j · ' + pluriel(i.delais.length, 'date') : nd, 'Jours entre la date de vente et la date de livraison inscrites au livre (moyenne ; la médiane ignore les cas extrêmes).'),
       tuile(isNaN(rythme) ? '—' : rythme.toLocaleString('fr-CA', { minimumFractionDigits: rythme >= 1 ? 1 : 2, maximumFractionDigits: rythme >= 1 ? 1 : 2 }) + ' / jour', 'Rythme de vente', sousRythme, 'Ventes par jour ouvrable (lundi → vendredi) dans la fenêtre' + (f.cle === 'mois' ? ' ; la projection applique ce rythme aux jours ouvrables restants du mois.' : '.'))
     ]);
-    corps.appendChild(r1); corps.appendChild(r2);
+    corps.appendChild(r1);
+    /* 5 déc. : la 2e rangée (pneus, accessoires, paiement, délai, rythme) est repliée. */
+    var det2 = h('details.resultat-plus-ind', [h('summary', { text: 'Autres indicateurs (pneus, accessoires, paiement, délai, rythme)' }), r2]);
+    if (AMX.memo.lire('resultat_plus_ind', '') === '1') det2.open = true;
+    det2.addEventListener('toggle', function () { AMX.memo.ecrire('resultat_plus_ind', det2.open ? '1' : ''); });
+    corps.appendChild(det2);
 
     // Évolution front / F&I par véhicule (mêmes périodes que la carte Évolution).
     if (AMX.graph) {

@@ -643,7 +643,7 @@
     var self = this, d = cache.rep;
     AMX.vider(this.elActions);
     if (AMX.ui2 && AMX.ui2()) { this.rendreEnteteUi2(); return; }
-    if (AMX.ventes.peutDeclarer()) this.elActions.appendChild(h('button.btn.primaire#ventes-nouvelle', { type: 'button', onclick: function () { AMX.ventes.declarer(self.modeRachat() ? { compagnie: self.compagnie, type: 'usage', categorie: 'rachat' } : { compagnie: self.compagnie, type: self.filtres.type, marche: self.filtres.type === 'wholesale' && self.filtres.marche === 'US' ? 'US' : '' }); } }, [AMX.svg('plus'), self.modeRachat() ? ' Inscrire un rachat de bail' : ' Inscrire une vente']));
+    if (AMX.ventes.peutDeclarer()) this.elActions.appendChild(h('button.btn.primaire#ventes-nouvelle', { type: 'button', onclick: function () { AMX.ventes.declarer(self.modeRachat() ? { compagnie: self.compagnie, type: 'usage', categorie: 'rachat' } : { compagnie: self.compagnie, type: typeFiltre(self.filtres.type), marche: self.filtres.type === 'wholesale' && self.filtres.marche === 'US' ? 'US' : '' }); } }, [AMX.svg('plus'), self.modeRachat() ? ' Inscrire un rachat de bail' : ' Inscrire une vente']));
     var livre = d && d.livres && self.compagnie ? d.livres[self.compagnie] : null;
     if (livre && livre.url) this.elActions.appendChild(h('a.btn#ventes-livre', { href: livre.url, target: '_blank', rel: 'noopener', title: livre.titre }, [AMX.svg('externe'), ' Ouvrir le livre']));
     if (livre && livre.aCreer && d.admin) this.elActions.appendChild(h('button.btn#ventes-creer-livre', { type: 'button', onclick: function () { self.creerLivre(); } }, [AMX.svg('plus'), ' Créer le livre de ' + (AMX.COMPAGNIES_TOUTES[self.compagnie] || self.compagnie)]));
@@ -667,7 +667,7 @@
       (AMX.ventes.peutCompta() || AMX.ventes.peutCompleter()) ? { texte: 'Entrée hors vente (F&I après-vente, vente à un concessionnaire)…', icone: AMX.svg('plus').outerHTML, action: function () { ouvrirHorsVente('', null, self.compagnie); } } : null
     ]));
     if (livre && livre.url) this.elActions.appendChild(h('a.btn#ventes-livre', { href: livre.url, target: '_blank', rel: 'noopener', title: livre.titre }, [AMX.svg('externe'), ' Ouvrir le livre']));
-    if (AMX.ventes.peutDeclarer()) this.elActions.appendChild(h('button.btn.primaire#ventes-nouvelle', { type: 'button', onclick: function () { AMX.ventes.declarer(self.modeRachat() ? { compagnie: self.compagnie, type: 'usage', categorie: 'rachat' } : { compagnie: self.compagnie, type: self.filtres.type, marche: self.filtres.type === 'wholesale' && self.filtres.marche === 'US' ? 'US' : '' }); } }, [AMX.svg('plus'), self.modeRachat() ? ' Inscrire un rachat de bail' : ' Inscrire une vente']));
+    if (AMX.ventes.peutDeclarer()) this.elActions.appendChild(h('button.btn.primaire#ventes-nouvelle', { type: 'button', onclick: function () { AMX.ventes.declarer(self.modeRachat() ? { compagnie: self.compagnie, type: 'usage', categorie: 'rachat' } : { compagnie: self.compagnie, type: typeFiltre(self.filtres.type), marche: self.filtres.type === 'wholesale' && self.filtres.marche === 'US' ? 'US' : '' }); } }, [AMX.svg('plus'), self.modeRachat() ? ' Inscrire un rachat de bail' : ' Inscrire une vente']));
   };
   VueVentes.prototype.rendreCies = function () {
     var self = this, d = cache.rep, extra;
@@ -795,7 +795,7 @@
     this.rendreMarches();
     AMX.vider(el);
     TYPES_ONGLET.forEach(function (t) {
-      if (t[0] === 'rachat' && self.vue === 'recap') return;   /* 9 nov. : pas de récapitulatif des rachats (hors des ventes) */
+      if ((t[0] === 'rachat' || t[0] === 'tous') && self.vue === 'recap') return;   /* 9 nov. : pas de récapitulatif des rachats (hors des ventes) */
       var actif = t[0] === t0;
       el.appendChild(h('button.ventes-onglet-type' + (actif ? '.actif' : ''), { type: 'button', role: 'tab', 'aria-selected': actif ? 'true' : 'false', 'data-type': t[0], onclick: function () { self.choisirType(t[0]); } }, [h('span.nom', { text: t[1] })]));
     });
@@ -848,7 +848,7 @@
     if (d && cache.vue && cache.cle !== cache.vue) { this.attente(); return; }
     if (!d) return;
     this.normaliserFiltres();
-    var duType = this.base().filter(function (v) { return v.type === self.filtres.type && (self.filtres.type !== 'wholesale' || !self.filtres.marche || marcheDe(v) === self.filtres.marche); }), total = duType.length;   /* 9 nov. : + le marché (Canada / É.-U.) */   /* 3 nov. : seulement le type choisi ; 6 nov. : selon le rangement (vente ou livraison) */
+    var duType = this.base().filter(function (v) { return (self.filtres.type === 'tous' || v.type === self.filtres.type) && (self.filtres.type !== 'wholesale' || !self.filtres.marche || marcheDe(v) === self.filtres.marche); }), total = duType.length;   /* 9 nov. : + le marché (Canada / É.-U.) */   /* 3 nov. : seulement le type choisi ; 6 nov. : selon le rangement (vente ou livraison) */
     var n = { declaree: duType.filter(function (v) { return v.statut === 'declaree'; }).length, comptabilisee: duType.filter(function (v) { return v.statut === 'comptabilisee'; }).length, erreurLivre: duType.filter(function (v) { return v.livre === 'erreur'; }).length };
     var copie = cache.copieLe ? 'Copie du ' + AMX.copieTexte(cache.copieLe) + ' — mise à jour en cours… · ' : '';
     var importees = duType.filter(function (v) { return v.importee; }).length;
@@ -940,7 +940,7 @@
     var f = this.filtres, q = f.recherche || '';
     if (this.vue === 'commandes') { if (!estCommande(v)) return false; if (sauf !== 'age' && f.age && ageCommande(v) !== f.age) return false; }
     if (sauf !== 'etat' && f.etat && v.statut !== f.etat) return false;
-    if (sauf !== 'type' && f.type && v.type !== f.type) return false;
+    if (sauf !== 'type' && typeFiltre(f.type) && v.type !== f.type) return false;
     if (sauf !== 'achat' && f.achat && f.type === 'wholesale' && v.categorie !== f.achat) return false;
     if (sauf !== 'marche' && f.marche && f.type === 'wholesale' && v.type === 'wholesale' && marcheDe(v) !== f.marche) return false;   /* 9 nov. : Canada ou É.-U. */   /* 3 nov. : Échange ou Achat */
     if (sauf !== 'cpo' && f.cpo && f.type === 'usage' && !gardeCpo(v, f.cpo)) return false;   /* 6 nov. : CPO (VW) */
@@ -962,7 +962,7 @@
     if (!d || !Array.isArray(d.ajustements) || f.drapeau || (f.etat && f.etat !== 'comptabilisee')) return [];
     return d.ajustements.filter(function (a) {
       if (a.annule) return false;
-      if (f.type && a.type !== f.type) return false;
+      if (typeFiltre(f.type) && a.type !== f.type) return false;
       if (f.achat && f.type === 'wholesale' && a.categorie !== f.achat) return false;
       if (f.flotte && f.type === 'neuf' && (String(a.categorie || '') === 'fleet') !== (f.flotte === 'flotte')) return false;   /* 19 nov. */
       if (f.cpo && f.type === 'usage') return false;   /* 6 nov. : une entrée hors vente n'a pas de CPO */
@@ -1021,8 +1021,11 @@
      Le choix est gardé sur l'appareil (memo ventes_onglet). */
   /* 9 nov. (Maxime : « il faut ajouter un onglet rachat de bail — pas de détail d'échange, c'est juste un rachat de bail ») : 4e onglet.
      Les rachats de bail restent hors des ventes (aucun chiffre) ; l'onglet les montre et permet d'en inscrire. */
-  var TYPES_ONGLET = [['neuf', 'Neuf'], ['usage', 'Occasion'], ['wholesale', 'Wholesale'], ['rachat', 'Rachat de bail']];
-  function typeOnglet(t) { return t === 'neuf' || t === 'usage' || t === 'wholesale' || t === 'rachat' ? t : ''; }
+  /* 5 déc. (suggestion S9D137760F2, Eric Morin, VW ; OK de Maxime) : « Tout le mois » = toutes les ventes (neuf, occasion,
+     wholesale) dans une seule liste, comme le fichier Excel. Pas dans le récapitulatif. */
+  var TYPES_ONGLET = [['neuf', 'Neuf'], ['usage', 'Occasion'], ['wholesale', 'Wholesale'], ['rachat', 'Rachat de bail'], ['tous', 'Mois actuel']];
+  function typeOnglet(t) { return t === 'neuf' || t === 'usage' || t === 'wholesale' || t === 'rachat' || t === 'tous' ? t : ''; }
+  function typeFiltre(t) { return t === 'tous' ? '' : t; }
   function libelleTypeOnglet(t) { var x = TYPES_ONGLET.filter(function (y) { return y[0] === t; })[0]; return x ? x[1] : ''; }
   function libelleEtatVente(e) { if (e === 'sansFI') return 'F&I à inscrire'; if (e === 'vendues') return 'Vendues dans le mois'; if (e === 'livrees') return 'Livrées dans le mois'; if (e === 'annulVendues') return 'Annulées ou refus de crédit (vendues dans le mois)'; if (e === 'aComptabiliser') return 'Livrées dans le mois, pas encore comptabilisées'; if (e === 'erreur') return 'Pas au livre'; if (e === 'rdr') return 'RDR du mois'; if (e === 'sansRdr') return 'Neufs livrés sans RDR'; for (var i = 0; i < ETATS_VENTE.length; i++) if (ETATS_VENTE[i][0] === e) return ETATS_VENTE[i][1]; return e; }
   /* La barre de filtres, dessinée une fois par rendu : la recherche garde le curseur, les nombres changent sur place. */
@@ -1116,7 +1119,7 @@
      de côté (ventes du mois pas encore livrées, annulées) et signale un # stock vendu deux fois au même client. */
   VueVentes.prototype.rendreHorsLivraison = function (liste) {
     var self = this, f = this.filtres, pl = this.periodeLivraison(), lignes = [];
-    var duType = function (v) { return (!f.type || v.type === f.type) && (!f.flotte || f.type !== 'neuf' || estFlotte(v) === (f.flotte === 'flotte')); };   /* 19 nov. : suit Détail / flotte */
+    var duType = function (v) { return (!typeFiltre(f.type) || v.type === f.type) && (!f.flotte || f.type !== 'neuf' || estFlotte(v) === (f.flotte === 'flotte')); };   /* 19 nov. : suit Détail / flotte */
     if (pl) {
       var hors = this.horsLivraison().filter(duType);
       var annulees = hors.filter(function (v) { return v.statut === 'annulee'; }), pasLivrees = hors.filter(function (v) { return v.statut !== 'annulee'; });
@@ -1640,7 +1643,7 @@
           h('td.vehicule', { title: v.vin || '' }, [h('div.nom', { text: vehiculeTexte(v) || '(véhicule à préciser)' }), v.stock ? h('div.vin', [h('span', { text: '# ' + v.stock }), puceDoublon(v)]) : null]),
           h('td', { title: [v.noClient ? 'No client ' + v.noClient : '', v.type === 'wholesale' && v.acheteDe ? 'acheté de ' + v.acheteDe : '', v.echangeStock || v.echangeModele || v.echangeVin ? 'échange ' + ([v.echangeStock, v.echangeModele].filter(Boolean).join(' ') || v.echangeVin) : ''].filter(Boolean).join(' · ') }, [h('div', { text: v.client || v.venduA || '—' })]),
           puceCpo(v) ? h('td', { title: (TYPES[v.type] || v.type) + ' · ' + (libCategorie(v.type, v.categorie) || '') + (v.paiement ? ' · ' + libPaiement(v.paiement) : '') }, [puceCpo(v)])   /* 6 nov. : pastille CPO (VW) */
-            : h('td', { text: (libCategorie(v.type, v.categorie) || TYPES[v.type] || v.type) + (v.type === 'wholesale' && marcheDe(v) === 'US' && self.filtres.marche !== 'US' ? ' · É.-U.' : ''), title: (TYPES[v.type] || v.type) + (v.paiement ? ' · ' + libPaiement(v.paiement) : '') + (v.type === 'usage' && v.cpo ? ' · livre : « ' + v.cpo + ' »' : '') }),
+            : h('td', { text: (self.filtres.type === 'tous' ? (TYPES[v.type] || v.type) + (libCategorie(v.type, v.categorie) && libCategorie(v.type, v.categorie) !== (TYPES[v.type] || v.type) ? ' · ' + libCategorie(v.type, v.categorie) : '') : (libCategorie(v.type, v.categorie) || TYPES[v.type] || v.type)) + (v.type === 'wholesale' && marcheDe(v) === 'US' && self.filtres.marche !== 'US' ? ' · É.-U.' : ''), title: (TYPES[v.type] || v.type) + (v.paiement ? ' · ' + libPaiement(v.paiement) : '') + (v.type === 'usage' && v.cpo ? ' · livre : « ' + v.cpo + ' »' : '') }),
           h('td.col-cons', { text: v.conseiller || '—' }),
           cfg.dir ? h('td.col-dir', { text: v.directeur || '—', title: prd.length ? pluriel(prd.length, 'produit') + ' : ' + prd.map(function (p) { return p.libelle + (p.montant !== null ? ' ' + argent(p.montant) : ''); }).join(', ') : '' }) : null
         ].filter(Boolean).concat(montants ? [
@@ -1719,7 +1722,7 @@
     return ((d && d.horsVentes) || []).filter(function (v) { return estRefusee(v) === ref; });
   };
   VueVentes.prototype.exclusVisibles = function (sauf) {
-    var ref = this.vueRef(), rac = this.modeRachat(), f = ref ? this.filtresRef : this.filtresEx, q = f.recherche || '', sorte = ref ? sorteRef : sorteEx, tp = rac ? '' : this.filtres.type;
+    var ref = this.vueRef(), rac = this.modeRachat(), f = ref ? this.filtresRef : this.filtresEx, q = f.recherche || '', sorte = ref ? sorteRef : sorteEx, tp = rac ? '' : typeFiltre(this.filtres.type);
     return this.horsVentesVue().filter(function (v) {
       if (!rac && sauf !== 'genre' && f.genre && sorte(v) !== f.genre) return false;
       if (sauf !== 'type' && tp && v.type !== tp) return false;
@@ -1728,7 +1731,7 @@
     });
   };
   VueVentes.prototype.rendreExclues = function (copie) {
-    var self = this, d = cache.rep, ref = this.vueRef(), rac = this.modeRachat(), f = ref ? this.filtresRef : this.filtresEx, tp = this.filtres.type, tous = this.horsVentesVue().filter(function (v) { return rac || v.type === tp; });
+    var self = this, d = cache.rep, ref = this.vueRef(), rac = this.modeRachat(), f = ref ? this.filtresRef : this.filtresEx, tp = typeFiltre(this.filtres.type), tous = this.horsVentesVue().filter(function (v) { return rac || !tp || v.type === tp; });
     var sortes = ref ? SORTES_REF : SORTES_EX, sorte = ref ? sorteRef : sorteEx;
     var parGenre = {}; tous.forEach(function (v) { var g = sorte(v); parGenre[g] = (parGenre[g] || 0) + 1; });
     var resume = sortes.slice(1).filter(function (g) { return parGenre[g[0]]; }).map(function (g) { var n = parGenre[g[0]], l = g[1].toLowerCase(); return n + ' ' + (n === 1 ? l.replace(/ées$/, 'ée') : l); }).join(' · ');
@@ -1815,7 +1818,7 @@
 
   /* ------------------------------ Récapitulatif ------------------------------ */
   VueVentes.prototype.chargerRecap = function (force) {
-    if (this.filtres.type === 'rachat') this.filtres.type = 'usage';   /* 9 nov. : le récapitulatif n'a pas d'onglet Rachat de bail */
+    if (this.filtres.type === 'rachat' || this.filtres.type === 'tous') this.filtres.type = 'usage';   /* 9 nov. : le récapitulatif n'a pas d'onglet Rachat de bail (ni Tout le mois, 5 déc.) */
     var self = this, cie = this.compagnie, annee = this.annee, type = this.filtres.type, flotte = type === 'neuf' ? choixFlotte(this.filtres.flotte) : '', cle = cleDe(cie, annee) + (type ? '|' + type : '') + (flotte ? '|' + flotte : '');
     cacheRecap.vue = cle;
     if (!cacheRecap.rep || cacheRecap.cle !== cle) {

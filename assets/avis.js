@@ -163,8 +163,9 @@
       // v100 : un rechargement forcé après une écriture ne se contente pas d'un chargement déjà en vol (parti AVANT l'écriture,
       // il ramènerait la liste d'avant — p. ex. un avis sans sa réponse fraîchement publiée) : il en relance un après.
       if (promesse) return force ? promesse.then(function () { return AMX.avis.charger(true); }, function () { return AMX.avis.charger(true); }) : promesse;
-      promesse = AMX.get({ avis: 1 }, { copie: 'avis', secours: false, gz: true }).then(function (d) {   /* 5 déc. : compressée (3,9 Mo → 1,1 Mo) */
+      promesse = AMX.get({ avis: 1 }, { copie: 'avis', secours: false, gz: true, lectures: true }).then(function (d) {   /* 5 déc. : compressée (3,9 Mo → 1,1 Mo) */
         AMX.verifier(d, 'Suivi des avis indisponible');
+        moiDe(d);
         if (d.seuilNegatif >= 1 && d.seuilNegatif <= 4) SEUIL = Number(d.seuilNegatif);
         cache.reponse = d; cache.quand = Date.now(); cache.copieLe = 0; promesse = null;
         document.dispatchEvent(new CustomEvent('amx:avis'));
@@ -199,12 +200,19 @@
       if (cache.reponse) return Promise.resolve({ donnees: cache.reponse, quand: cache.copieLe || 0 });
       return AMX.cacheLocal.lireGz('avis', 7 * 86400000).then(function (o) {
         if (!o || !o.donnees || !o.donnees.stats || cache.reponse) return null;
-        cache.reponse = o.donnees; cache.quand = 0; cache.copieLe = o.quand;
+        moiDe(o.donnees); cache.reponse = o.donnees; cache.quand = 0; cache.copieLe = o.quand;
         return { donnees: o.donnees, quand: o.quand };
       });
     },
     copieLe: function () { return cache.copieLe || 0; }
   };
+
+  /* 5 déc. 2026 (vitesse) : la copie du petit script « Scan Automax lectures » est la même pour tous ceux qui voient les mêmes
+     concessions ; « moi » y est vide — c'est le compte de cette session. */
+  function moiDe(d) {
+    if (d && (!d.moi || !d.moi.courriel)) d.moi = { courriel: AMX.session.courriel || '', role: AMX.session.role || '', departement: (AMX.session.perms && AMX.session.perms.departement) || '' };
+    return d;
+  }
 
   function etoiles(n, grand) {
     var z = h('span.avis-etoiles' + (grand ? '.grand' : ''), { title: n + ' / 5' });

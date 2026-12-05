@@ -845,6 +845,7 @@
     if (lotIndispo || opts.lot === false || !params || typeof params !== 'object') return false;
     var k = Object.keys(params)[0];
     if (!LOT_ROUTES.test(k || '') || params.frais || params.force) return false;
+    if (parLectures(params, opts)) return false;   /* 5 déc. : une route du petit script « lectures » n'entre jamais dans un lot du principal */
     if (k === 'avis' && !params.resume) return false;   // la liste complète des avis (4 Mo) part seule
     return true;
   }

@@ -163,7 +163,7 @@
       // v100 : un rechargement forcé après une écriture ne se contente pas d'un chargement déjà en vol (parti AVANT l'écriture,
       // il ramènerait la liste d'avant — p. ex. un avis sans sa réponse fraîchement publiée) : il en relance un après.
       if (promesse) return force ? promesse.then(function () { return AMX.avis.charger(true); }, function () { return AMX.avis.charger(true); }) : promesse;
-      promesse = AMX.get({ avis: 1 }, { copie: 'avis', secours: false }).then(function (d) {
+      promesse = AMX.get({ avis: 1 }, { copie: 'avis', secours: false, gz: true }).then(function (d) {   /* 5 déc. : compressée (3,9 Mo → 1,1 Mo) */
         AMX.verifier(d, 'Suivi des avis indisponible');
         if (d.seuilNegatif >= 1 && d.seuilNegatif <= 4) SEUIL = Number(d.seuilNegatif);
         cache.reponse = d; cache.quand = Date.now(); cache.copieLe = 0; promesse = null;

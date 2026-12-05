@@ -2552,6 +2552,20 @@
     }
     AMX.vider(this.elChercherNote);
     this.btnChercher.hidden = complet;
+    /* 5 déc. (suggestion S27F880FA79, Marc-André) : le NIV ne contient pas la version canadienne — le décodeur (vPIC) donne
+       le nom américain (CX-9 2022 « Touring » pour une GS-L). Quand la version de la case est rare ou absente dans les
+       annonces du Canada, on propose les versions canadiennes (un clic la pose et relance l'analyse). */
+    var vNote = false, vk = cleTexte(this.elVersion.value.trim()), versCa = (L && this.pays !== 'us' && md && L.versions) ? (L.versions[cleTexte(md)] || []) : [];
+    if (vk && versCa.length >= 2 && L.cle === 'ca|' + an + '|' + cleTexte(mq)) {
+      var totV = versCa.reduce(function (t, x) { return t + (x[1] || 0); }, 0), ici = versCa.filter(function (x) { return cleTexte(x[0]) === vk; })[0];
+      if (totV >= 10 && (!ici || (ici[1] || 0) < totV * 0.05)) {
+        vNote = true;
+        this.elChercherNote.appendChild(h('span.eval-chercher-inconnu', { text: '« ' + this.elVersion.value.trim() + ' »' + (complet ? ' est sans doute le nom américain donné par le NIV.' : ' est rare au Canada.') + ' Versions vendues au Canada :' }));
+        versCa.filter(function (x) { return cleTexte(x[0]) !== vk; }).slice(0, 6).forEach(function (x) {
+          self.elChercherNote.appendChild(h('button.btn.petit', { type: 'button', text: x[0] + ' (' + x[1] + ')', title: x[1] + ' annonce' + (x[1] > 1 ? 's' : '') + ' au Canada', onclick: function () { self.elVersion.value = x[0]; self.rendreSommaire(); self.oublierAnalyses(); self.analyser(self.pays, true); self.rendreChercher(); } }));
+        });
+      }
+    }
     /* 21 nov. : le nom de modèle du marché (réponse de l'analyse). `nomMarche` = l'analyse a été faite sous un autre nom
        que celui de la case ; `choixMarche` = aucun nom ne s'imposait, on les propose. */
     var aM = this.analyses[this.pays], nomMarche = (aM && aM.ok && aM.modeleMarche) || '', choixMarche = (aM && aM.ok && aM.modelesMarche) || [];
@@ -2584,7 +2598,7 @@
         });
       } else this.elChercherNote.appendChild(h('span', { text: 'Choisissez-le dans la liste de la case Modèle.' }));
     } else if (!complet) this.elChercherNote.appendChild(h('span', { text: 'Pas de NIV ? L\'année, la marque et le modèle suffisent — la version précise la recherche.' }));
-    this.elChercher.style.display = (this.lectureSeule || (complet && !proches)) ? 'none' : '';
+    this.elChercher.style.display = (this.lectureSeule || (complet && !proches && !vNote)) ? 'none' : '';
   };
 
   // Annonces filtrées + prix ajustés, triées selon le filtre.
@@ -3847,6 +3861,7 @@
       else if (!self.elPrix.value.trim()) self.recalculerDetail('couts');
       self.rendreSommaire();
       self.chargerRappels();
+      if (r && r.trim && self.pays !== 'us') { self.listesCle = ''; self.majListes(); }   /* 5 déc. : versions canadiennes (S27F880FA79) */
       if (!r && !self.parametresPrets()) AMX.toast('Décodage indisponible pour ce NIV — remplissez marque, modèle et année à la main.', 'attention');
       else if (r) self.etat('Véhicule décodé : ' + [self.elAnnee.value, self.elMarque.value, self.elModele.value, self.elVersion.value].filter(Boolean).join(' ') + (f['f-km'] ? ' · ' + AMX.fmtNombre(parseInt(self.elKm.value, 10)) + ' km (fiche d\'achat)' : '') + '.');
       self.oublierAnalyses();

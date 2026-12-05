@@ -1117,6 +1117,12 @@
     /* 21 nov. (S695042FAA2, Frédéric Beauvais) : « envoyer un lien » est aussi ici — le client fait le tour de son véhicule
        (NIV, km, photos) sur son téléphone ; le texto part du site. La même fenêtre que dans Relance › Leads. */
     if (AMX.leads && AMX.leads.nouveauLien) items.push({ texte: 'Envoyer un lien d\'évaluation au client', action: function () { AMX.leads.nouveauLien(); } });
+    /* 4 déc. (SDABBC72AF5, Eric Morin, VW : « les liens envoyés au client ne nous sont pas retournés dans ScanAutomax, rien dans mes évals ») :
+       ce que le client remplit arrive dans Relance › Leads (pas dans les demandes d'évaluation). Le chemin est ici, avec le nombre à répondre. */
+    if (AMX.leads && (!AMX.voitOnglet || AMX.voitOnglet('relance', 'leads'))) {
+      var nbRecus = AMX.leads.compteur ? AMX.leads.compteur() : '';
+      items.push({ texte: 'Voir les liens remplis par les clients' + (nbRecus ? ' (' + nbRecus + ' à répondre)' : ''), action: function () { AMX.aller('relance', 'leads'); } });
+    }
     if (voitEval) {
       items.push({ texte: 'Évaluer un véhicule (sans demande)', action: function () { AMX.aller('inventaire', 'evaluations', { vue: 'evaluation' }); } });
       items.push({ texte: 'Registre des évaluations', action: function () { AMX.aller('inventaire', 'evaluations', { vue: 'evaluations' }); } });
@@ -1234,6 +1240,7 @@
     else if (x.etat === 'aconfirmer' && x.valeurEvaluateur && !this.portail) valeur = h('div.de-l-valeur.attente', [h('b', { text: argent(x.valeurEvaluateur) }), h('span', { text: 'à confirmer' })]);
     var badges = [];
     if (x.source === 'traction') badges.push(h('span.badge.sans-point.' + (tractionATraiter(x) ? 'rouge' : 'bleu'), { text: 'Traction' }));
+    if (x.source === 'lien') badges.push(h('span.badge.sans-point.bleu', { text: 'Lien client', title: 'Le client a rempli le lien d\'évaluation (NIV, km, photos) : ses photos sont dans Relance › Leads.' }));   /* 5 déc. (SDABBC72AF5) */
     if (x.infoDemandee) badges.push(h('span.badge.sans-point.ambre', { text: 'Question' }));
     if (priseParAutre(x) && !this.portail && estOuverte(x)) badges.push(h('span.badge.sans-point.gris', { text: 'Prise par ' + (x.prisParNom || x.evaluateurNom || '—') }));
     var btn = geste ? h('button.btn.primaire.de-l-btn', { type: 'button', text: geste.texte, onclick: function (e) { e.stopPropagation(); geste.faire(); } }) : null;
@@ -1310,6 +1317,7 @@
       h('span.mini', { text: [x.client, x.km ? AMX.fmtNombre(Number(x.km)) + ' km' : ''].filter(Boolean).join(' · ') }),
       h('span.mini', { text: (x.demandeParNom || '—') + ' → ' + texteEvaluateurs(x) }),
       x.source === 'traction' ? (tractionATraiter(x) ? h('span.badge.rouge.sans-point', { text: 'Traction · valeur à donner' }) : h('span.badge.bleu.sans-point', { text: 'Traction' })) : null,
+      x.source === 'lien' ? h('span.badge.bleu.sans-point', { text: 'Lien client' }) : null,   /* 5 déc. (SDABBC72AF5) */
       x.infoDemandee ? h('span.badge.ambre.sans-point', { text: 'Question en attente' }) : null,
       bas
     ]);

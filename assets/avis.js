@@ -441,6 +441,47 @@
         admin ? h('div.avis-personnes-outils', [segP, h('span.doux.petit', 'Les avis Google sont attribués dans l\'onglet Avis : un responsable et des crédités par avis.')]) : null]),
       h('div.defile', [tblP])
     ]));
+    this.carteAvisParMois(d, admin, moi);
+  };
+
+  /* 4 déc. (SFE0479B9E7, Louis Prassinos, Hyundai : « voir chaque mois le nombre d'avis Google reçus par conseiller ») : le mois choisi,
+     une ligne par personne (responsable ou créditée sur l'avis — un avis compte une fois par personne), les avis pas encore attribués
+     à part. Calculé avec les avis déjà chargés (aucun appel de plus). Un employé qui n'est pas admin ne voit que sa ligne. */
+  Avis.prototype.carteAvisParMois = function (d, admin, moi) {
+    var self = this, tous = (d.avis || []).filter(function (a) { return a.enLigne !== false && a.creeLe; });
+    var moisDe = function (a) { return String(a.creeLe).slice(0, 7); };
+    var mois = {}; tous.forEach(function (a) { mois[moisDe(a)] = true; });
+    var liste = Object.keys(mois).sort().reverse().slice(0, 24);
+    if (!liste.length) return;
+    if (!this.moisAvis || liste.indexOf(this.moisAvis) < 0) this.moisAvis = liste[0];
+    var NOMS_MOIS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
+    var libMois = function (m) { return NOMS_MOIS[Number(m.slice(5, 7)) - 1] + ' ' + m.slice(0, 4); };
+    var duMois = tous.filter(function (a) { return moisDe(a) === self.moisAvis; });
+    var par = {}, sansNom = 0;
+    duMois.forEach(function (a) {
+      var qui = {}; if (a.assigneA) qui[String(a.assigneA).toLowerCase()] = true;
+      (a.employes || []).forEach(function (c) { if (c) qui[String(c).toLowerCase()] = true; });
+      var cles = Object.keys(qui); if (!cles.length) { sansNom++; return; }
+      cles.forEach(function (c) { var p = par[c] = par[c] || { courriel: c, n: 0, cinq: 0, neg: 0, somme: 0 }; p.n++; if (a.etoiles >= 5) p.cinq++; if (estNegatif(a)) p.neg++; p.somme += Number(a.etoiles) || 0; });
+    });
+    var lignes = Object.keys(par).map(function (c) { return par[c]; }).filter(function (p) { return admin || p.courriel === moi; }).sort(function (x, y) { return y.n - x.n || nomDe(x.courriel).localeCompare(nomDe(y.courriel)); });
+    var sel = h('select.saisie', { onchange: function (e) { self.moisAvis = e.target.value; self.rendre(); } }, liste.map(function (m) { return h('option', { value: m, text: libMois(m), selected: m === self.moisAvis }); }));
+    var tbl = h('table.tableau', [
+      h('thead', [h('tr', [h('th', 'Conseiller'), h('th.num', 'Avis reçus'), h('th.num', '5 étoiles'), h('th.num', 'Négatifs'), h('th.num', 'Note moy.')])]),
+      h('tbody', (lignes.length ? lignes.map(function (p) {
+        return h('tr.cliquable' + (p.courriel === moi ? '.avis-moi' : ''), { title: 'Voir les avis de ' + nomDe(p.courriel), onclick: function () { self.filtres.personne = p.courriel; AMX.aller('avis', 'avis'); } }, [
+          h('td', [h('div', { style: { fontWeight: 600 } }, nomDe(p.courriel)), h('div.mini', p.courriel)]),
+          h('td.num', h('b', String(p.n))),
+          h('td.num', p.cinq ? h('span.avis-pos', String(p.cinq)) : h('span.doux', '0')),
+          h('td.num', p.neg ? h('span.badge.rouge', String(p.neg)) : h('span.doux', '0')),
+          h('td.num', h('span.avis-note', fmtNote1(p.somme / p.n)))
+        ]);
+      }) : [h('tr', [h('td', { colspan: 5 }, h('span.doux', 'Aucun avis attribué ce mois-ci.'))])]).concat(admin && sansNom ? [h('tr', [h('td', h('span.doux', 'Pas encore attribués')), h('td.num', String(sansNom)), h('td', { colspan: 3 }, h('span.doux.petit', 'à attribuer dans l\'onglet Avis'))])] : []))
+    ]);
+    this.elCorps.appendChild(h('div.carte', [
+      h('div.carte-entete', [h('h2', ['Avis Google reçus par mois', h('span.sous', duMois.length + ' avis en ' + libMois(this.moisAvis) + ' · un avis compte pour son responsable et ses crédités')]), sel]),
+      h('div.defile', [tbl])
+    ]));
   };
 
   /* ---------------------------------- Avis ---------------------------------- */

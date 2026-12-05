@@ -316,13 +316,15 @@
     this.elAges = h('div.carte.anu-ages');
     this.elPxd = h('div.anu-pxd');
     this.elFiltres = h('div.anu-haut', [
-      h('div.anu-ligne.anu-chercher', [h('div.recherche.inv2-recherche', [h('span', { html: I.recherche }), this.elQ]), this.elTri]),
-      h('div.anu-deux', [this.elQuoi, this.elAges])]);
+      h('div.anu-ligne.anu-chercher', [h('div.recherche.inv2-recherche', [h('span', { html: I.recherche }), this.elQ]), this.elTri])]);
+    /* 5 déc. (Maxime : « simple, sans petits caractères ») : les gros chiffres d'abord, puis « Quoi faire » ; « Âge du stock »
+       se replie (ouvert d'office quand une tranche d'âge filtre la liste). */
+    this.elDeux = h('div.anu-deux', [this.elQuoi, this.elAges]);
     this.elPortee = h('div.portee-chiffres');
     this.elKpis = h('div.kpis.anu-kpis');
     this.elCiesTable = h('div.carte.anu-cies');
     this.conteneur.appendChild(h('div.page.anu-page', [h('div.entete-page', [h('div', [h('h1', 'Analyse occasion'), this.elSous]), this.elActions]),
-      this.elCies, this.elPxd, this.elFiltres, this.elPortee, this.elKpis, this.elCiesTable, this.elOutilsListe, this.elListe]));
+      this.elCies, this.elPxd, this.elFiltres, this.elPortee, this.elKpis, this.elDeux, this.elCiesTable, this.elOutilsListe, this.elListe]));
   };
   VueAnalyse.prototype.p = function () { return params(this.d); };
   /* Toutes nos occasions au détail : le registre Detail (en stock, acheté, transit) et ce que le Prix du marché en sait. */
@@ -510,7 +512,11 @@
     var tete = [['Âge', ''], ['Occ.', 'num'], ['Part', ''], ['% du marché', 'num'], ['Visé', 'num.opt'], couts ? ['% coût', 'num.opt'] : null, ['À baisser', 'num']].filter(Boolean);
     var j30 = liste.filter(function (a) { return nb(a.jours) && a.jours <= 30; }).length, j60 = liste.filter(function (a) { return nb(a.jours) && a.jours > 30 && a.jours <= 60; }).length, j60p = liste.length - j30 - j60;
     var pc = function (n) { return liste.length ? Math.round(n / liste.length * 100) : 0; };
-    this.elAges.appendChild(h('div.carte-corps', [h('div.anu-titre', [h('h3', 'Âge du stock')]),
+    var det = h('details.anu-ages-det', [h('summary', [h('h3', 'Âge du stock'), h('span.anu-ages-resume', { text: liste.length ? pc(j30) + ' % à 30 j et moins · ' + pc(j60p) + ' % au-delà de 60 j' : '' })])]);
+    if (f.tranche !== '' || AMX.memo.lire('anu_ages_ouvert', '') === '1') det.open = true;
+    det.addEventListener('toggle', function () { AMX.memo.ecrire('anu_ages_ouvert', det.open ? '1' : ''); });
+    this.elAges.appendChild(h('div.carte-corps', [det]));
+    det.appendChild(h('div', [
       h('div.anu-defile', [h('table.anu-table.anu-filtre', [h('thead', [h('tr', tete.map(function (x) { return h('th' + (x[1] ? '.' + x[1] : ''), { text: x[0], title: TITRES_COL[x[0]] || '' }); }))]), h('tbody', corps), h('tfoot', [pied])])]),
       liste.length ? h('div.anu-repartition', { title: 'Repères : 60 à 70 % à 30 j et moins, au plus 25 % de 31 à 60 j, au plus 5 % au-delà de 60 j.' }, [
         h('span', [h('b', { text: pc(j30) + ' %' }), ' à 30 j et moins']),
@@ -846,6 +852,8 @@
       '.anu-ligne .recherche { flex: 1 1 320px; max-width: 520px; } .anu-ligne #anu-tri { flex: 0 0 auto; width: auto; }',
       '.anu-pt { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: var(--encre-4); }',
       '.anu-pt.rouge { background: var(--rouge); } .anu-pt.vert { background: var(--vert); } .anu-pt.bleu { background: var(--bleu); } .anu-pt.ambre { background: var(--ambre); }',
+      '.anu-ages-det > summary { list-style: none; cursor: pointer; display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; } .anu-ages-det > summary::-webkit-details-marker { display: none; } .anu-ages-det > summary h3 { margin: 0; } .anu-ages-det > summary h3::before { content: "▸ "; color: var(--encre-3); } .anu-ages-det[open] > summary h3::before { content: "▾ "; } .anu-ages-det[open] > summary { margin-bottom: 10px; } .anu-ages-resume { font-size: 14px; color: var(--encre-3); }',
+      '.kpis.anu-kpis { margin-bottom: 14px; } .kpis.anu-kpis .kpi .valeur { font-size: 30px; line-height: 1.15; } .kpis.anu-kpis .kpi .libelle { font-size: 13px; } .kpis.anu-kpis .kpi .sous { font-size: 14px; }',
       '.kpis.anu-kpis { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); overflow: visible; } .kpis.anu-kpis .kpi { min-width: 0; } .kpis.anu-kpis .kpi:nth-child(5n) { border-right: 0; }',
       '@media (max-width: 1100px) { .kpis.anu-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); } .kpis.anu-kpis .kpi { border-bottom: 1px solid var(--ligne); } } @media (max-width: 700px) { .kpis.anu-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }',
       '.anu-cies { margin-bottom: 14px; }',

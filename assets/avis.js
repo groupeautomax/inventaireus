@@ -224,6 +224,15 @@
   function signe(n) { if (n === null || n === undefined || isNaN(n)) return ''; return (n > 0 ? '+' : '') + String(Math.round(n * 100) / 100).replace('.', ','); }
   function badgeEtat(etat) { var e = ETATS[etat] || { libelle: etat, couleur: 'gris' }; return h('span.badge.' + e.couleur, { text: e.libelle }); }
   function estNegatif(a) { return a.etoiles > 0 && a.etoiles <= SEUIL; }
+  /* 5 déc. (suggestion SB4B4777C58, Louis Prassinos) : le client a modifié son avis APRÈS notre réponse publiée
+     (Google : date de modification de l'avis plus récente que celle de la réponse, d'au moins 1 h).
+     L'avis reste « à revoir » jusqu'à ce qu'une nouvelle réponse soit publiée. */
+  function msDe(x) { var t = x ? new Date(x).getTime() : 0; return isNaN(t) ? 0 : t; }
+  function modifieApres(a) {
+    if (!a || !a.reponse || !a.enLigne) return false;
+    var m = msDe(a.modifieLe), r = msDe(a.reponseLe);
+    return !!(m && r && m > r + 3600000);
+  }
   /* 9 nov. (vitesse) : les nombres des onglets Avis et Sondages (et de l'Accueil) — la liste complète si elle est fraîche, sinon le
      résumé du serveur (?avis=1&resume=1, quelques octets au lieu de 4,1 Mo), sinon la copie gardée dans le navigateur. */
   function nombreATraiter(quoi, cie) {
@@ -349,6 +358,7 @@
     var moiC = AMX.session.courriel;
     var mesAvis = d.avis.filter(function (a) { return a.enLigne && (a.assigneA === moiC || a.employes.indexOf(moiC) >= 0); });   /* 12 nov. : sans les avis retirés de Google */
     var mesATraiter = mesAvis.filter(function (a) { return A_TRAITER[a.etat]; }).length;
+    var revoir = d.avis.filter(function (a) { return modifieApres(a) && (!self.filtres.concession || a.concession === self.filtres.concession); }).length;
     var kpi = function (valeur, libelle, sous, classe, action) {
       return h('button.kpi' + (classe ? '.' + classe : '') + (action ? '' : '.neutre'), { type: 'button', onclick: action || null }, [
         h('div.valeur', { text: valeur }), h('div.libelle', { text: libelle }), sous ? h('div.sous', { text: sous }) : null]);
@@ -359,6 +369,7 @@
       kpi(g.nouveaux30 ? '+' + g.nouveaux30 : '0', 'Nouveaux 30 j', g.nouveaux7 ? '+' + g.nouveaux7 + ' cette semaine' : 'aucun cette semaine', 'kpi-secondaire'),
       kpi(String(g.negatifs30), 'Négatifs 30 j', '≤ ' + SEUIL + ' étoiles', g.negatifs30 ? 'alerte' : ''),
       kpi(String(g.aTraiter), 'À traiter', 'avis sans suite', g.aTraiter ? 'attention' : '', function () { AMX.aller('avis', 'avis'); }),
+      kpi(String(revoir), 'Réponses à revoir', 'avis modifié après notre réponse', revoir ? 'attention' : '', function () { self.filtres.etat = 'revoir'; self.filtres.etoiles = ''; self.filtres.enLigne = ''; AMX.aller('avis', 'avis'); }),
       kpi(String(ss.envoyes30), 'Sondages 30 j', ss.enAttente ? ss.enAttente + ' en attente d\'envoi' : (ss.envoyes + ' au total'), 'kpi-secondaire', function () { AMX.aller('avis', 'sondages'); }),
       kpi(ss.note !== null ? fmtNote1(ss.note) : '—', 'Note sondages', ss.tauxReponse !== null ? ss.tauxReponse + ' % de réponses' : 'aucune réponse encore', ss.negatifs ? 'attention' : ''),
       kpi(String(ss.clicsGoogle), 'Clics vers Google', 'depuis le sondage', 'kpi-secondaire'),
@@ -496,7 +507,8 @@
       if (f.etoiles === 'neg' && !estNegatif(a)) return false;
       if (f.etoiles && f.etoiles !== 'neg' && a.etoiles !== Number(f.etoiles)) return false;
       if (f.etat === 'traiter' && !A_TRAITER[a.etat]) return false;
-      if (f.etat && f.etat !== 'traiter' && a.etat !== f.etat) return false;
+      if (f.etat === 'revoir' && !modifieApres(a)) return false;
+      if (f.etat && f.etat !== 'traiter' && f.etat !== 'revoir' && a.etat !== f.etat) return false;
       if (f.recherche) { var q = f.recherche.toLowerCase(); if ((a.auteur + ' ' + a.texte + ' ' + a.fiche + ' ' + a.reponse).toLowerCase().indexOf(q) < 0) return false; }
       return true;
     };
@@ -509,6 +521,7 @@
        « Retirés de Google » les montre. */
     function enLignePasse(a) { return f.enLigne === 'tous' || (f.enLigne === 'retires' ? !a.enLigne : a.enLigne); }
     var nRetires = d.avis.filter(function (a) { return !a.enLigne && (!f.concession || a.concession === f.concession); }).length;
+    var nRevoir = d.avis.filter(function (a) { return modifieApres(a) && (!f.concession || a.concession === f.concession); }).length;
     var liste = d.avis.filter(function (a) {
       if (f.concession && a.concession !== f.concession) return false;
       if (!enLignePasse(a)) return false;
@@ -516,7 +529,8 @@
       if (f.etoiles === 'neg' && !estNegatif(a)) return false;
       if (f.etoiles && f.etoiles !== 'neg' && a.etoiles !== Number(f.etoiles)) return false;
       if (f.etat === 'traiter' && !A_TRAITER[a.etat]) return false;
-      if (f.etat && f.etat !== 'traiter' && a.etat !== f.etat) return false;
+      if (f.etat === 'revoir' && !modifieApres(a)) return false;
+      if (f.etat && f.etat !== 'traiter' && f.etat !== 'revoir' && a.etat !== f.etat) return false;
       if (f.recherche) { var q = f.recherche.toLowerCase(); if ((a.auteur + ' ' + a.texte + ' ' + a.fiche + ' ' + a.reponse).toLowerCase().indexOf(q) < 0) return false; }
       return true;
     });
@@ -527,7 +541,7 @@
       h('select.saisie', { onchange: function (e) { f.etoiles = e.target.value; self.rendre(); } }, [
         h('option', { value: '', text: 'Toutes les notes', selected: !f.etoiles }), h('option', { value: 'neg', text: 'Négatifs (≤ ' + SEUIL + ' ★)', selected: f.etoiles === 'neg' }),
         h('option', { value: '5', text: '5 ★', selected: f.etoiles === '5' }), h('option', { value: '4', text: '4 ★', selected: f.etoiles === '4' }), h('option', { value: '3', text: '3 ★', selected: f.etoiles === '3' }), h('option', { value: '2', text: '2 ★', selected: f.etoiles === '2' }), h('option', { value: '1', text: '1 ★', selected: f.etoiles === '1' })]),
-      h('select.saisie', { onchange: function (e) { f.etat = e.target.value; self.rendre(); } }, [h('option', { value: '', text: 'Tous les états', selected: !f.etat }), h('option', { value: 'traiter', text: 'À traiter', selected: f.etat === 'traiter' })].concat(Object.keys(ETATS).map(function (k) { return h('option', { value: k, text: ETATS[k].libelle, selected: f.etat === k }); }))),
+      h('select.saisie', { onchange: function (e) { f.etat = e.target.value; self.rendre(); } }, [h('option', { value: '', text: 'Tous les états', selected: !f.etat }), h('option', { value: 'traiter', text: 'À traiter', selected: f.etat === 'traiter' }), h('option', { value: 'revoir', text: 'Modifiés après notre réponse (' + nRevoir + ')', selected: f.etat === 'revoir' })].concat(Object.keys(ETATS).map(function (k) { return h('option', { value: k, text: ETATS[k].libelle, selected: f.etat === k }); }))),
       h('select.saisie', { title: 'Responsable ou crédité', onchange: function (e) { f.personne = e.target.value; self.rendre(); } }, [h('option', { value: '', text: 'Toutes les personnes', selected: !f.personne }), h('option', { value: 'moi', text: 'Mes avis', selected: f.personne === 'moi' })].concat(
         d.utilisateurs.filter(function (u) { return !f.concession || u.concession === '*' || (u.concessions || [u.concession]).indexOf(f.concession) >= 0; }).map(function (u) { return h('option', { value: u.courriel, text: u.nom + (u.departement ? ' (' + (DEP_NOMS[u.departement] || u.departement) + ')' : ''), selected: f.personne === u.courriel }); }))),
       h('select.saisie', { title: 'Avis encore sur Google ou retirés de Google', onchange: function (e) { f.enLigne = e.target.value; self.rendre(); } }, [
@@ -592,6 +606,7 @@
           h('span.meta', [a.fiche, date ? ' · ' + date : '', jours !== null && jours <= 30 ? ' · il y a ' + (jours === 0 ? 'moins d\'un jour' : jours + ' j') : '', a.source !== 'google' ? ' · ' + a.source : '']),
           !a.enLigne ? h('span.badge.gris', { title: 'Cet avis n\'est plus sur Google : il ne compte plus dans les statistiques' }, 'Retiré de Google' + (a.disparuLe ? ' le ' + AMX.fmtDate(a.disparuLe) : '')) : null,
           a.reponseEtat && a.reponseEtat !== 'APPROVED' ? h('span.badge.ambre', a.reponseEtat === 'PENDING' ? 'Réponse en modération' : 'Réponse refusée') : null,
+          modifieApres(a) ? h('span.badge.ambre', { title: 'Le client a changé son avis après notre réponse : relisez-le et modifiez la réponse au besoin. La pastille part quand une nouvelle réponse est publiée.' }, 'Modifié par le client le ' + AMX.fmtDate(a.modifieLe) + ' — réponse du ' + AMX.fmtDate(a.reponseLe) + ' à revoir') : null,
           badgeRetrait(a)]),
         h('div.texte' + (a.texte ? '' : '.vide-texte'), a.texte || 'Note sans commentaire.'),
         this.blocReponse(a, d)

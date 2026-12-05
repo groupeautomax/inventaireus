@@ -398,7 +398,9 @@
     var tete = h('div.bv-ligne.bv-tete', { 'aria-hidden': 'true' }, [h('div.c-rang', '#'), h('div.c-nom', 'Représentant'), h('div.c-total', { text: b.mesureLibelle }), h('div.c-barre', 'Objectif'), h('div.c-etat', 'Rythme'), h('div.c-courbe', 'Par jour'),
       h('div.c-num', 'RDR')].concat(d.montants ? [h('div.c-num.montant', 'Front / u.'), h('div.c-num.montant', 'F&I / u.')] : []).concat([h('div.c-num', { text: moisLib(d.moisPrec).split(' ')[0].slice(0, 4) + '.', title: moisLib(d.moisPrec) })]));
     if (!tri.length) this.elListe.appendChild(h('div.carte-corps', [h('p.doux', { text: this.q ? 'Aucun représentant pour « ' + this.q + ' ».' : 'Aucune vente de représentant au Livre des ventes ce mois-ci.' })]));
-    else this.elListe.appendChild(h('div.bv-classement' + (d.montants ? '.avec-montants' : ''), [tete].concat(lignes)));
+    /* 5 déc. : sans aucun objectif fixé, les colonnes Objectif et Rythme sont vides — cachées (le tableau ne déborde plus). */
+    var sansObj = !tri.some(function (r) { return chiffres(r, type, mesure).obj !== null; });
+    if (tri.length) this.elListe.appendChild(h('div.bv-classement' + (d.montants ? '.avec-montants' : '') + (sansObj ? '.sans-objectif' : ''), [tete].concat(lignes)));
     this.elListe.appendChild(h('details.bv-note', [h('summary', 'Comment lire le classement'), h('p', { text: 'Barre : la couleur suit le rythme (vert en avance ou atteint, bleu dans le rythme, ambre un peu en retard, rouge en retard) ; le trait = où il faudrait être aujourd\'hui. ▲ ▼ = rang gagné ou perdu depuis hier. Une vente partagée au livre (« Julie / Marc ») compte une demi-unité chacun ; le wholesale ne compte pas. ' + (mesure === 'livrees' ? 'Compte les ventes livrées (date de livraison du livre).' : (mesure === 'vendues' ? 'Compte les ventes par date de vente.' : 'Compte les RDR du neuf (livre et portail du constructeur).')) + ' Touchez une case du bandeau ou un représentant pour voir ses ventes.' })]));
 
     /* Fil des dernières livraisons */
@@ -815,6 +817,9 @@
       '.bv-classement { display: flex; flex-direction: column; }',
       '.bv-ligne { display: grid; grid-template-columns: 54px minmax(180px, 1.6fr) 74px minmax(150px, 1.3fr) 128px 104px 54px 54px; gap: 12px; align-items: center; padding: 10px 16px; border: 0; border-top: 1px solid var(--trait, #E3E7EB); background: transparent; text-align: left; font: inherit; color: inherit; cursor: pointer; width: 100%; }',
       '.bv-classement.avec-montants .bv-ligne { grid-template-columns: 54px minmax(180px, 1.6fr) 74px minmax(150px, 1.3fr) 128px 104px 54px 84px 84px 54px; }',
+      '.bv-classement.sans-objectif .bv-ligne .c-barre, .bv-classement.sans-objectif .bv-ligne .c-etat { display: none; }',
+      '.bv-classement.sans-objectif .bv-ligne { grid-template-columns: 54px minmax(200px, 2fr) 84px 120px 64px 64px; }',
+      '.bv-classement.sans-objectif.avec-montants .bv-ligne { grid-template-columns: 54px minmax(200px, 2fr) 84px 120px 64px 96px 96px 64px; }',
       '.bv-ligne:hover { background: var(--fond-2, #F6F8FA); } .bv-ligne.moi { background: var(--vert-clair); }',
       '.bv-ligne .c-rang { display: flex; align-items: baseline; gap: 6px; } .bv-ligne .c-rang b { font-size: 18px; font-weight: 800; color: var(--encre-2, #2B3640); min-width: 20px; text-align: right; }',
       '.bv-ligne .c-nom { display: flex; align-items: center; gap: 10px; min-width: 0; } .bv-ligne .c-nom .nom { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-weight: 700; }',
@@ -845,9 +850,9 @@
       '.bv-objectifs input.num { text-align: right; }',
       '.bv-objectifs tr.bv-ligne-cie td { border-top: 2px solid var(--trait, #E3E7EB); }',
       /* téléphone */
-      '@media (max-width: 1180px) { .bv-grille { grid-template-columns: minmax(0, 1fr); } .bv-ligne .c-courbe { display: none; } .bv-ligne, .bv-classement.avec-montants .bv-ligne { grid-template-columns: 54px minmax(160px, 1.6fr) 70px minmax(140px, 1.3fr) 128px 54px 54px; } .bv-classement.avec-montants .bv-ligne .montant { display: none; } }',
+      '@media (max-width: 1180px) { .bv-grille { grid-template-columns: minmax(0, 1fr); } .bv-ligne .c-courbe { display: none; } .bv-ligne, .bv-classement.avec-montants .bv-ligne { grid-template-columns: 54px minmax(160px, 1.6fr) 70px minmax(140px, 1.3fr) 128px 54px 54px; } .bv-classement.avec-montants .bv-ligne .montant { display: none; } .bv-classement.sans-objectif .bv-ligne, .bv-classement.sans-objectif.avec-montants .bv-ligne { grid-template-columns: 54px minmax(160px, 1fr) 70px 64px 64px; } }',
       '@media (max-width: 760px) { .bv-ligne.bv-tete { display: none; } .bv-outils .recherche { flex: 1 1 100%; } .bv-outils-portee { margin-left: 0; } .bv-hero-courbe .bv-courbe svg { width: 200px; } .bv-hero { flex-direction: column; align-items: flex-start; padding: 18px; } .bv-podium { gap: 8px; } .bv-place .gros b { font-size: 22px; } .bv-place .detail, .bv-place .bv-barre { display: none; }',
-      '  .bv-ligne, .bv-classement.avec-montants .bv-ligne { grid-template-columns: 40px 1fr auto; grid-template-areas: "r n t" "r b b"; row-gap: 6px; padding: 10px 12px; }',
+      '  .bv-ligne, .bv-classement.avec-montants .bv-ligne, .bv-classement.sans-objectif .bv-ligne, .bv-classement.sans-objectif.avec-montants .bv-ligne { grid-template-columns: 40px 1fr auto; grid-template-areas: "r n t" "r b b"; row-gap: 6px; padding: 10px 12px; }',
       '  .bv-ligne .c-rang { grid-area: r; flex-direction: column; } .bv-ligne .c-nom { grid-area: n; } .bv-ligne .c-total { grid-area: t; } .bv-ligne .c-barre { grid-area: b; } .bv-ligne .c-etat, .bv-ligne .c-num, .bv-ligne .c-courbe { display: none; } .bv-moi { flex-wrap: wrap; } .bv-moi .barre-moi { flex-basis: 100%; } }',
       /* écran télé */
       '.bv-tele { position: fixed; inset: 0; z-index: 9000; background: radial-gradient(1200px 600px at 85% -20%, rgba(45,184,98,.18), transparent 60%), #0D1216; color: #fff; padding: 26px 36px; overflow: auto; font-size: 22px; display: flex; flex-direction: column; }',

@@ -1747,7 +1747,7 @@
       g.ajustements.forEach(function (a) { corps.appendChild(ligneAjustement(a, cfg)); });
     });
     var btnVue = h('button.btn.petit.fantome.vb-vue-tableau', { type: 'button', text: simple ? 'Tableau détaillé (estimé, comptable, écart)' : 'Tableau simple', onclick: function () { AMX.memo.ecrire('ventes_tableau_detaille', simple); self.rendreListe(); } });
-    this.elListe.appendChild(h('div.vb-outils', [simple && montants ? h('span.vb-legende', [h('b', { text: '1 200 $' }), h('span', { text: ' comptable · ' }), h('span.vb-est', { text: '1 200 $' }), h('span', { text: ' estimé' })]) : h('span'), btnVue]));
+    this.elListe.appendChild(h('div.vb-outils', [simple && montants ? h('span.vb-legende', [h('span', { text: 'Front et F&I : ' }), h('b', { text: 'en gras' }), h('span', { text: ' = inscrit par la comptabilité · ' }), h('span.vb-est', { text: 'en gris' }), h('span', { text: ' = estimé' })]) : h('span'), btnVue]));
     this.elListe.appendChild(h('div.ventes-defile', [h('table.tableau.ventes-table' + (simple ? '.vb-simple' : ''), [h('thead', [entete, entete2]), corps])]));   /* 22 oct. : 6 colonnes de profit → défilement horizontal au besoin */
   };
   /* 5 déc. : une case de profit du tableau simple — le comptable (gras) s'il est inscrit, sinon l'estimé (gris). */

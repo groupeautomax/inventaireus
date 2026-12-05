@@ -836,7 +836,9 @@
      la fois, site + app + horloge). Seulement les routes de LOT_ROUTES (petites réponses), seulement au premier essai : une
      relance ou un secours part seul. Un script d'avant (pas de « lot » dans la réponse) : chaque demande repart seule, et le
      site ne regroupe plus jusqu'au prochain chargement. */
-  var LOT_FENETRE_MS = 30, LOT_MAX = 8, lotIndispo = false, lotEnAttente = null;
+  /* 5 déc. (vitesse) : lots de 4 au lieu de 8. Dans un lot, Google exécute les demandes l'une après l'autre (mesuré :
+     8 demandes de l'Accueil = 10,9 s de travail + 4 s d'attente) ; deux lots de 4 travaillent en même temps. */
+  var LOT_FENETRE_MS = 30, LOT_MAX = 4, lotIndispo = false, lotEnAttente = null;
   /* 17 nov. (soir, Marc-André SAA3D295DE0) : l'évaluation elle-même (evalVin), le décodage et la fiche d'achat partent SEULS —
      dans un lot, Google exécute les routes l'une après l'autre et le lot répond quand la plus lente a fini : avec venteVin (20 s)
      la fiche s'affichait après 23 s (4 s seule). venteVin part seule aussi. Restent groupées les lectures secondaires. */

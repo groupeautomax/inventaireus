@@ -204,7 +204,7 @@
     if (!this.liste) {   /* 16 oct. (Google lent) : la dernière copie du navigateur s'affiche tout de suite, le serveur corrige ensuite */
       AMX.cacheLocal.lireGz('torque', 7 * 86400000).then(function (o) { if (gen !== self.generation || self.liste || !o || !o.donnees || !Array.isArray(o.donnees.evaluations)) return; appliquer(o.donnees, null, o.quand); }).catch(function () {});
     }
-    return Promise.all([AMX.get({ torque: 1 }, { copie: 'torque', secours: false }), AMX.get({ torqueEtat: 1 }).catch(function () { return null; })]).then(function (res) {
+    return Promise.all([AMX.get({ torque: 1 }, { copie: 'torque', secours: false, gz: true }), AMX.get({ torqueEtat: 1 }).catch(function () { return null; })]).then(function (res) {
       if (gen !== self.generation) return;
       var d = res[0];
       self.btnRafraichir.classList.remove('occupe');

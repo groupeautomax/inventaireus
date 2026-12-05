@@ -996,7 +996,7 @@
     var x = PROMO[cie] || (PROMO[cie] = {});
     if (!force && x.donnees && Date.now() - x.le < AMX.dureeCopie(5 * 60000)) return Promise.resolve(x.donnees);
     if (x.promesse) return x.promesse;
-    x.promesse = AMX.get({ promotions: 1, compagnie: cie }, { discret: true }).then(function (d) {
+    x.promesse = AMX.get({ promotions: 1, compagnie: cie }, { discret: true, gz: true }).then(function (d) {
       x.promesse = null; x.le = Date.now();
       x.donnees = d && d.ok && Array.isArray(d.lignes) ? d : { campagnes: [], lignes: [], parCompte: {}, etats: {}, absent: true };
       return x.donnees;

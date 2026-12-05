@@ -79,7 +79,7 @@
       modele: function (s) { return s.vehicule || vehiculeTexte(s); },
       puce: function (s) { return { t: 'Soumission ' + s.id + (s.client ? ' · ' + s.client : ''), c: 'prune', href: AMX.lien('inventaire', 'soumissions', { id: s.id }) }; },
       titre: function (s) { return s.titre || s.vehicule || vehiculeTexte(s) || s.id; }, sous: function (s) { return [s.id, s.client, s.statut].filter(Boolean).join(' · '); } },
-    { id: 'torque', nom: 'Archive Torque', section: 'outils', onglet: 'torque',  lourd: true, charger: function () { return AMX.get({ torque: 1 }, { copie: 'torque', secours: false, delai: 60000 }).then(function (d) { return (d && d.evaluations) || []; }); },
+    { id: 'torque', nom: 'Archive Torque', section: 'outils', onglet: 'torque',  lourd: true, charger: function () { return AMX.get({ torque: 1 }, { copie: 'torque', secours: false, delai: 60000, gz: true }).then(function (d) { return (d && d.evaluations) || []; }); },
       cie: function (r) { return cieDeConcession(r.concession); }, vin: function (r) { return r.vin; }, champs: function (r) { return [r.vin, r.annee, r.marque, r.modele, r.client, r.conseiller].join(' '); }, tel: function (r) { return r.telephone; },
       modele: function (r) { return vehiculeTexte(r); },
       puce: function (r) { return { t: 'Torque · ' + jour(r.creeLe) + (r.client ? ' · ' + r.client : ''), c: 'gris', href: AMX.lien('outils', 'torque', { vin: r.vin, id: r.id }) }; } },

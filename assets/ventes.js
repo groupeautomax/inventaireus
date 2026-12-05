@@ -454,6 +454,23 @@
     s.textContent = [
       '.ventes-page .kpis { margin-bottom: 12px; flex-wrap: wrap; overflow: visible; } .ventes-page .kpis > .kpi { border-bottom: 1px solid var(--ligne); margin-bottom: -1px; }',   /* 26 oct. : les cartes passent à la ligne au lieu de défiler de côté */
       '.ventes-page .kpi.ventes-kpi-civil { min-width: 170px; border-left: 4px solid var(--vert); } .ventes-page .kpi.ventes-kpi-civil .valeur { font-size: 34px; line-height: 1.1; } .ventes-page .kpi.ventes-kpi-civil .libelle { font-size: 15px; font-weight: 700; color: var(--encre); } .ventes-page .kpi.ventes-kpi-civil .sous { font-size: 12px; color: var(--encre-3); margin-top: 2px; }',   /* 3 nov. : grosses cases Vendues / Livrées (Occasion) */
+      /* 5 déc. : grosses tuiles en haut, détail replié (simplifierKpis) */
+      '.ventes-page .kpis:has(> .vb-bande) { display: block; border: 0; background: transparent; box-shadow: none; padding: 0; }',
+      '.vb-bande { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin-bottom: 12px; }',
+      '.vb-bande > .vb-tuile, .vb-bande > .kpi { background: var(--carte, #fff); border: 1px solid var(--ligne); border-radius: 14px; padding: 16px 18px; margin: 0; min-width: 0; box-shadow: var(--ombre-1); }',
+      '.vb-tuile .vb-valeur, .vb-bande > .kpi .valeur { font-size: 32px; font-weight: 800; line-height: 1.1; color: var(--encre); letter-spacing: -0.5px; }',
+      '.vb-tuile .vb-libelle, .vb-bande > .kpi .libelle { font-size: 16px; font-weight: 700; color: var(--encre-2); margin-top: 6px; text-transform: none; letter-spacing: 0; }',
+      '.vb-tuile .vb-sous, .vb-bande > .kpi .sous { font-size: 14px; color: var(--encre-3); margin-top: 4px; line-height: 1.35; }',
+      '.vb-tuile[role=button], .vb-bande > .kpi[role=button] { cursor: pointer; } .vb-tuile[role=button]:hover, .vb-bande > .kpi[role=button]:hover { border-color: var(--vert); }',
+      '.vb-bande > .kpi.alerte .valeur { color: var(--rouge, #B42318); } .vb-bande > .kpi.actif { border-color: var(--vert); box-shadow: 0 0 0 2px var(--vert-clair, #DDF3E6); }',
+      '.vb-detail { margin: 0 0 14px; border: 1px solid var(--ligne); border-radius: 14px; background: var(--carte, #fff); }',
+      '.vb-detail > summary { cursor: pointer; padding: 14px 18px; font-size: 16px; font-weight: 700; color: var(--encre-2); list-style: none; } .vb-detail > summary::-webkit-details-marker { display: none; }',
+      '.vb-detail > summary::before { content: "▸"; display: inline-block; width: 18px; color: var(--encre-3); } .vb-detail[open] > summary::before { content: "▾"; }',
+      '.vb-detail > .vb-cartes { margin: 0; border-top: 1px solid var(--ligne); border-radius: 0 0 14px 14px; }',
+      '@media (max-width: 640px) { .vb-bande { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; } .vb-tuile .vb-valeur, .vb-bande > .kpi .valeur { font-size: 24px; } .vb-tuile .vb-libelle, .vb-bande > .kpi .libelle { font-size: 14px; } }',
+      '.vb-outils { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin: 0 0 8px; } .vb-legende { font-size: 14px; color: var(--encre-3); } .vb-legende b { color: var(--encre); }',
+      '.vb-est, .ventes-table td.vb-est { color: var(--encre-3); } .ventes-table td.vb-compta { font-weight: 700; color: var(--encre); }',
+      '.ventes-table.vb-simple td, .ventes-table.vb-simple th { font-size: 15px; } .ventes-table.vb-simple td .sous, .ventes-table.vb-simple td .vin { font-size: 13px; } .ventes-table.vb-simple tr.groupe td { font-size: 16px; }',
       '.ventes-filtres { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }',
       '.ventes-acheteur-fiche { font-size: 12px; margin: 3px 0 0; color: var(--vert-fonce); } .ventes-acheteur-fiche:empty { display: none; }',
       '.voile.ventes-fiche-voile .modale-pied { flex-wrap: wrap; justify-content: flex-end; } .voile.ventes-fiche-voile .modale-pied .btn { flex: 0 0 auto; }',   /* 9 nov. : tous les boutons de la fiche visibles */
@@ -1268,6 +1285,61 @@
     }
     /* 19 nov. : l'encadré « Flottes » du mois, à côté de la carte des RDR (seulement s'il y a des flottes) */
     if (this.moisRdr() && this.filtres.type === 'neuf') { var carteFl = this.carteFlottes(); if (carteFl) this.elKpis.appendChild(carteFl); }
+    this.simplifierKpis();
+  };
+  /* 5 déc. (Maxime : « rendre les menus simples sans petits caractères, comme le livre des ventes plein de petits chiffres partout ;
+     inspire-toi des meilleurs sites ») : en haut, une rangée de grosses tuiles, UNE donnée chacune (Ventes, Profit moyen par unité,
+     RDR du mois, F&I à inscrire…) ; les petits tableaux (moyennes estimé / comptable / écart, front, F&I, RDR détaillés, flottes)
+     sont repliés dans « Détail des chiffres » (ouvert ou fermé selon le dernier choix, sur cet appareil). */
+  VueVentes.prototype.simplifierKpis = function () {
+    var self = this, d = cache.rep, el = this.elKpis;
+    if (!d) return;
+    var noeuds = [].slice.call(el.children), tuiles = [], cartes = [];
+    noeuds.forEach(function (n) { (n.classList.contains('ventes-comp') ? cartes : tuiles).push(n); });
+    AMX.vider(el);
+    var bande = h('div.vb-bande'), sansFI = this.filtres.type === 'wholesale';
+    var tuile = function (valeur, libelle, sous, opts) {
+      opts = opts || {};
+      return h('div.vb-tuile' + (opts.cls || ''), opts.clic ? { role: 'button', tabindex: '0', title: opts.titre || '', onclick: opts.clic, onkeydown: function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); opts.clic(); } } } : { title: opts.titre || '' },
+        [h('div.vb-valeur', { text: valeur }), h('div.vb-libelle', { text: libelle }), sous ? h('div.vb-sous', { text: sous }) : null]);
+    };
+    var vues = this.visibles(), actives = this.filtres.etat === 'annulee' ? vues : vues.filter(function (v) { return v.statut !== 'annulee'; });
+    var nLivrees = actives.filter(function (v) { return v.dateLivraison && String(v.dateLivraison).slice(0, 10) <= new Date().toISOString().slice(0, 10); }).length;
+    if (!el.querySelector('#ventes-kpi-vendues')) bande.appendChild(tuile(String(actives.length), actives.length > 1 ? 'Ventes' : 'Vente', nLivrees ? pluriel(nLivrees, 'livrée') : 'aucune livrée encore'));
+    if (montantsVue(d)) {
+      var liste = d.montants ? actives : actives.filter(function (v) { return !v.montantsMasques; });
+      var cp = cumulProfits(liste), compta = !!cp.nComptable;
+      var moy = compta ? cp.comptable / cp.nComptable : (cp.nEstime ? cp.estime / cp.nEstime : null);
+      if (moy !== null) {
+        var fr = compta ? (cp.front.nComptable ? cp.front.comptable / cp.front.nComptable : null) : (cp.front.nEstime ? cp.front.estime / cp.front.nEstime : null);
+        var fi = compta ? (cp.fi.nComptable ? cp.fi.comptable / cp.fi.nComptable : null) : (cp.fi.nEstime ? cp.fi.estime / cp.fi.nEstime : null);
+        var sousP = sansFI ? (compta ? 'comptable' : 'estimé') : ['Front ' + (fr === null ? '—' : argent(Math.round(fr))), 'F&I ' + (fi === null ? '—' : argent(Math.round(fi)))].join(' · ');
+        bande.appendChild(tuile(argent(Math.round(moy)), sansFI ? 'Profit moyen' : 'Profit moyen par unité', sousP, { titre: (compta ? 'Comptable, sur ' + pluriel(cp.nComptable, 'vente') : 'Estimé, sur ' + pluriel(cp.nEstime, 'vente')) + ' — le détail est dans « Détail des chiffres »' }));
+        var tot = compta ? cp.comptable : cp.estime;
+        bande.appendChild(tuile(argent(Math.round(tot)), 'Profit total', compta ? 'comptable · ' + pluriel(cp.nComptable, 'vente') : 'estimé · ' + pluriel(cp.nEstime, 'vente')));
+      }
+    }
+    /* RDR du mois (onglet Neuf) : le total détail + flotte du constructeur, les livraisons dessous ; un clic ouvre le détail. */
+    var r = (this.filtres.type === 'neuf' && this.moisRdr() && cacheRdrP.cle === (this.compagnie || '') + '|' + this.moisRdr()) ? cacheRdrP.rep : null;
+    if (r && r.cies) {
+      var nR = 0, nL = 0, ok = false;
+      Object.keys(r.cies).forEach(function (c) { var g = r.cies[c].groupes; if (!g) return; ['detail', 'flotte'].forEach(function (k) { if (g[k] && g[k].n) { ok = true; nR += g[k].n.rdr || 0; nL += g[k].n.livraisons || 0; } }); });
+      if (ok) bande.appendChild(tuile(String(nR), 'RDR manufacturier', pluriel(nL, 'livraison') + ' au livre', { clic: function () { self.ouvrirDetailChiffres(); }, titre: 'Voir le tableau des RDR' }));
+    }
+    tuiles.forEach(function (t) { t.classList.add('vb-tuile-etat'); bande.appendChild(t); });
+    el.appendChild(bande);
+    if (cartes.length) {
+      var ouvert = !!AMX.memo.lire('ventes_detail_chiffres', false);
+      var det = h('details.vb-detail', ouvert ? { open: 'open' } : {}, [h('summary', { text: 'Détail des chiffres' })].concat([h('div.kpis.vb-cartes', cartes)]));
+      det.addEventListener('toggle', function () { AMX.memo.ecrire('ventes_detail_chiffres', det.open); });
+      this.elDetailChiffres = det;
+      el.appendChild(det);
+    }
+  };
+  VueVentes.prototype.ouvrirDetailChiffres = function () {
+    var det = this.elDetailChiffres; if (!det) return;
+    det.open = true; AMX.memo.ecrire('ventes_detail_chiffres', true);
+    try { det.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (e) {}
   };
   /* 19 nov. (S. Hotte, Hawkesbury) — l'encadré « Flottes — <mois> » de l'onglet Neuf : ce que le livre dit des flottes du mois
      (vendues, livrées, comptabilisées, profit) à côté de ce que le manufacturier a reçu (RDR de flotte : venteRdrComparer →
@@ -1601,22 +1673,25 @@
     /* 1er nov. (Maxime : « quand on fait le profit wholesale dans le livre des ventes, enlever les sections F&I ») : la liste
        filtrée sur le wholesale n'a ni Dir. F&I ni colonnes F&I. */
     var sansFI = this.filtres.type === 'wholesale';
+    /* 5 déc. (Maxime : « sans petits caractères ») : tableau simple par défaut — une colonne Front et une colonne F&I (le comptable s'il
+       est inscrit, sinon l'estimé en gris), ni Type, ni Dir. F&I, ni Écart ; « Tableau détaillé » ramène tout (choix gardé sur l'appareil). */
+    var simple = !AMX.memo.lire('ventes_tableau_detaille', false);
     /* 3 nov. (Maxime : « rends le tableau plus limpide, il y a plein d'écrits partout ») : une colonne vide dans toute la liste
        n'est pas montrée (Prix, Dir. F&I, « Comptable » et « Écart » tant que la comptabilité n'a rien inscrit) ; plus de colonne
        Livre (« Pas au livre » passe dans État, le numéro de ligne est dans la fiche) ; une seule ligne de texte par case. */
     var cfg = {
-      montants: montants, sansFI: sansFI,
-      dir: !sansFI && liste.some(function (v) { return !!v.directeur; }),
+      montants: montants, sansFI: sansFI, simple: simple,
+      dir: !simple && !sansFI && liste.some(function (v) { return !!v.directeur; }),
       prix: montants && liste.some(function (v) { return nombre(v.prixVente) !== null; }),
-      frontC: montants && (liste.some(function (v) { return frontC(v) !== null; }) || ajs.some(function (a) { return !!ajFront(a); })),
-      fiC: montants && !sansFI && (liste.some(function (v) { return fiC(v) !== null; }) || ajs.some(function (a) { return !!ajFI(a); }))
+      frontC: !simple && montants && (liste.some(function (v) { return frontC(v) !== null; }) || ajs.some(function (a) { return !!ajFront(a); })),
+      fiC: !simple && montants && !sansFI && (liste.some(function (v) { return fiC(v) !== null; }) || ajs.some(function (a) { return !!ajFI(a); }))
     };
     var deux = montants && (cfg.frontC || cfg.fiC);
-    var colonnes = 5 + (cfg.dir ? 1 : 0) + (montants ? (cfg.prix ? 1 : 0) + (cfg.frontC ? 3 : 1) + (sansFI ? 0 : (cfg.fiC ? 3 : 1)) : 0) + 2, rs = deux ? { rowspan: '2' } : {};
+    var colonnes = (simple ? 4 : 5) + (cfg.dir ? 1 : 0) + (montants ? (cfg.prix ? 1 : 0) + (cfg.frontC ? 3 : 1) + (sansFI ? 0 : (cfg.fiC ? 3 : 1)) : 0) + 2, rs = deux ? { rowspan: '2' } : {};
     var thR = function (t, extra) { return h('th', Object.assign({ text: t }, rs, extra || {})); };
     var nomFront = sansFI ? 'Profit' : 'Front';
     var thGroupe = function (nom, avecC, titre) { return avecC ? h('th.groupe-col.debut-groupe', { colspan: '3', text: nom, title: titre }) : h('th.num.debut-groupe', Object.assign({ text: nom, title: titre + ' — estimé (prévu) ; la comptabilité n\'a encore rien inscrit dans cette liste' }, rs)); };
-    var entete = h('tr', [parV ? thR('Vente', { title: 'Les ventes sont rangées par date de vente, la plus récente d\'abord ; la livraison est dessous' }) : thR('Livraison', { title: 'Les ventes sont rangées dans le mois de leur livraison (date de vente en gris quand il n\'y a pas de date de livraison)' }), thR('Véhicule'), thR('Client'), thR('Type'), h('th.col-cons', Object.assign({ text: 'Conseiller' }, rs)), cfg.dir ? h('th.col-dir', Object.assign({ text: 'Dir. F&I' }, rs)) : null].filter(Boolean)
+    var entete = h('tr', [parV ? thR('Vente', { title: 'Les ventes sont rangées par date de vente, la plus récente d\'abord ; la livraison est dessous' }) : thR('Livraison', { title: 'Les ventes sont rangées dans le mois de leur livraison (date de vente en gris quand il n\'y a pas de date de livraison)' }), thR('Véhicule'), thR('Client'), simple ? null : thR('Type'), h('th.col-cons', Object.assign({ text: 'Conseiller' }, rs)), cfg.dir ? h('th.col-dir', Object.assign({ text: 'Dir. F&I' }, rs)) : null].filter(Boolean)
       .concat(montants ? [cfg.prix ? h('th.num', Object.assign({ text: 'Prix' }, rs)) : null, thGroupe(nomFront, cfg.frontC, sansFI ? 'Profit de la vente' : 'Front (la voiture)'), sansFI ? null : thGroupe('F&I', cfg.fiC, 'Profit F&I')].filter(Boolean) : [])
       .concat([thR('État'), thR('')]));
     var sous3 = ['Estimé', 'Comptable', 'Écart'];
@@ -1640,20 +1715,20 @@
           h('td', (parV ? celluleDateVente(v) : dateLivraisonOk(v) ? [h('div', { text: AMX.fmtDateCourte(v.dateLivraison), title: (livraisonPrevue(v) ? 'Livraison prévue le ' : 'Livrée le ') + AMX.fmtDate(v.dateLivraison) + (v.dateVente ? ' · vendue le ' + AMX.fmtDate(v.dateVente) : '') + (v.dateRdr ? ' · RDR au livre ' + AMX.fmtDate(v.dateRdr) : '') }), livraisonPrevue(v) ? h('div.sous.a-venir', { text: 'livraison prévue', title: 'La date de livraison n\'est pas encore passée : la vente n\'est pas livrée' }) : null] : [h('div.date-vente', { text: AMX.fmtDateCourte(v.dateVente), title: 'Date de vente (pas de date de livraison inscrite : la vente compte dans le mois de sa date de vente)' })])
             .concat([self.vue === 'commandes' && joursDepuisVente(v) !== null ? h('div.sous' + (ageCommande(v) === 'vieilles' ? '.retard' : ''), { text: 'depuis ' + joursDepuisVente(v) + ' j', title: (dateLivraisonOk(v) ? 'Livraison prévue' : 'Pas livrée') + ' — jours depuis la date de vente' }) : null])
             .concat([self.filtres.drapeau === 'sansRdr' && self.sansRdr(v) ? h('div.sous.rdr.manque', { text: 'sans RDR', title: 'Neuf livré sans Date RDR au livre' }) : null])),
-          h('td.vehicule', { title: v.vin || '' }, [h('div.nom', { text: vehiculeTexte(v) || '(véhicule à préciser)' }), v.stock ? h('div.vin', [h('span', { text: '# ' + v.stock }), puceDoublon(v)]) : null]),
+          h('td.vehicule', { title: v.vin || '' }, [h('div.nom', { text: vehiculeTexte(v) || '(véhicule à préciser)' }), v.stock ? h('div.vin', [h('span', { text: '# ' + v.stock }), puceDoublon(v)]) : null, simple && puceCpo(v) ? h('div', [puceCpo(v)]) : null]),
           h('td', { title: [v.noClient ? 'No client ' + v.noClient : '', v.type === 'wholesale' && v.acheteDe ? 'acheté de ' + v.acheteDe : '', v.echangeStock || v.echangeModele || v.echangeVin ? 'échange ' + ([v.echangeStock, v.echangeModele].filter(Boolean).join(' ') || v.echangeVin) : ''].filter(Boolean).join(' · ') }, [h('div', { text: v.client || v.venduA || '—' })]),
-          puceCpo(v) ? h('td', { title: (TYPES[v.type] || v.type) + ' · ' + (libCategorie(v.type, v.categorie) || '') + (v.paiement ? ' · ' + libPaiement(v.paiement) : '') }, [puceCpo(v)])   /* 6 nov. : pastille CPO (VW) */
+          simple ? null : puceCpo(v) ? h('td', { title: (TYPES[v.type] || v.type) + ' · ' + (libCategorie(v.type, v.categorie) || '') + (v.paiement ? ' · ' + libPaiement(v.paiement) : '') }, [puceCpo(v)])   /* 6 nov. : pastille CPO (VW) */
             : h('td', { text: (self.filtres.type === 'tous' ? (TYPES[v.type] || v.type) + (libCategorie(v.type, v.categorie) && libCategorie(v.type, v.categorie) !== (TYPES[v.type] || v.type) ? ' · ' + libCategorie(v.type, v.categorie) : '') : (libCategorie(v.type, v.categorie) || TYPES[v.type] || v.type)) + (v.type === 'wholesale' && marcheDe(v) === 'US' && self.filtres.marche !== 'US' ? ' · É.-U.' : ''), title: (TYPES[v.type] || v.type) + (v.paiement ? ' · ' + libPaiement(v.paiement) : '') + (v.type === 'usage' && v.cpo ? ' · livre : « ' + v.cpo + ' »' : '') }),
           h('td.col-cons', { text: v.conseiller || '—' }),
           cfg.dir ? h('td.col-dir', { text: v.directeur || '—', title: prd.length ? pluriel(prd.length, 'produit') + ' : ' + prd.map(function (p) { return p.libelle + (p.montant !== null ? ' ' + argent(p.montant) : ''); }).join(', ') : '' }) : null
         ].filter(Boolean).concat(montants ? [
           cfg.prix ? h('td.num', { text: argent(v.prixVente) }) : null,
-          h('td.num.debut-groupe.front-estime', { text: argent(frontE(v)) }),
+          simple ? celluleSimple('front', frontE(v), frontC(v)) : h('td.num.debut-groupe.front-estime', { text: argent(frontE(v)) }),
           cfg.frontC ? h('td.num.front-comptable', { text: frontC(v) !== null ? argent(frontC(v)) : '—' }) : null,
           cfg.frontC ? h('td.num.front-ecart' + classeEcart(ecartEC(frontE(v), frontC(v))), { text: ecartEC(frontE(v), frontC(v)) === null ? '—' : signe(ecartEC(frontE(v), frontC(v))) }) : null
         ].concat(sansFI ? [] : [
           /* Le bouton « Inscrire » se trouve là où le F&I estimé manque (Maxime, 22 oct.). */
-          h('td.num.debut-groupe.fi-estime', besoinFI(v) ? [AMX.ventes.peutCompleter() ? h('button.btn.petit.primaire.ventes-completer', { type: 'button', text: 'Inscrire', title: 'Inscrire le profit F&I estimé et les produits', onclick: function (e) { e.stopPropagation(); AMX.ventes.fi(v); } }) : h('span.puce.alerte', { text: 'à inscrire', title: 'Profit F&I estimé pas encore inscrit' })] : { text: v.type === 'wholesale' && fiE(v) === null ? '·' : argent(fiE(v)) }),
+          simple && !besoinFI(v) ? celluleSimple('fi', v.type === 'wholesale' && fiE(v) === null ? null : fiE(v), fiC(v)) : h('td.num.debut-groupe.fi-estime', besoinFI(v) ? [AMX.ventes.peutCompleter() ? h('button.btn.petit.primaire.ventes-completer', { type: 'button', text: 'Inscrire', title: 'Inscrire le profit F&I estimé et les produits', onclick: function (e) { e.stopPropagation(); AMX.ventes.fi(v); } }) : h('span.puce.alerte', { text: 'à inscrire', title: 'Profit F&I estimé pas encore inscrit' })] : { text: v.type === 'wholesale' && fiE(v) === null ? '·' : argent(fiE(v)) }),
           cfg.fiC ? h('td.num.fi-comptable', { text: v.type === 'wholesale' && fiC(v) === null ? '·' : argent(fiC(v)) }) : null,
           cfg.fiC ? h('td.num.fi-ecart' + classeEcart(ecartEC(fiE(v), fiC(v))), { text: ecartEC(fiE(v), fiC(v)) === null ? '—' : signe(ecartEC(fiE(v), fiC(v))) }) : null
         ]).filter(Boolean) : []).concat([
@@ -1671,8 +1746,15 @@
       });
       g.ajustements.forEach(function (a) { corps.appendChild(ligneAjustement(a, cfg)); });
     });
-    this.elListe.appendChild(h('div.ventes-defile', [h('table.tableau.ventes-table', [h('thead', [entete, entete2]), corps])]));   /* 22 oct. : 6 colonnes de profit → défilement horizontal au besoin */
+    var btnVue = h('button.btn.petit.fantome.vb-vue-tableau', { type: 'button', text: simple ? 'Tableau détaillé (estimé, comptable, écart)' : 'Tableau simple', onclick: function () { AMX.memo.ecrire('ventes_tableau_detaille', simple); self.rendreListe(); } });
+    this.elListe.appendChild(h('div.vb-outils', [simple && montants ? h('span.vb-legende', [h('b', { text: '1 200 $' }), h('span', { text: ' comptable · ' }), h('span.vb-est', { text: '1 200 $' }), h('span', { text: ' estimé' })]) : h('span'), btnVue]));
+    this.elListe.appendChild(h('div.ventes-defile', [h('table.tableau.ventes-table' + (simple ? '.vb-simple' : ''), [h('thead', [entete, entete2]), corps])]));   /* 22 oct. : 6 colonnes de profit → défilement horizontal au besoin */
   };
+  /* 5 déc. : une case de profit du tableau simple — le comptable (gras) s'il est inscrit, sinon l'estimé (gris). */
+  function celluleSimple(quoi, e, c) {
+    if (c !== null && c !== undefined) return h('td.num.debut-groupe.vb-compta', { text: argent(c), title: 'Comptable' + (e !== null && e !== undefined ? ' · estimé ' + argent(e) + (ecartEC(e, c) !== null ? ' · écart ' + signe(ecartEC(e, c)) : '') : '') });
+    return h('td.num.debut-groupe.vb-est', { text: e === null || e === undefined ? '—' : argent(e), title: 'Estimé (la comptabilité n\'a rien inscrit)' });
+  }
   /* Une ligne hors vente (ajustement, renversement, F&I après-vente, vente à un concessionnaire) : dans le mois où elle est imputée ;
      un clic ouvre la vente d'origine, ou le détail de l'entrée quand elle n'en a pas. */
   function ligneAjustement(a, cfg) {
@@ -1683,7 +1765,7 @@
       h('td', [h('div', { text: AMX.fmtDateCourte(a.date) }), h('div.sous', { text: GENRES_HV[g][1] })]),
       h('td.vehicule', [h('div.nom', { text: a.vehicule || '(véhicule)' }), h('div.vin', { text: [a.stock ? '# ' + a.stock : '', a.vin && !a.venteId ? a.vin : '', a.venteId ? a.venteId + ' · ' + moisLibelle(a.moisVente) : 'hors livre'].filter(Boolean).join(' · ') })]),
       h('td', { text: a.client || '—' }),
-      h('td', [h('span.badge.' + (a.type === 'neuf' ? 'vert' : (a.type === 'usage' ? 'bleu' : 'ambre')) + '.sans-point', { text: TYPES[a.type] || a.type }), h('div.sous', { text: (a.categorieLibelle || libCategorie(a.type, a.categorie)) + (u ? ' · ' + texteUnites(u) : '') })]),
+      cfg.simple ? null : h('td', [h('span.badge.' + (a.type === 'neuf' ? 'vert' : (a.type === 'usage' ? 'bleu' : 'ambre')) + '.sans-point', { text: TYPES[a.type] || a.type }), h('div.sous', { text: (a.categorieLibelle || libCategorie(a.type, a.categorie)) + (u ? ' · ' + texteUnites(u) : '') })]),
       cfg.dir ? h('td.col-cons', { text: '—' }) : null,   /* sans Dir. F&I (wholesale, ou personne d'inscrit), la raison prend la colonne Conseiller */
       h('td' + (cfg.dir ? '.col-dir' : '.col-cons'), [h('div', { text: a.raison || '' }), h('div.sous', { text: 'par ' + String(a.par || '').split('@')[0] + (a.produits && a.produits.length ? ' · ' + pluriel(a.produits.length, 'produit') : '') })])
     ].filter(Boolean).concat(montants ? [cfg.prix ? tiret() : null, tiret('.debut-groupe'), cfg.frontC ? h('td.num' + classeEcart(ajFront(a)), { text: ajFront(a) ? signe(ajFront(a)) : '—' }) : null, cfg.frontC ? tiret() : null].concat(sansFI ? [] : [tiret('.debut-groupe'), cfg.fiC ? h('td.num' + classeEcart(ajFI(a)), { text: ajFI(a) ? signe(ajFI(a)) : '—' }) : null, cfg.fiC ? tiret() : null]).filter(Boolean) : [])

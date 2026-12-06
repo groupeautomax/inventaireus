@@ -3547,7 +3547,7 @@
         return true;
       }).catch(function (e) { AMX.toast('Partage impossible — ' + AMX.erreurTexte(e), 'erreur'); return false; });
     } }] });
-    AMX.post({ action: 'acheteursExternes' }).then(function (d) { inscrits = ((d && d.acheteurs) || []).filter(function (a) { return a.statut === 'inscrit'; }); rendreListe(); }, function () { rendreListe(); });
+    AMX.get({ acheteursExternes: 1 }).then(function (d) { inscrits = ((d && d.acheteurs) || []).filter(function (a) { return a.statut === 'inscrit'; }); rendreListe(); }, function () { rendreListe(); });
     rendreListe();
   };
 

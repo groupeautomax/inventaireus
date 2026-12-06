@@ -1453,7 +1453,7 @@
     var cle = cie + '|' + m;
     if (!force && cacheRdrP.cle === cle && (cacheRdrP.rep || cacheRdrP.promesse || cacheRdrP.erreur) && Date.now() - cacheRdrP.quand < AMX.dureeCopie(5 * 60000)) return;
     cacheRdrP.cle = cle; cacheRdrP.rep = null; cacheRdrP.erreur = ''; cacheRdrP.quand = Date.now();
-    cacheRdrP.promesse = AMX.post({ action: 'venteRdrComparer', compagnie: cie, mois: m }, { delai: 90000 }).then(function (r) {
+    cacheRdrP.promesse = AMX.get({ venteRdrComparer: 1, compagnie: cie, mois: m }, { delai: 90000 }).then(function (r) {
       if (cacheRdrP.cle !== cle) return;
       cacheRdrP.promesse = null;
       if (!r || r.refuse || r.ok === false) throw new Error((r && r.erreur) || 'Comparaison refusée.');

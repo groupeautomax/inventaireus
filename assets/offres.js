@@ -100,11 +100,11 @@
   }
   function chargerAcheteurs(force) {
     if (cache.acheteurs && !force) return Promise.resolve(cache.acheteurs);
-    return AMX.post({ action: 'acheteursExternes' }).then(function (d) { AMX.verifier(d, 'Impossible de lire les acheteurs'); cache.acheteurs = d.acheteurs || []; return cache.acheteurs; });
+    return AMX.get({ acheteursExternes: 1 }).then(function (d) { AMX.verifier(d, 'Impossible de lire les acheteurs'); cache.acheteurs = d.acheteurs || []; return cache.acheteurs; });
   }
   function chargerVente(force) {
     if (cache.vente && !force) return Promise.resolve(cache.vente);
-    return AMX.post({ action: 'vitrineListe' }).then(function (d) { AMX.verifier(d, 'Impossible de lire la vitrine'); cache.vente = d.vehicules || []; cache.cle = d.cle || cache.cle; return cache.vente; });
+    return AMX.get({ vitrineListe: 1 }).then(function (d) { AMX.verifier(d, 'Impossible de lire la vitrine'); cache.vente = d.vehicules || []; cache.cle = d.cle || cache.cle; return cache.vente; });
   }
 
   /* ---------------- Plusieurs véhicules d'un coup (16 nov.) ----------------
@@ -117,7 +117,7 @@
   var STATUTS_PARTIS_VENTE = ['arrive', 'comptabilise', 'transit', 'manheimpa'];
   function lireVitrine() {
     if (cache.vente) return Promise.resolve(cache.vente);
-    return AMX.post({ action: 'vitrineListe' }).then(function (d) { d = AMX.verifier(d, 'Impossible de lire la vitrine'); cache.vente = d.vehicules || []; cache.cle = d.cle || cache.cle; return cache.vente; }).catch(function () { return []; });
+    return AMX.get({ vitrineListe: 1 }).then(function (d) { d = AMX.verifier(d, 'Impossible de lire la vitrine'); cache.vente = d.vehicules || []; cache.cle = d.cle || cache.cle; return cache.vente; }).catch(function () { return []; });
   }
   /* Envoie les publications une à une ; `progres(i, n)` à chaque fin ; résout { faits, erreurs: [{ vin, erreur }] }. */
   function publierSuite(corpsListe, progres) {
@@ -833,7 +833,7 @@
   EnVente.prototype.charger = function (force) {
     var self = this, etat = document.getElementById('vente-etat');
     if (!cache.vente) { AMX.vider(this.elListe); this.elListe.appendChild(AMX.chargeur('Véhicules en vente')); }
-    return Promise.all([AMX.post({ action: 'vitrineListe' }), AMX.inventaire.tout().catch(function () { return []; })]).then(function (r) {
+    return Promise.all([AMX.get({ vitrineListe: 1 }), AMX.inventaire.tout().catch(function () { return []; })]).then(function (r) {
       var d = AMX.verifier(r[0], 'Impossible de lire la vitrine');
       cache.vente = d.vehicules || []; cache.cle = d.cle || cache.cle;
       self.liste = cache.vente;
@@ -1034,8 +1034,8 @@
   Acheteurs.prototype.charger = function (force) {
     var self = this, etat = document.getElementById('ach-etat');
     if (!cache.acheteurs) { AMX.vider(this.elListe); this.elListe.appendChild(AMX.chargeur('Acheteurs')); }
-    var pConc = cache.concessions ? Promise.resolve(cache.concessions) : AMX.post({ action: 'leadListe' }).then(function (d) { cache.concessions = (d && d.concessions) || Object.keys(AMX.CONCESSIONS).map(function (k) { return { id: k, nom: AMX.CONCESSIONS[k] }; }); return cache.concessions; }).catch(function () { return Object.keys(AMX.CONCESSIONS).map(function (k) { return { id: k, nom: AMX.CONCESSIONS[k] }; }); });
-    return Promise.all([AMX.post({ action: 'acheteursExternes' }), pConc]).then(function (r) {
+    var pConc = cache.concessions ? Promise.resolve(cache.concessions) : AMX.get({ leadListe: 1 }).then(function (d) { cache.concessions = (d && d.concessions) || Object.keys(AMX.CONCESSIONS).map(function (k) { return { id: k, nom: AMX.CONCESSIONS[k] }; }); return cache.concessions; }).catch(function () { return Object.keys(AMX.CONCESSIONS).map(function (k) { return { id: k, nom: AMX.CONCESSIONS[k] }; }); });
+    return Promise.all([AMX.get({ acheteursExternes: 1 }), pConc]).then(function (r) {
       var d = AMX.verifier(r[0], 'Impossible de lire les acheteurs');
       cache.acheteurs = d.acheteurs || []; self.liste = cache.acheteurs;
       if (etat) etat.textContent = self.liste.length + ' acheteur' + (self.liste.length > 1 ? 's' : '') + ' · synchronisé à ' + new Date().toLocaleTimeString('fr-CA', { hour: '2-digit', minute: '2-digit' });

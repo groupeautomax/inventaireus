@@ -136,7 +136,7 @@
   /* ------------------------------ Données ------------------------------ */
   function chargerListe() {
     if (promesseListe) return promesseListe;
-    promesseListe = AMX.post({ action: 'leadListe' }).then(function (d) {
+    promesseListe = AMX.get({ leadListe: 1 }).then(function (d) {
       promesseListe = null;
       if (d && d.refuse) { var r = new Error(d.erreur || d.message || 'Consultation des leads non autorisée pour ce compte.'); r.refuse = true; throw r; }
       AMX.verifier(d, 'Le serveur n\'a pas reconnu la demande : le script déployé ne contient pas encore Lead.gs.');

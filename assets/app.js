@@ -898,12 +898,42 @@
       if (lotEnAttente.items.length >= LOT_MAX) lotEnvoyer();
     });
   }
+  /* 6 déc. (vitesse) : « montrer la copie, rafraîchir derrière ». Le petit script rend une copie dont l'âge est dépassé mais
+     dont la version est encore bonne (swr=1 → réponse « vieux ») : la page l'affiche tout de suite, le principal est relu en
+     arrière-plan (il republie la copie) et, si ses données diffèrent et que la personne est encore sur la même page, une
+     bande « Données mises à jour — Afficher » recharge la page (la copie, maintenant fraîche, revient en 2-3 s). */
+  var SWR_EN_VOL = {}, swrBande = null;
+  /* Comparaison sans l'ordre des clés et sans ce qui change avec l'heure (minutes d'attente, date du calcul…). */
+  var SWR_VOLATILS = /^(lectures|genereLe|duCache|le|ms|gen|maintenant|aujourdhui|luLe|vieux|minutes|minutesPrise|heuresAttente|enRetard)$/;
+  function swrCanon(o) {
+    if (Array.isArray(o)) return '[' + o.map(swrCanon).join(',') + ']';
+    if (!o || typeof o !== 'object') return JSON.stringify(o);
+    return '{' + Object.keys(o).filter(function (k) { return !SWR_VOLATILS.test(k); }).sort().map(function (k) { return JSON.stringify(k) + ':' + swrCanon(o[k]); }).join(',') + '}';
+  }
+  function swrMontrer() {
+    if (swrBande || !document.body) return;
+    swrBande = h('div.amx-version', { role: 'status' }, [
+      h('span', { text: 'Données mises à jour.' }),
+      h('button.btn.petit.primaire', { type: 'button', text: 'Afficher', onclick: function () { location.reload(); } }),
+      h('button.btn.petit.fantome', { type: 'button', text: '×', 'aria-label': 'Fermer', onclick: function () { if (swrBande) swrBande.remove(); swrBande = null; } })]);
+    document.body.appendChild(swrBande);
+  }
+  function swrRafraichir(params, opts, q, vieux) {
+    if (SWR_EN_VOL[q] && Date.now() - SWR_EN_VOL[q] < 120000) return;
+    SWR_EN_VOL[q] = Date.now();
+    var ici = location.hash, qui = AMX.session.courriel;
+    AMX.get(params, Object.assign({}, opts, { lectures: false, discret: true, attente: false })).then(function (frais) {
+      delete SWR_EN_VOL[q];
+      if (!frais || frais.ok === false || frais.refuse || AMX.session.courriel !== qui || location.hash !== ici) return;
+      if (swrCanon(frais) !== swrCanon(vieux)) swrMontrer();
+    }, function () { delete SWR_EN_VOL[q]; });
+  }
   AMX.get = function (params, opts) {
     opts = opts || {};
     if (opts.gz && GZ_POSSIBLE && params && typeof params === 'object' && !params.gz) params = Object.assign({}, params, { gz: 1 });
     var q = typeof params === 'string' ? params : Object.keys(params).map(function (k) { return encodeURIComponent(k) + '=' + encodeURIComponent(params[k]); }).join('&');
     var lectures = parLectures(params, opts);   /* 23 nov. : par le petit script « lectures » quand c'est une de ses routes */
-    var base = (lectures ? URL_LECTURES : URL_BACKEND) + '?' + q + '&utilisateur=' + encodeURIComponent(AMX.session.courriel) + '&jeton=' + encodeURIComponent(lire(CLE.jeton));
+    var base = (lectures ? URL_LECTURES : URL_BACKEND) + '?' + q + (lectures ? '&swr=1' : '') + '&utilisateur=' + encodeURIComponent(AMX.session.courriel) + '&jeton=' + encodeURIComponent(lire(CLE.jeton));
     enCours++; majEtat(false);
     var montrer = !opts.discret && (opts.attente || AMX.gesteMenuRecent());
     var lent = AMX.reseau.estLent(), courrielReq = AMX.session.courriel;
@@ -928,7 +958,7 @@
         fin(); noterReponse(Date.now() - t0, false);
         var d; try { d = JSON.parse(t); } catch (e) { throw new Error('Réponse illisible du serveur'); }
         if (refusTemporaire(d)) throw new Error(d.erreur || 'Le serveur n\'a pas pu vérifier la session.');   // panne passagère côté Google : on réessaie, on ne déconnecte pas
-        if (d && d.ok === true && typeof d.gz === 'string' && GZ_POSSIBLE) return degonfler(d.gz).then(function (t2) { try { return JSON.parse(t2); } catch (e2) { throw new Error('Réponse compressée illisible'); } });
+        if (d && d.ok === true && typeof d.gz === 'string' && GZ_POSSIBLE) return degonfler(d.gz).then(function (t2) { var o; try { o = JSON.parse(t2); } catch (e2) { throw new Error('Réponse compressée illisible'); } if (d.vieux && o && typeof o === 'object') try { Object.defineProperty(o, '_vieuxLect', { value: true }); } catch (e3) {} return o; });
         return d;
       }, function (err) {
         fin();
@@ -965,6 +995,7 @@
     var promesse = course.then(function (d) {
       enCours--; majEtat(false);
       if (lectures && d && d.ok === false && d.repli) return AMX.get(params, Object.assign({}, opts, { lectures: false }));   /* 23 nov. : le petit script n'a pas (ou plus) la lecture : le principal */
+      if (lectures && d && (d._vieuxLect || (d.lectures && d.lectures.vieux))) swrRafraichir(params, opts, q, d);   /* 6 déc. : copie un peu vieille, relue derrière */
       if (refusJeton(d)) return surRefusJeton(function () { return AMX.get(params, Object.assign({}, opts, { rejoue: true })); }, opts.rejoue);
       if (opts.copie && d && !d.refuse && d.ok !== false && courrielReq && AMX.session.courriel === courrielReq && lire(CLE.jeton)) AMX.cacheLocal.ecrireGz(opts.copie, d);   // dernière bonne réponse, pour s'afficher d'un coup la prochaine fois — jamais après une déconnexion
       return d;

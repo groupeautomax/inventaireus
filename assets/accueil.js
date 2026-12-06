@@ -309,7 +309,7 @@
   function chargerOffres() {
     if (offresCache.liste && Date.now() - offresCache.quand < AMX.dureeCopie(120000)) return Promise.resolve(offresCache.liste);
     if (offresCache.promesse) return offresCache.promesse;
-    offresCache.promesse = AMX.post({ action: 'offresRecues' }).then(function (d) { offresCache.promesse = null; offresCache.liste = (d && d.offres) || []; offresCache.quand = Date.now(); return offresCache.liste; },
+    offresCache.promesse = AMX.get({ offresRecues: 1 }, { discret: true }).then(function (d) { offresCache.promesse = null; offresCache.liste = (d && d.offres) || []; offresCache.quand = Date.now(); return offresCache.liste; },
       function (e) { offresCache.promesse = null; offresCache.quand = Date.now(); offresCache.liste = offresCache.liste || []; throw e; });
     return offresCache.promesse;
   }

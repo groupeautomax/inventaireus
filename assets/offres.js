@@ -539,7 +539,7 @@
     var self = this;
     var etat = document.getElementById('off-etat');
     if (!cache.offres) { AMX.vider(this.elListe); this.elListe.appendChild(AMX.chargeur('Offres reçues')); }
-    return Promise.all([AMX.post({ action: 'offresRecues' }), AMX.inventaire.tout().catch(function () { return []; })]).then(function (r) {
+    return Promise.all([AMX.get({ offresRecues: 1 }), AMX.inventaire.tout().catch(function () { return []; })]).then(function (r) {
       var d = AMX.verifier(r[0], 'Impossible de lire les offres');
       cache.offres = d.offres || [];
       self.offres = cache.offres;

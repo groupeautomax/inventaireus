@@ -1439,7 +1439,7 @@
     this.chargerIa();
     if (this.elRevue) this.chargerRevue();
     this.chargerOnglets();
-    return AMX.get('utilisateurs=1').then(function (d) {
+    return AMX.get({ utilisateurs: 1 }).then(function (d) {
       if (self.detruit || gen !== self.generation) return;
       self.enChargement = false;
       self.btnRafraichir.classList.remove('occupe');

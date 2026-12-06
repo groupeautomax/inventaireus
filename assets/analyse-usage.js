@@ -281,8 +281,8 @@
     if (AMX.manheim && AMX.manheim.charger) AMX.manheim.charger(false).then(function () { self._cle = null; fin(); }, function () {});
     // Nos ventes : le Livre des ventes complet (copie du navigateur d'abord), si la personne y a accès.
     if (AMX.ventes && AMX.ventes.charger && (!AMX.sections.ventes || !AMX.sections.ventes.visible || AMX.sections.ventes.visible())) {
-      if (!this.livre && AMX.ventes.copie) AMX.ventes.copie('', 'tout').then(function (o) { if (o && o.donnees && Array.isArray(o.donnees.ventes) && !self.livre) { self.livre = o.donnees.ventes; fin(); } }, function () {});
-      AMX.ventes.charger('', 'tout', false).then(function (d) { if (d && Array.isArray(d.ventes)) { self.livre = d.ventes; fin(); } }, function () {});
+      /* 6 déc. (v535, vitesse) : la liste légère du livre (petit script, ~3 s) — ventesDe n'a besoin que de compagnie, type, statut, dates, NIV, marque, modèle ; le livre complet de toutes les années prenait 17 s */
+      AMX.get({ ventes: 1, mois: 'tout', leger: 1 }, { gz: true, secours: false, discret: true, delai: 90000 }).then(function (d) { if (d && Array.isArray(d.ventes)) { self.livre = d.ventes; self._cle = null; fin(); } }, function () {});
     }
   };
   VueAnalyse.prototype.construire = function () {

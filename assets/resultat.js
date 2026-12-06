@@ -634,7 +634,10 @@
     if (!this.lignes) {   /* 16 oct. (Google lent) : la dernière copie du navigateur s'affiche tout de suite, le serveur corrige ensuite */
       AMX.cacheLocal.lireGz(opts.copie, 7 * 86400000).then(function (o) { if (self.detruit || gen !== self.generation || self.lignes || !o || !o.donnees || !Array.isArray(o.donnees.rows)) return; appliquer(o.donnees, o.quand); }).catch(function () {});
     }
-    return AMX.get(this.source.route + (manuel && this.estCan() ? '&force=1' : ''), opts).then(function (d) {
+    /* 6 déc. (v521) : un objet plutôt qu'une adresse — la route peut alors passer par le petit script (copie par personne) */
+    var paramsR = {}; this.source.route.split('&').forEach(function (kv) { var i = kv.indexOf('='); if (i > 0) paramsR[kv.slice(0, i)] = kv.slice(i + 1); });
+    if (manuel && this.estCan()) paramsR.force = '1';
+    return AMX.get(paramsR, opts).then(function (d) {
       if (self.detruit || gen !== self.generation) return;
       self.enChargement = false;
       self.btnRafraichir.classList.remove('occupe');

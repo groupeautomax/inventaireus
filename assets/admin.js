@@ -1428,18 +1428,25 @@
     var self = this, gen = ++this.generation;
     this.enChargement = true;
     if (manuel) this.btnRafraichir.classList.add('occupe');
-    this.chargerParametres();
-    this.chargerReglagesAvis();
-    this.chargerJournal();
-    this.chargerEchanges();
-    this.chargerOpenlane();
-    this.chargerExport();
-    this.chargerDemandes();
-    this.chargerEvalReglages();
-    this.chargerIa();
-    if (this.elRevue) this.chargerRevue();
+    /* 6 déc. (v540) : la liste des comptes d'abord, les cartes du bas ensuite — une quinzaine de lectures en même temps se
+       faisaient attendre les unes les autres (≈ 11 s chacune) ; la liste arrive maintenant seule. */
+    var cartes = function () {
+      if (self.detruit || gen !== self.generation) return;
+      self.chargerParametres();
+      self.chargerReglagesAvis();
+      self.chargerJournal();
+      self.chargerEchanges();
+      self.chargerOpenlane();
+      self.chargerExport();
+      self.chargerDemandes();
+      self.chargerEvalReglages();
+      self.chargerIa();
+      if (self.elRevue) self.chargerRevue();
+    };
     this.chargerOnglets();
-    return AMX.get({ utilisateurs: 1 }).then(function (d) {
+    var liste = AMX.get({ utilisateurs: 1 });
+    liste.then(cartes, cartes);
+    return liste.then(function (d) {
       if (self.detruit || gen !== self.generation) return;
       self.enChargement = false;
       self.btnRafraichir.classList.remove('occupe');

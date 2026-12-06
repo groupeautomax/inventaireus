@@ -1003,7 +1003,7 @@
     var self = this;
     if (vin.length < 6) return Promise.resolve();
     this.vinVerifie = vin;
-    return AMX.get('checkStatutVin=' + encodeURIComponent(vin)).then(function (r) {
+    return AMX.get({ checkStatutVin: vin }).then(function (r) {
       if (self.vinCourant !== vin) return;
       self.contexteVerifie = true;
       if (r && r.statut) {
@@ -1109,7 +1109,7 @@
   /* --------------------------- Enregistrement -------------------------- */
   // Le véhicule est-il déjà dans un des trois registres ? Évite de le créer deux fois.
   Fiche.prototype.registreExistant = function (vin) {
-    return AMX.get('checkStatutVin=' + encodeURIComponent(vin)).then(function (r) {
+    return AMX.get({ checkStatutVin: vin }).then(function (r) {
       if (r && r.statut) return { existe: true, feuille: r.feuille || r.source || '' };
       return { existe: false, feuille: '' };
     }, function () {

@@ -25,7 +25,7 @@
   function charger(force) {
     if (!force && cache.d && Date.now() - cache.quand < (AMX.dureeCopie ? AMX.dureeCopie(120000) : 120000)) return Promise.resolve(cache.d);
     if (cache.promesse) return cache.promesse;
-    cache.promesse = AMX.get('recherchesVehicule=1', { discret: true }).then(function (d) {
+    cache.promesse = AMX.get({ recherchesVehicule: 1 }, { discret: true }).then(function (d) {
       if (!d || !Array.isArray(d.recherches)) throw new Error('Le script n\'est pas à jour : redéployez-le (RechercheVehicule.gs).');
       cache.d = d; cache.quand = Date.now(); cache.promesse = null;
       try { document.dispatchEvent(new CustomEvent('amx:recherchesVehicule')); } catch (e) {}
@@ -109,7 +109,7 @@
     var tete = h('div', { style: { display: 'flex', alignItems: 'center', gap: '10px', margin: '18px 0 10px', flexWrap: 'wrap' } }, [h('h2', { style: { margin: 0 }, text: self.equipe ? 'Les recherches de l\'équipe' : 'Mes recherches' })]);
     if (d.direction) tete.appendChild(h('button.btn.petit', { text: self.equipe ? 'Seulement les miennes' : 'Voir celles de l\'équipe', onclick: function () {
       self.equipe = !self.equipe;
-      if (self.equipe && !self.dEquipe) AMX.get('recherchesVehicule=1&tous=1').then(function (x) { self.dEquipe = AMX.verifier(x, 'Lecture impossible'); self.rendre(); }).catch(function (e) { AMX.toast(AMX.erreurTexte(e), 'erreur'); self.equipe = false; self.rendre(); });
+      if (self.equipe && !self.dEquipe) AMX.get({ recherchesVehicule: 1, tous: 1 }).then(function (x) { self.dEquipe = AMX.verifier(x, 'Lecture impossible'); self.rendre(); }).catch(function (e) { AMX.toast(AMX.erreurTexte(e), 'erreur'); self.equipe = false; self.rendre(); });
       self.rendre();
     } }));
     if (self.equipe && !self.dEquipe) { this.elCorps.appendChild(AMX.chargeur('Les recherches de l\'équipe', { compact: true })); return; }
@@ -200,7 +200,7 @@
   /* --------- Une recherche et ses résultats --------- */
   Vue.prototype.ouvrir = function (id) {
     var self = this;
-    AMX.get('recherchesVehicule=1&id=' + encodeURIComponent(id)).then(function (d) {
+    AMX.get({ recherchesVehicule: 1, id: id }).then(function (d) {
       d = AMX.verifier(d, 'Recherche introuvable'); if (self.id !== id) return;
       self.detail = d; self.rendre();
       var r = d.recherche;

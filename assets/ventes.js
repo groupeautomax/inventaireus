@@ -380,7 +380,7 @@
             prixAchat: nombre(x.valeur), prixPaye: null, acv: nombre(x.valeur), recon: null, prixVente: null, concession: String(x.compagnie || ''), statut: 'confirmee', url: AMX.lien('evalPortail', '', { id: x.id }) };
         });
       }
-      return AMX.get('evalVin=' + encodeURIComponent(vin), { essais: 1 }).then(function (d) {
+      return AMX.get({ evalVin: vin }, { essais: 1 }).then(function (d) {
         if (!d || !d.trouve) return { trouve: false, vin: vin, urlDemander: AMX.lien('outils', 'evaluation', { vin: vin }) };
         var e = d.donnees || {}, acv = nombre(e.prixAchat) !== null ? nombre(e.prixAchat) : nombre(e.prixPaye);
         return { trouve: true, vin: vin, le: d.dateMaj || e._enregistreLe || e._le || '', par: String(e._enregistrePar || e._par || ''), km: nombre(e.km), annee: String(e.annee || ''), marque: String(e.marque || ''), modele: String(e.modele || ''), version: String(e.version || ''),

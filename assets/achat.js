@@ -532,7 +532,7 @@
     vin = String(vin || '').trim().toUpperCase();
     if (!/^[A-HJ-NPR-Z0-9]{17}$/.test(vin) || (AMX.voitEvaluations && !AMX.voitEvaluations()) || (AMX.voitOnglet && !AMX.voitOnglet('inventaire', 'evaluations'))) { this.evaluation = null; this.rendreEvaluation(); return Promise.resolve(); }   /* 2 nov. : rien pour un représentant ; 3 nov. : ni pour un compte sans l'onglet Évaluation */
     this.evalVerifiee = vin;
-    return AMX.get('evalVin=' + encodeURIComponent(vin)).then(function (d) {
+    return AMX.get({ evalVin: vin }).then(function (d) {
       if (String(self.vinCourant || '').toUpperCase() !== vin) return;
       self.evaluation = (d && d.trouve) ? { vin: vin, donnees: d.donnees || {}, dateMaj: d.dateMaj || '' } : null;
       if (self.evaluation && importer) self.importerEvaluation(true);

@@ -1340,7 +1340,7 @@
     var blocEval = voitEval ? h('div.bloc', [h('h3', ['Évaluation', h('a.btn.petit', { href: AMX.lien('outils', 'evaluation', { vin: v.vin }), text: 'Ouvrir' })])]) : null;
     var zoneEval = h('div.doux.petit', 'Chargement…');
     if (blocEval) blocEval.appendChild(zoneEval);
-    if (voitEval) AMX.get('evalVin=' + encodeURIComponent(v.vin), { essais: 1 }).then(function (d) {
+    if (voitEval) AMX.get({ evalVin: v.vin }, { essais: 1 }).then(function (d) {
       if (!zoneEval.isConnected) return;
       AMX.vider(zoneEval); zoneEval.className = '';
       if (!d || !d.trouve) {

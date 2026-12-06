@@ -1990,7 +1990,7 @@
 
   VueAdmin.prototype.chargerOnglets = function () {
     var self = this;
-    return AMX.get('utilisateursOnglets=1').then(function (d) {
+    return AMX.get({ utilisateursOnglets: 1 }).then(function (d) {
       if (self.detruit) return;
       if (d && d.refuse) { self.onglets = {}; self.ongletsInfo = { erreur: d.erreur || 'Refusé par le serveur.' }; }
       else if (!d || d.ok === false || !d.onglets || typeof d.onglets !== 'object') {

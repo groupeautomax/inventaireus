@@ -1342,7 +1342,7 @@
       /* 10 nov. (Maxime : « un rapport par concession pour les échanges chaque semaine par conseiller des ventes, et un rapport pour
          les acheteurs ») : rapports-occasion.js, RapportsOccasion.gs ; le courriel du lundi se règle sur la page. */
       { id: 'rapportsocc', titre: 'Rapports', de: 'rapportsocc', parent: 'occasion', icone: 'resultat', couleur: 'sarcelle', desc: 'Les échanges par conseiller des ventes, les achats par acheteur, et les échanges haussés après l\'évaluation.',
-        vues: [{ id: 'echanges', titre: 'Échanges' }, { id: 'achats', titre: 'Achats' }, { id: 'hausses', titre: 'Hausses d\'échange' }] },   /* 10 nov. : HaussesEchange.gs */
+        vues: [{ id: 'echanges', titre: 'Échanges' }, { id: 'achats', titre: 'Achats' }, { id: 'hausses', titre: 'Hausses d\'échange' }, { id: 'sansvente', titre: 'Évalués sans vente' }] },   /* 10 nov. : HaussesEchange.gs ; 7 déc. : + évalués sans vente (SF245F4C54F) */
       { id: 'evaluations', titre: 'Évaluations', de: 'outils', parent: 'occasion', icone: 'outils', couleur: 'violet',
         desc: function () { return AMX.voitEvaluations() ? 'Demander, évaluer, approuver et confirmer les évaluations.' : 'Demander une évaluation et recevoir la valeur.'; },
         visible: function () { return AMX.voitEvaluations() || AMX.representantEval(); },

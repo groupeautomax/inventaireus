@@ -15,7 +15,7 @@
   'use strict';
   var h = AMX.h, I = AMX.icones;
   var SCRIPT_PAS_A_JOUR = 'Le script n\'est pas à jour : déployez une nouvelle version (RapportsOccasion.gs).';
-  var VUES = ['echanges', 'achats', 'hausses'];
+  var VUES = ['echanges', 'achats', 'hausses', 'sansvente'];   /* 7 déc. : + échanges évalués sans vente (SF245F4C54F) */
   /* 10 nov. : hausses de valeur d'échange (HaussesEchange.gs) — la valeur donnée au client dépasse celle de l'évaluateur. */
   var SOURCES_H = [['torque', 'Torque', 'violet'], ['evaluation', 'Évaluation ScanAutomax', 'vert'], ['demande', 'Demande d\'évaluation', 'bleu'], ['livre', 'Livre des ventes', 'sarcelle']];
   var SOURCE_LIB = {}; SOURCES_H.forEach(function (x) { SOURCE_LIB[x[0]] = x; });
@@ -50,7 +50,7 @@
     var cle = vue + '|' + (cie || '*') + '|' + per.du + '|' + per.au, c = cache[cle];
     if (!force && c && c.rep && Date.now() - c.quand < AMX.dureeCopie(120000)) return Promise.resolve(c.rep);
     if (!force && c && c.promesse) return c.promesse;
-    var params = vue === 'achats' ? { rapportAchats: 1 } : (vue === 'hausses' ? { haussesEchange: 1 } : { rapportEchanges: 1 });
+    var params = vue === 'achats' ? { rapportAchats: 1 } : (vue === 'hausses' ? { haussesEchange: 1 } : (vue === 'sansvente' ? { evalSansVente: 1 } : { rapportEchanges: 1 }));
     if (force === 'frais') params.frais = 1;
     params.du = per.du; params.au = per.au; if (cie) params.compagnie = cie;
     c = cache[cle] = cache[cle] || {};
@@ -180,6 +180,7 @@
     this.du = pr.du || ''; this.au = pr.au || '';
     this.f = { q: '', etat: '', personne: pr.acheteur || pr.conseiller || pr.evaluateur || '', plus: false, perte: String(pr.perte || '') === '1' };
     if (this.f.perte && !pr.du) this.perNom = '90j';
+    if (this.vue === 'sansvente') this.f.etat = String(pr.etat || 'sansVente');   /* 7 déc. : on ouvre sur les échanges sans vente */
     if (this.vue === 'achats' && !this.f.personne && !estDirection() && AMX.session.perms && AMX.session.perms.estAcheteur) this.f.personne = String(AMX.session.courriel || '').toLowerCase();
     this.d = null; this.erreur = '';
     this.construire();
@@ -190,7 +191,7 @@
   VueRapports.prototype.demonter = function () { this.detruit = true; this.generation++; document.removeEventListener('amx:compagnie', this.surCie); };
   VueRapports.prototype.naviguer = function (ctx) {
     var v = ctx && ctx.onglet; if (VUES.indexOf(v) < 0 || v === this.vue) return;
-    this.vue = v; this.f = { q: '', etat: '', personne: '', plus: false, perte: false }; this.elQ.value = ''; this.d = null; this.majBoutons(); this.charger(false);
+    this.vue = v; this.f = { q: '', etat: v === 'sansvente' ? 'sansVente' : '', personne: '', plus: false, perte: false }; this.elQ.value = ''; this.d = null; this.majBoutons(); this.charger(false);
   };
   VueRapports.prototype.cie = function () { return AMX.compagnieChoisie('inventaire') || ''; };
   VueRapports.prototype.per = function () { return periode(this.perNom, this.du, this.au); };
@@ -234,14 +235,15 @@
     var hs = this.vue === 'hausses';
     var sp = this.btnEnvoi.querySelector('span'); if (sp) sp.textContent = hs ? 'Courriel et texto des hausses' : 'Courriel du lundi';
     this.btnRelire.hidden = !(hs && AMX.estAdmin());
+    this.btnEnvoi.hidden = !AMX.estAdmin() || this.vue === 'sansvente';
   };
   VueRapports.prototype.majDates = function () { this.elDates.hidden = this.perNom !== 'dates'; };
 
   VueRapports.prototype.charger = function (force) {
     var self = this, gen = ++this.generation, per = this.per(), vue = this.vue;
-    this.elTitre.textContent = vue === 'achats' ? 'Achats par acheteur' : (vue === 'hausses' ? 'Hausses de valeur d\'échange' : 'Échanges par conseiller');
+    this.elTitre.textContent = vue === 'achats' ? 'Achats par acheteur' : (vue === 'hausses' ? 'Hausses de valeur d\'échange' : (vue === 'sansvente' ? 'Échanges évalués sans vente' : 'Échanges par conseiller'));
     AMX.barreConcessions(this.elCies, { domaine: 'inventaire', valeur: this.cie(), onchange: function (c) { AMX.choisirCompagnie(c); } });
-    if (!this.d || force === 'frais') { AMX.vider(this.elListe); this.elListe.appendChild(AMX.chargeur(vue === 'achats' ? 'Achats' : (vue === 'hausses' ? (force === 'frais' ? 'Lecture de Torque, des évaluations et du Livre des ventes' : 'Hausses') : 'Échanges'))); }
+    if (!this.d || force === 'frais') { AMX.vider(this.elListe); this.elListe.appendChild(AMX.chargeur(vue === 'sansvente' ? 'Évaluations et Livre des ventes' : vue === 'achats' ? 'Achats' : (vue === 'hausses' ? (force === 'frais' ? 'Lecture de Torque, des évaluations et du Livre des ventes' : 'Hausses') : 'Échanges'))); }
     this.elSous.textContent = 'Lecture du ' + jour(per.du) + ' au ' + jour(per.au) + '…';
     charger(vue, this.cie(), per, force).then(function (d) {
       if (gen !== self.generation || self.detruit) return;
@@ -260,6 +262,13 @@
   VueRapports.prototype.filtrer = function (sauf) {
     var f = this.f, d = this.d, achats = this.vue === 'achats', mots = AMX.motsCherches(f.q);
     if (!d) return [];
+    if (this.vue === 'sansvente') return d.lignes.filter(function (l) {
+      if (sauf !== 'etat' && f.etat && l.etat !== f.etat) return false;
+      if (sauf !== 'personne' && f.personne && l.conseiller.cle !== f.personne) return false;
+      if (sauf !== 'ailleurs' && f.ailleurs && !(l.ailleurs && l.ailleurs.trouve && !l.ailleurs.chezNous)) return false;
+      if (mots.length && !AMX.correspond([l.vin, l.vehicule, l.conseiller.nom, l.evaluateur, l.client, l.telephone, l.cherche, l.raison, l.demandeId].filter(Boolean), mots)) return false;
+      return true;
+    });
     if (this.vue === 'hausses') return d.lignes.filter(function (l) {
       if (sauf !== 'etat' && f.etat && (l.sources || [l.source]).indexOf(f.etat) < 0) return false;
       if (sauf !== 'plus' && f.plus && !((l.ecart || 0) > (d.seuil || 1000))) return false;
@@ -300,6 +309,16 @@
       this.rafraichir();
       return;
     }
+    if (this.vue === 'sansvente') {
+      var gsv = parConseillerSV(d.lignes), actSv = this.f.personne;
+      AMX.vider(this.selPers);
+      this.selPers.appendChild(h('option', { value: '', text: 'Tous les conseillers' }));
+      gsv.forEach(function (x) { self.selPers.appendChild(h('option', { value: x.cle, text: x.nom + ' (' + x.sans + ' sans vente)' })); });
+      if (actSv && ![].some.call(this.selPers.options, function (o) { return o.value === actSv; })) this.selPers.appendChild(h('option', { value: actSv, text: actSv }));
+      this.selPers.value = actSv;
+      this.rafraichir();
+      return;
+    }
     // Le choix de la personne (conseiller ou acheteur), tiré du rapport.
     var gens = this.vue === 'achats' ? parAcheteur(d.lignes) : parConseiller(d.lignes, this.ventesPar());
     var actuel = this.f.personne;
@@ -318,16 +337,16 @@
   };
   VueRapports.prototype.rafraichir = function () {
     if (!this.d) return;
-    var self = this, f = this.f, achats = this.vue === 'achats', hausses = this.vue === 'hausses';
+    var self = this, f = this.f, achats = this.vue === 'achats', hausses = this.vue === 'hausses', sv = this.vue === 'sansvente';
     // Pastilles « Devenu » (« Source » pour les hausses), comptées avec les autres filtres.
     AMX.vider(this.elEtats);
-    this.elEtatsLib.textContent = hausses ? 'Source' : 'Devenu';
+    this.elEtatsLib.textContent = hausses ? 'Source' : (sv ? 'État' : 'Devenu');
     var pourE = this.filtrer('etat');
     var pastille = function (actif, lib, n, couleur, clic) {
       self.elEtats.appendChild(h('button.inv2-pastille' + (actif ? '.actif' : ''), { type: 'button', 'aria-pressed': actif ? 'true' : 'false', onclick: clic }, [couleur ? h('i.rpo-pt.' + couleur) : null, h('span', { text: lib }), h('b', { text: String(n) })]));
     };
     pastille(!f.etat, 'Tous', pourE.length, '', function () { f.etat = ''; self.rafraichir(); });
-    (hausses ? SOURCES_H : ETATS).forEach(function (e) {
+    (hausses ? SOURCES_H : (sv ? ETATS_SV : ETATS)).forEach(function (e) {
       var n = pourE.filter(function (l) { return hausses ? (l.sources || [l.source]).indexOf(e[0]) >= 0 : l.etat === e[0]; }).length;
       if (!n && f.etat !== e[0]) return;
       pastille(f.etat === e[0], e[1], n, e[2], function () { f.etat = f.etat === e[0] ? '' : e[0]; self.rafraichir(); });
@@ -335,14 +354,16 @@
     var liste = this.filtrer();
     var actifs = [];
     if (f.q) actifs.push('« ' + f.q + ' »');
-    if (f.etat) actifs.push((hausses ? SOURCE_LIB[f.etat] : ETAT_LIB[f.etat])[1]);
+    if (f.etat) actifs.push(((hausses ? SOURCE_LIB[f.etat] : (sv ? ETAT_SV[f.etat] : ETAT_LIB[f.etat])) || [0, f.etat])[1]);
     if (hausses && f.plus) actifs.push('plus de ' + argent(this.d.seuil || 1000));
     if (hausses && f.perte) actifs.push('perte au gros');
+    if (sv && f.ailleurs) actifs.push('à vendre ailleurs');
     if (f.personne) { var o = [].filter.call(this.selPers.options, function (x) { return x.value === f.personne; })[0]; actifs.push(o ? o.text : f.personne); }
     var cie = this.cie();
-    AMX.porteeChiffres(this.elPortee, { n: liste.length, unite: hausses ? ['hausse', 'hausses'] : (achats ? ['achat', 'achats'] : ['échange', 'échanges']), contexte: [cie ? (AMX.COMPAGNIES_TOUTES && AMX.COMPAGNIES_TOUTES[cie]) || cie : 'toutes les concessions', this.selPer.options[this.selPer.selectedIndex].text],
-      filtres: actifs, effacer: function () { f.q = ''; f.etat = ''; f.personne = ''; f.plus = false; f.perte = false; self.elQ.value = ''; self.selPers.value = ''; self.rafraichir(); } });
-    if (hausses) { this.rendreKpisHausses(liste); this.rendreParHausses(liste); this.rendreListeHausses(liste); }
+    AMX.porteeChiffres(this.elPortee, { n: liste.length, unite: hausses ? ['hausse', 'hausses'] : (achats ? ['achat', 'achats'] : (sv ? ['échange évalué', 'échanges évalués'] : ['échange', 'échanges'])), contexte: [cie ? (AMX.COMPAGNIES_TOUTES && AMX.COMPAGNIES_TOUTES[cie]) || cie : 'toutes les concessions', this.selPer.options[this.selPer.selectedIndex].text],
+      filtres: actifs, effacer: function () { f.q = ''; f.etat = ''; f.personne = ''; f.plus = false; f.perte = false; f.ailleurs = false; self.elQ.value = ''; self.selPers.value = ''; self.rafraichir(); } });
+    if (sv) { this.rendreKpisSV(liste); this.rendreParSV(liste); this.rendreListeSV(liste); }
+    else if (hausses) { this.rendreKpisHausses(liste); this.rendreParHausses(liste); this.rendreListeHausses(liste); }
     else if (achats) { this.rendreKpisAchats(liste); this.rendreParAcheteur(liste); this.rendreListeAchats(liste); }
     else { this.rendreKpisEchanges(liste); this.rendreParConseiller(liste); this.rendreListeEchanges(liste); }
   };
@@ -575,6 +596,7 @@
     if (!liste.length) { AMX.toast('Rien à exporter.', 'attention'); return; }
     var etat = function (l) { return (ETAT_LIB[l.etat] || [])[1] || l.etat; };
     var rv = function (l, k) { return l.revente ? l.revente[k] : ''; };
+    if (this.vue === 'sansvente') { this.exporterSV(liste, wb); XLSX.writeFile(wb, 'echanges-sans-vente-' + (this.cie() || 'groupe').toLowerCase() + '-' + this.d.du + '-' + this.d.au + '.xlsx'); return; }
     if (this.vue === 'hausses') {
       var seuilX = this.d.seuil || 1000;
       XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(liste.map(function (l) {
@@ -617,6 +639,123 @@
       })), 'Échanges');
     }
     XLSX.writeFile(wb, (achats ? 'achats-' : 'echanges-') + (this.cie() || 'groupe').toLowerCase() + '-' + this.d.du + '-' + this.d.au + '.xlsx');
+  };
+
+
+  /* ------------------------------ Échanges évalués sans vente (7 déc. 2026, SF245F4C54F) ------------------------------
+     Louis Prassinos : les évaluations d'échange qui n'ont pas donné de vente, par conseiller et par mois (RPO_sansVente_ du serveur).
+     Conclu = NIV pris en échange au Livre des ventes, entré au registre ou en fiche d'achat après l'évaluation, ou suivi « repris ». */
+  var ETATS_SV = [['sansVente', 'Sans vente', 'ambre'], ['recent', 'Moins de 7 jours', 'bleu'], ['conclu', 'Conclu', 'vert']];
+  var ETAT_SV = {}; ETATS_SV.forEach(function (e) { ETAT_SV[e[0]] = e; });
+  var CONCLU_LIB = { vente: 'pris en échange — vente', registre: 'entré au registre', fiche: 'fiche d\'achat', suivi: 'suivi « repris »' };
+  function moisLib(m) { if (!m) return ''; var d = new Date(m + '-15T12:00:00'); return isFinite(d.getTime()) ? d.toLocaleDateString('fr-CA', { month: 'long', year: 'numeric' }) : m; }
+  /* Le sommaire par une clé (conseiller ou mois) : évalués, conclus, sans vente (dont perdus notés), récents, taux, valeurs moyennes. */
+  function sommaireSV(lignes, cleDe, nomDe) {
+    var p = {};
+    lignes.forEach(function (l) {
+      var k = cleDe(l), x = p[k] = p[k] || { cle: k, nom: nomDe(l), n: 0, conclus: 0, sans: 0, perdus: 0, recents: 0, valeur: 0, nValeur: 0, detail: 0, nDetail: 0 };
+      x.n++;
+      if (l.etat === 'conclu') x.conclus++; else if (l.etat === 'recent') x.recents++; else { x.sans++; if (l.perdu) x.perdus++; if (nb(l.valeur)) { x.valeur += l.valeur; x.nValeur++; } if (nb(l.prixDetail)) { x.detail += l.prixDetail; x.nDetail++; } }
+    });
+    return Object.keys(p).map(function (k) {
+      var x = p[k], fermes = x.conclus + x.sans;
+      x.taux = fermes ? Math.round(x.conclus / fermes * 100) : null;
+      x.valeurMoy = x.nValeur ? Math.round(x.valeur / x.nValeur) : null; x.detailMoy = x.nDetail ? Math.round(x.detail / x.nDetail) : null;
+      return x;
+    });
+  }
+  /* 7 déc. : l'annonce trouvée par MarketCheck (le lundi) pour un échange perdu. */
+  function ailleursBloc(a) {
+    if (!a) return null;
+    if (!a.trouve) return h('div.mini', { text: 'pas trouvé à vendre (vérifié le ' + jour(a.verifieLe) + ')' });
+    var t = (a.chezNous ? 'Annonce chez nous : ' : 'À vendre ailleurs : ') + (nb(a.prix) ? argent(a.prix) : 'prix caché') + (a.concession ? ' chez ' + a.concession : '') + (a.ville ? ' (' + a.ville + ')' : '') + (nb(a.km) ? ' · ' + AMX.fmtNombre(a.km) + ' km' : '') + (a.vuDepuis ? ' · depuis le ' + jour(a.vuDepuis) : '');
+    return h('div.mini', [h('b', { text: t }), a.lien ? h('span', [' · ', h('a', { href: a.lien, target: '_blank', rel: 'noopener', text: 'voir l\'annonce' })]) : null]);
+  }
+  function parConseillerSV(lignes) { return sommaireSV(lignes, function (l) { return l.conseiller.cle; }, function (l) { return l.conseiller.nom; }).sort(function (a, b) { return (b.sans - a.sans) || (b.n - a.n) || String(a.nom).localeCompare(String(b.nom), 'fr'); }); }
+  function parMoisSV(lignes) { return sommaireSV(lignes, function (l) { return l.mois; }, function (l) { return moisLib(l.mois); }).sort(function (a, b) { return b.cle.localeCompare(a.cle); }); }
+
+  VueRapports.prototype.rendreKpisSV = function (liste) {
+    var self = this, d = this.d, f = this.f;
+    AMX.vider(this.elKpis);
+    var tous = this.filtrer('etat'), sans = tous.filter(function (l) { return l.etat === 'sansVente'; }), conclus = tous.filter(function (l) { return l.etat === 'conclu'; });
+    var recents = tous.filter(function (l) { return l.etat === 'recent'; }), perdus = sans.filter(function (l) { return l.perdu; });
+    var fermes = sans.length + conclus.length;
+    var choisir = function (e) { return function () { f.etat = f.etat === e ? '' : e; self.rafraichir(); }; };
+    this.elKpis.appendChild(tuile(AMX.fmtNombre(tous.length), 'Échanges évalués', 'demandes d\'évaluation et évaluations avec un client', '', 'Une demande d\'évaluation d\'un représentant, ou une évaluation qui nomme un client ou un conseiller (sauf « Achat seulement »).'));
+    this.elKpis.appendChild(tuile(AMX.fmtNombre(sans.length), 'Sans vente', perdus.length + ' marquée' + (perdus.length > 1 ? 's' : '') + ' perdue' + (perdus.length > 1 ? 's' : '') + ' · ' + (sans.length - perdus.length) + ' sans suivi', sans.length ? 'neg' : '', 'Aucune vente avec cet échange, pas au registre ni en fiche d\'achat, après ' + (d.recentJ || 7) + ' jours.', choisir('sansVente')));
+    this.elKpis.appendChild(tuile(AMX.fmtNombre(conclus.length), 'Conclus', fermes ? Math.round(conclus.length / fermes * 100) + ' % (sans compter les moins de ' + (d.recentJ || 7) + ' jours)' : '', '', 'Pris en échange dans une vente, entré au registre ou en fiche d\'achat, ou suivi « repris ».', choisir('conclu')));
+    if (recents.length) this.elKpis.appendChild(tuile(AMX.fmtNombre(recents.length), 'Moins de ' + (d.recentJ || 7) + ' jours', 'encore possibles', '', '', choisir('recent')));
+    var ail = this.filtrer('ailleurs').filter(function (l) { return l.ailleurs && l.ailleurs.trouve && !l.ailleurs.chezNous; }), ae = d.ailleursEtat || {};
+    this.elKpis.appendChild(tuile(AMX.fmtNombre(ail.length), 'À vendre ailleurs', ae.le ? 'MarketCheck, vérifié le ' + jour(String(ae.le).slice(0, 10)) : 'première recherche lundi', ail.length ? 'neg' + (f.ailleurs ? '.actif' : '') : (f.ailleurs ? 'actif' : ''),
+      'Une fois par semaine (lundi), ScanAutomax cherche dans MarketCheck (annonces au Canada) les NIV des échanges sans vente des 60 derniers jours, au plus ' + (ae.max || 30) + ' par semaine.' + (ae.arret ? ' Arrêt : ' + ae.arret : ''),
+      function () { f.ailleurs = !f.ailleurs; self.rafraichir(); }));
+    if (d.montants) {
+      var avecD = sans.filter(function (l) { return nb(l.prixDetail); }), avecV = sans.filter(function (l) { return nb(l.valeur); });
+      if (avecV.length) this.elKpis.appendChild(tuile(argent(Math.round(somme(avecV, function (l) { return l.valeur; }) / avecV.length)), 'Valeur donnée moyenne', 'des échanges sans vente (' + avecV.length + ')', '', 'Valeur donnée au client (demande) ou valeur offerte (suivi).'));
+      if (avecD.length) this.elKpis.appendChild(tuile(argent(Math.round(somme(avecD, function (l) { return l.prixDetail; }) / avecD.length)), 'Prix de détail visé moyen', 'des échanges sans vente (' + avecD.length + ')', '', 'Le prix de détail inscrit dans l\'évaluation.'));
+    }
+  };
+  VueRapports.prototype.rendreParSV = function (liste) {
+    var self = this, f = this.f, mt = this.d.montants;
+    AMX.vider(this.elPar);
+    var base = this.filtrer('etat'), gens = parConseillerSV(base), mois = parMoisSV(base.filter(function (l) { return !f.personne || l.conseiller.cle === f.personne; }));
+    if (!gens.length) { this.elPar.hidden = true; return; }
+    this.elPar.hidden = false;
+    var table = function (titre, note, lignes, clic) {
+      var tete = [titre, ['Évalués', 1], ['Sans vente', 1], ['Dont perdus notés', 1], ['Conclus', 1], ['Taux conclu', 1], ['Moins de 7 j', 1]].concat(mt ? [['Valeur donnée moy. (sans vente)', 1], ['Détail visé moy. (sans vente)', 1]] : []);
+      var tbody = h('tbody');
+      lignes.forEach(function (x) {
+        var actif = clic && f.personne === x.cle;
+        tbody.appendChild(h('tr' + (clic ? '.cliquable' : '') + (actif ? '.actif' : ''), clic ? { onclick: function () { f.personne = actif ? '' : x.cle; self.selPers.value = f.personne; self.rafraichir(); } } : {}, [
+          h('td', [h('b', { text: x.nom })]), h('td.num', { text: String(x.n) }), h('td.num' + (x.sans ? '.neg' : ''), [h('b', { text: String(x.sans) })]), h('td.num', { text: x.perdus ? String(x.perdus) : '—' }),
+          h('td.num', { text: String(x.conclus) }), h('td.num', { text: x.taux === null ? '—' : x.taux + ' %' }), h('td.num', { text: x.recents ? String(x.recents) : '—' })
+        ].concat(mt ? [h('td.num', { text: x.valeurMoy !== null ? argent(x.valeurMoy) : '—' }), h('td.num', { text: x.detailMoy !== null ? argent(x.detailMoy) : '—' })] : [])));
+      });
+      return [h('div.rpo-tete', [h('h3', titre === 'Conseiller' ? 'Par conseiller des ventes' : 'Par mois'), h('p.mini', { text: note })]),
+        h('div.rpo-defile', [h('table.tableau.rpo-table', [h('thead', [h('tr', tete.map(function (t) { return Array.isArray(t) ? h('th.num', { text: t[0] }) : h('th', { text: t }); }))]), tbody])])];
+    };
+    table('Conseiller', 'Clic sur une ligne : ses échanges évalués seulement. Taux conclu = conclus ÷ (conclus + sans vente).', gens, true).forEach(function (n) { self.elPar.appendChild(n); });
+    table('Mois', f.personne ? 'Pour le conseiller choisi.' : 'Tous les conseillers.', mois, false).forEach(function (n) { self.elPar.appendChild(n); });
+  };
+  VueRapports.prototype.rendreListeSV = function (liste) {
+    var mt = this.d.montants;
+    AMX.vider(this.elListe);
+    if (!liste.length) { this.elListe.appendChild(h('div.vide', { text: 'Aucun échange évalué pour cette période et ces filtres.' })); return; }
+    var tete = ['Date', 'Conseiller', 'Véhicule évalué', 'Client', 'État'].concat(mt ? [['Valeur donnée', 1], ['Détail visé', 1]] : []).concat(['']);
+    var tbody = h('tbody');
+    liste.slice(0, 600).forEach(function (l) {
+      var et = ETAT_SV[l.etat] || ['', l.etat, 'gris'], cc = l.conclu;
+      tbody.appendChild(h('tr', [
+        h('td', [h('span', { text: jour(l.date) }), h('div.mini', { text: l.source === 'demande' ? 'demande ' + l.demandeId : 'évaluation' })]),
+        h('td', [h('span', { text: l.conseiller.nom }), l.evaluateur ? h('div.mini', { text: 'évalué par ' + l.evaluateur }) : null]),
+        h('td', [h('span', { text: l.vehicule || '—' }), h('div.mini.mono', { text: l.vin + (nb(l.km) ? ' · ' + AMX.fmtNombre(l.km) + ' km' : '') })]),
+        h('td', [h('span', { text: l.client || '—' }), l.telephone ? h('div.mini', { text: l.telephone }) : null, l.cherche ? h('div.mini', { text: 'cherchait : ' + l.cherche }) : null]),
+        h('td', [h('span.rpo-etat.' + et[2], { text: l.etat === 'sansVente' && l.perdu ? 'Perdu' : et[1] }),
+          cc ? h('div.mini', { text: (CONCLU_LIB[cc.quoi] || cc.quoi) + (cc.id ? ' ' + cc.id : '') + (cc.date ? ' · ' + jour(cc.date) : '') }) : (l.raison ? h('div.mini', { text: l.raison }) : (l.etat === 'sansVente' && !l.perdu ? h('div.mini', { text: 'aucun suivi noté · ' + l.jours + ' j' }) : null)),
+          ailleursBloc(l.ailleurs)])
+      ].concat(mt ? [h('td.num', { text: nb(l.valeur) ? argent(l.valeur) : '—' }), h('td.num', { text: nb(l.prixDetail) ? argent(l.prixDetail) : '—' })] : [])
+       .concat([h('td', [h('a.btn.petit', { href: AMX.lien('outils', 'evaluation', { vin: l.vin }), text: 'Ouvrir' })])])));
+    });
+    this.elListe.appendChild(h('div.rpo-tete', [h('h3', 'Les échanges évalués'), liste.length > 600 ? h('p.mini', { text: '600 premiers sur ' + liste.length + ' (l\'export Excel les a tous).' }) : null]));
+    this.elListe.appendChild(h('div.rpo-defile', [h('table.tableau.rpo-table', [h('thead', [h('tr', tete.map(function (t) { return Array.isArray(t) ? h('th.num', { text: t[0] }) : h('th', { text: t }); }))]), tbody])]));
+  };
+  VueRapports.prototype.exporterSV = function (liste, wb) {
+    var mt = this.d.montants;
+    var ligneSomm = function (x, lib) { var o = {}; o[lib] = x.nom; o['Évalués'] = x.n; o['Sans vente'] = x.sans; o['Dont perdus notés'] = x.perdus; o.Conclus = x.conclus; o['Taux conclu (%)'] = x.taux; o['Moins de 7 j'] = x.recents; if (mt) { o['Valeur donnée moy. (sans vente)'] = x.valeurMoy; o['Détail visé moy. (sans vente)'] = x.detailMoy; } return o; };
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(parConseillerSV(liste).map(function (x) { return ligneSomm(x, 'Conseiller'); })), 'Par conseiller');
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(parMoisSV(liste).map(function (x) { return ligneSomm(x, 'Mois'); })), 'Par mois');
+    var croise = {}, moisL = {};
+    liste.forEach(function (l) { if (l.etat !== 'sansVente') return; var c = croise[l.conseiller.nom] = croise[l.conseiller.nom] || {}; c[l.mois] = (c[l.mois] || 0) + 1; moisL[l.mois] = 1; });
+    var ms = Object.keys(moisL).sort();
+    if (ms.length) XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(Object.keys(croise).sort().map(function (n) { var o = { 'Conseiller (sans vente)': n }; ms.forEach(function (m) { o[m] = croise[n][m] || 0; }); return o; })), 'Sans vente par mois');
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(liste.map(function (l) {
+      var o = { Concession: l.compagnie, Date: l.date, Mois: l.mois, Source: l.source === 'demande' ? 'Demande ' + l.demandeId : 'Évaluation', Conseiller: l.conseiller.nom, 'Évaluateur': l.evaluateur, NIV: l.vin, 'Véhicule': l.vehicule, Km: l.km,
+        Client: l.client, 'Téléphone': l.telephone, 'Cherchait': l.cherche, 'État': (ETAT_SV[l.etat] || [0, l.etat])[1], Perdu: l.perdu ? 'oui' : '', Raison: l.raison,
+        'Conclu par': l.conclu ? (CONCLU_LIB[l.conclu.quoi] || l.conclu.quoi) : '', 'Référence': l.conclu ? l.conclu.id : '', 'Conclu le': l.conclu ? l.conclu.date : '' };
+      if (mt) { o['Valeur donnée'] = l.valeur; o['Détail visé'] = l.prixDetail; }
+      var a = l.ailleurs; o['À vendre ailleurs'] = a ? (a.trouve ? (a.chezNous ? 'chez nous' : 'oui') : 'non') : ''; o['Prix ailleurs'] = a && nb(a.prix) ? a.prix : ''; o['Chez'] = a ? a.concession || '' : ''; o['Ville'] = a ? a.ville || '' : ''; o['Km ailleurs'] = a && nb(a.km) ? a.km : ''; o['Annonce'] = a ? a.lien || '' : ''; o['Vérifié le'] = a ? a.verifieLe : '';
+      return o;
+    })), 'Échanges évalués');
   };
 
   /* ------------------------------ Courriel du lundi ------------------------------ */

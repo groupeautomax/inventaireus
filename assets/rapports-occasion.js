@@ -77,17 +77,20 @@
     return { du: auj.slice(0, 8) + '01', au: auj, nom: 'mois' };
   }
 
+  function signeArgent(v) { return nb(v) ? (v > 0 ? '+' : (v < 0 ? '−' : '')) + argent(Math.abs(v)) : '—'; }
+  var SRC_VAL = { livre: 'Livre des ventes', demande: 'Demande d\'évaluation', evaluation: 'Évaluation', torque: 'Torque', 'livre+demande': 'Livre + demande', 'livre+evaluation': 'Livre + évaluation', 'livre+torque': 'Livre + Torque' };
   /* Le sommaire par conseiller (même calcul que RPO_parConseiller_ du serveur). */
   function parConseiller(lignes, ventesPar) {
     var p = {};
-    var obtenir = function (cle, nom, genre) { return p[cle] = p[cle] || { cle: cle, nom: nom, genre: genre, ventes: 0, echanges: 0, valeur: 0, nValeur: 0, overUnder: 0, nOverUnder: 0, cout: 0, nCout: 0, enStock: 0, joursStock: 0, longs: 0, detail: 0, gros: 0, us: 0, partis: 0, profit: 0, nProfit: 0, joursVente: 0, nJoursVente: 0 }; };
+    var obtenir = function (cle, nom, genre) { return p[cle] = p[cle] || { cle: cle, nom: nom, genre: genre, ventes: 0, echanges: 0, valeur: 0, nValeur: 0, overUnder: 0, nOverUnder: 0, evalue: 0, nEvalue: 0, hausse: 0, nHausse: 0, baisse: 0, nBaisse: 0, cout: 0, nCout: 0, enStock: 0, joursStock: 0, longs: 0, detail: 0, gros: 0, us: 0, partis: 0, profit: 0, nProfit: 0, joursVente: 0, nJoursVente: 0 }; };
     Object.keys(ventesPar || {}).forEach(function (k) { var v = ventesPar[k]; obtenir(k, v.nom, v.genre).ventes += v.n; });
     lignes.forEach(function (l) {
       l.conseillers.forEach(function (r) {
         var x = obtenir(r.cle, r.nom, r.genre), part = r.part, e = l.echange;
         x.echanges += part;
         if (nb(e.valeur)) { x.valeur += e.valeur * part; x.nValeur += part; }
-        if (nb(e.overUnder)) { x.overUnder += e.overUnder * part; x.nOverUnder += part; }
+        if (nb(e.overUnder)) { x.overUnder += e.overUnder * part; x.nOverUnder += part; if (e.overUnder > 0) { x.hausse += e.overUnder * part; x.nHausse += part; } else if (e.overUnder < 0) { x.baisse += e.overUnder * part; x.nBaisse += part; } }
+        if (nb(e.evaluation)) { x.evalue += e.evaluation * part; x.nEvalue += part; }
         if (nb(e.cout)) { x.cout += e.cout * part; x.nCout += part; }
         if (l.etat === 'stock') { x.enStock += part; if (nb(l.jours)) x.joursStock += l.jours * part; if ((l.jours || 0) > LONG) x.longs += part; }
         if (l.etat === 'detail') x.detail += part; if (l.etat === 'gros') x.gros += part; if (l.etat === 'us') x.us += part; if (l.etat === 'parti') x.partis += part;
@@ -367,7 +370,10 @@
     this.elKpis.appendChild(tuile(AMX.fmtNombre(vendus.length), 'Revendus', liste.filter(function (l) { return l.etat === 'detail'; }).length + ' au détail · ' + liste.filter(function (l) { return l.etat === 'gros' || l.etat === 'us'; }).length + ' en gros', '', 'Revente lue au Livre des ventes (# stock ou NIV) ou au Résultat É.-U.'));
     if (d.montants) {
       this.elKpis.appendChild(tuile(nP ? argent(profit) : '—', 'Profit à la revente', nP ? 'moyenne ' + argent(profit / nP) : 'pas encore de revente', nP && profit < 0 ? 'neg' : '', 'Profit réel inscrit par la comptabilité, sinon prévu.'));
-      if (avecV.length || avecOU.length) this.elKpis.appendChild(tuile(avecV.length ? argent(somme(avecV, function (l) { return l.echange.valeur; })) : '—', 'Valeur accordée', avecOU.length ? 'over / under ' + argent(somme(avecOU, function (l) { return l.echange.overUnder; })) + ' (' + avecOU.length + ')' : avecV.length + ' inscrite(s) au livre', '', 'Seulement quand la vente inscrit sa valeur d\'échange.'));
+      /* 7 déc. : la hausse ou la baisse de la reprise contre la valeur de l'évaluateur (livre, demandes, évaluations, Torque). */
+      var hs = avecOU.filter(function (l) { return l.echange.overUnder > 0; }), bs = avecOU.filter(function (l) { return l.echange.overUnder < 0; }), net = somme(avecOU, function (l) { return l.echange.overUnder; });
+      if (avecOU.length) this.elKpis.appendChild(tuile(signeArgent(net), 'Reprise vs évaluateur', hs.length + ' hausse' + (hs.length > 1 ? 's' : '') + ' ' + signeArgent(somme(hs, function (l) { return l.echange.overUnder; })) + ' · ' + bs.length + ' baisse' + (bs.length > 1 ? 's' : '') + ' ' + signeArgent(somme(bs, function (l) { return l.echange.overUnder; })), net > 0 ? 'neg' : '', 'Valeur donnée au client − valeur de l\'évaluateur, sur ' + avecOU.length + ' échange(s) dont on connaît les deux (Livre des ventes, demandes d\'évaluation, évaluations, Torque). Positif = on a donné plus que l\'évaluateur.'));
+      else if (avecV.length) this.elKpis.appendChild(tuile(argent(somme(avecV, function (l) { return l.echange.valeur; })), 'Valeur accordée', avecV.length + ' connue(s)', '', ''));
       else this.elKpis.appendChild(tuile(argent(somme(liste, function (l) { return l.echange.cout; })), 'Coût au registre', 'valeur d\'achat des échanges', '', 'La valeur accordée n\'est presque jamais inscrite au livre : le coût au registre (ACV) la remplace.'));
     }
     var sansVente = liste.filter(function (l) { return !l.vente; }).length;
@@ -381,14 +387,14 @@
     if (!lignes.length) { this.elPar.hidden = true; return; }
     this.elPar.hidden = false;
     this.elPar.appendChild(h('div.rpo-tete', [h('h3', 'Par conseiller des ventes'), h('p.mini', { text: 'Clic sur une ligne : ses échanges seulement. Taux = échanges ÷ ventes neuves et d\'occasion de la période.' })]));
-    var tete = ['Conseiller', ['Ventes', 1], ['Échanges', 1], ['Taux', 1]].concat(mt ? [['Valeur accordée', 1], ['Over / under', 1]] : []).concat([['En stock', 1], ['Revendus', 1]]).concat(mt ? [['Profit revente', 1]] : []).concat([['Jours à la revente', 1]]);
+    var tete = ['Conseiller', ['Ventes', 1], ['Échanges', 1], ['Taux', 1]].concat(mt ? [['Évalué', 1], ['Reprise vs évaluateur', 1]] : []).concat([['En stock', 1], ['Revendus', 1]]).concat(mt ? [['Profit revente', 1]] : []).concat([['Jours à la revente', 1]]);
     var tbody = h('tbody');
     lignes.forEach(function (x) {
       var actif = f.personne === x.cle;
       tbody.appendChild(h('tr.cliquable' + (actif ? '.actif' : ''), { onclick: function () { f.personne = actif ? '' : x.cle; self.selPers.value = f.personne; self.rafraichir(); } }, [
         h('td', [h('b', { text: x.nom }), x.genre === 'inconnu' ? h('span.mini', { text: ' · à identifier' }) : null]),
         h('td.num', { text: x.ventes ? unites(x.ventes) : '—' }), h('td.num', [h('b', { text: unites(x.echanges) })]), h('td.num', { text: x.taux === null ? '—' : x.taux + ' %' })
-      ].concat(mt ? [h('td.num', { text: x.nValeur ? argent(x.valeur) : '—' }), h('td.num' + (x.overUnder > 0 ? '.neg' : ''), { text: x.nOverUnder ? argent(x.overUnder) : '—' })] : [])
+      ].concat(mt ? [h('td.num', { text: x.nEvalue ? argent(x.evalue) : '—' }), h('td.num', [h('b' + (x.overUnder > 0 ? '.neg' : (x.overUnder < 0 ? '.pos' : '')), { text: x.nOverUnder ? signeArgent(x.overUnder) : '—' }), x.nOverUnder ? h('div.mini', { text: [x.nHausse ? unites(x.nHausse) + ' hausse' + (x.nHausse > 1 ? 's' : '') + ' ' + signeArgent(x.hausse) : '', x.nBaisse ? unites(x.nBaisse) + ' baisse' + (x.nBaisse > 1 ? 's' : '') + ' ' + signeArgent(x.baisse) : ''].filter(Boolean).join(' · ') || 'pareil' }) : null])] : [])
        .concat([h('td.num', { text: x.enStock ? unites(x.enStock) + (x.joursStockMoy !== null ? ' · ' + x.joursStockMoy + ' j' : '') : '—' }),
          h('td.num', { text: (x.detail + x.gros + x.us) ? unites(x.detail) + ' détail · ' + unites(x.gros + x.us) + ' gros' : '—' })])
        .concat(mt ? [h('td.num' + (x.profit < 0 ? '.neg' : ''), { text: x.nProfit ? argent(x.profit) : '—' })] : [])
@@ -400,7 +406,7 @@
     var d = this.d, mt = d.montants;
     AMX.vider(this.elListe);
     if (!liste.length) { this.elListe.appendChild(h('div.vide', { text: 'Aucun échange pour cette période et ces filtres.' })); return; }
-    var tete = ['Date', 'Conseiller', 'Vente', 'Échange'].concat(mt ? [['Coût / valeur', 1]] : []).concat(['Devenu', ['Jours', 1]]).concat(mt ? [['Profit', 1]] : []);
+    var tete = ['Date', 'Conseiller', 'Vente', 'Échange'].concat(mt ? [['Évaluateur → reprise', 1]] : []).concat(['Devenu', ['Jours', 1]]).concat(mt ? [['Profit', 1]] : []);
     var tbody = h('tbody');
     liste.slice(0, 600).forEach(function (l) {
       var e = l.echange, v = l.vente, rv = l.revente, et = ETAT_LIB[l.etat] || ['', l.etat, 'gris'];
@@ -410,7 +416,11 @@
         h('td', { text: conseillers }),
         h('td', v ? [h('span', { text: (v.stock ? '# ' + v.stock + ' · ' : '') + (v.vehicule || '') }), h('div.mini', { text: (v.type === 'neuf' ? 'Neuf' : 'Occasion') + ' · ' + (l.lien === 'livre' ? 'échange inscrit au livre' : 'relié par le # stock') })] : [h('span.mini', { text: 'Vente non retrouvée' })]),
         h('td', [h('span', { text: (e.stock ? '# ' + e.stock + ' · ' : '') + (e.vehicule || '—') }), e.vin ? h('div.mini.mono', { text: e.vin }) : null]),
-      ].concat(mt ? [h('td.num', [h('span', { text: nb(e.valeur) ? argent(e.valeur) : argent(e.cout) }), nb(e.valeur) ? h('div.mini', { text: 'valeur accordée' + (nb(e.overUnder) ? ' · O/U ' + argent(e.overUnder) : '') }) : (nb(e.cout) ? h('div.mini', { text: 'coût au registre' }) : null)])] : [])
+      ].concat(mt ? [h('td.num', nb(e.evaluation) || nb(e.valeur) ? [
+          h('span', { text: (nb(e.evaluation) ? 'Éval. ' + argent(e.evaluation) : '') + (nb(e.evaluation) && nb(e.valeur) ? ' → ' : '') + (nb(e.valeur) ? 'Reprise ' + argent(e.valeur) : '') }),
+          nb(e.overUnder) ? h('div.mini' + (e.overUnder > 0 ? '.neg' : (e.overUnder < 0 ? '.pos' : '')), { text: (e.overUnder > 0 ? 'Hausse ' : (e.overUnder < 0 ? 'Baisse ' : 'Pareil ')) + signeArgent(e.overUnder) }) : null,
+          h('div.mini', { text: (e.evaluateur ? e.evaluateur + ' · ' : '') + (SRC_VAL[e.sourceValeurs] || e.sourceValeurs || '') + (nb(e.cout) ? ' · coût ' + argent(e.cout) : '') })]
+          : [h('span', { text: argent(e.cout) }), nb(e.cout) ? h('div.mini', { text: 'coût au registre' }) : null])] : [])
        .concat([h('td', [h('span.rpo-etat.' + et[2], { text: et[1] }), rv && rv.date ? h('div.mini', { text: jour(rv.date) + (rv.type === 'wholesale' ? ' · gros ' + (rv.marche === 'US' ? 'É.-U.' : 'Canada') : '') + (rv.venduA ? ' · ' + rv.venduA : '') }) : (l.registre ? h('div.mini', { text: (REGISTRES[l.registre.feuille] || l.registre.feuille) + ' · ' + (STATUTS[l.registre.statut] || l.registre.statut) }) : null)]),
          h('td.num' + (l.etat === 'stock' && (l.jours || 0) > LONG ? '.neg' : ''), { text: nb(l.jours) ? l.jours + ' j' : '—' })])
        .concat(mt ? [h('td.num' + (rv && rv.profit < 0 ? '.neg' : ''), [h('span', { text: rv && nb(rv.profit) ? argent(rv.profit) : '—' }), rv && rv.profitSource === 'prevu' ? h('div.mini', { text: 'prévu' }) : null])] : [])));
@@ -594,7 +604,7 @@
     } else {
       XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(parConseiller(liste, this.f.etat || this.f.q ? {} : this.ventesPar()).map(function (x) {
         var o = { Conseiller: x.nom, Ventes: x.ventes, 'Échanges': x.echanges, 'Taux (%)': x.taux, 'En stock': x.enStock, 'Plus de 45 j': x.longs, 'Revendus détail': x.detail, 'Revendus gros': x.gros + x.us, 'Jours à la revente': x.joursVenteMoy };
-        if (mt) { o['Valeur accordée'] = x.nValeur ? x.valeur : ''; o['Over / under'] = x.nOverUnder ? x.overUnder : ''; o['Coût au registre'] = x.cout; o['Profit revente'] = x.profit; }
+        if (mt) { o['Valeur évaluée'] = x.nEvalue ? x.evalue : ''; o['Reprise'] = x.nValeur ? x.valeur : ''; o['Reprise vs évaluateur'] = x.nOverUnder ? x.overUnder : ''; o['Hausses'] = x.nHausse ? x.hausse : ''; o['Baisses'] = x.nBaisse ? x.baisse : ''; o['Coût au registre'] = x.cout; o['Profit revente'] = x.profit; }
         return o;
       })), 'Par conseiller');
       XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(liste.map(function (l) {
@@ -602,7 +612,7 @@
         var o = { Concession: l.compagnie, Date: l.date, 'Source de la date': l.dateSource, Conseiller: l.conseillers.map(function (r) { return r.nom; }).join(' / '), 'Vente': v.id || '', '# stock vendu': v.stock || '', 'Véhicule vendu': v.vehicule || '',
           'Lien': l.lien === 'livre' ? 'inscrit au livre' : (l.lien === 'stock' ? '# stock' : ''), '# stock échange': e.stock, 'NIV échange': e.vin, 'Véhicule échange': e.vehicule, 'Km': e.km,
           Devenu: etat(l), Jours: l.jours, 'Revendu le': rv(l, 'date'), 'Revente': l.revente ? (l.revente.type === 'wholesale' ? 'gros ' + (l.revente.marche === 'US' ? 'É.-U.' : 'Canada') : l.revente.type) : '' };
-        if (mt) { o['Valeur accordée'] = e.valeur; o['Évaluation'] = e.evaluation; o['Over / under'] = e.overUnder; o['Coût au registre'] = e.cout; o['Prix de revente'] = rv(l, 'prix'); o['Profit revente'] = rv(l, 'profit'); o['Source du profit'] = rv(l, 'profitSource'); }
+        if (mt) { o['Valeur évaluée'] = e.evaluation; o['Reprise'] = e.valeur; o['Reprise vs évaluateur'] = e.overUnder; o['Évaluateur'] = e.evaluateur || ''; o['Source des valeurs'] = SRC_VAL[e.sourceValeurs] || e.sourceValeurs || ''; o['Coût au registre'] = e.cout; o['Prix de revente'] = rv(l, 'prix'); o['Profit revente'] = rv(l, 'profit'); o['Source du profit'] = rv(l, 'profitSource'); }
         return o;
       })), 'Échanges');
     }
@@ -733,7 +743,7 @@
       '.rpo-defile { overflow-x: auto; }',
       '.rpo-table { border: none; border-radius: 0; min-width: 640px; }',
       '.rpo-table td .mini { font-size: 12px; color: var(--encre-3); margin-top: 2px; }',
-      '.rpo-table td.neg, .rpo-table td.neg span { color: var(--rouge); }',
+      '.rpo-table td.neg, .rpo-table td.neg span { color: var(--rouge); } .rpo-table b.neg, .rpo-table .mini.neg { color: var(--rouge); } .rpo-table b.pos, .rpo-table .mini.pos { color: var(--vert-fonce, var(--vert)); }',
       '.rpo-table .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }',
       '.rpo-liste .vide { margin: 14px; }',
       '.rpo-envoi table { margin-top: 10px; } .rpo-envoi .mini { font-size: 12px; color: var(--encre-3); }',

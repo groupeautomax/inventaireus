@@ -446,82 +446,83 @@
   function clsAge(i, tranches) { return i >= tranches.length - 2 ? 'rouge' : (i >= 2 ? 'ambre' : 'vert'); }
   /* « Quoi faire » : la liste de travail (un conseil par ligne) et le suivi des prix. Une ligne = un filtre ; les nombres
      tiennent compte des autres filtres (recherche, âge…), comme les pastilles d'avant. */
+  /* 7 déc. (Maxime : « revoir le visuel de Quoi faire et Âge du stock, ce n'est pas beau ») : de grosses tuiles au lieu des
+     tableaux. Une tuile = un filtre (un 2e clic le retire) ; les nombres tiennent compte des autres filtres. */
+  function tuileFiltre(actif, clic, couleur, titre, n, lignes, titreInfo) {
+    return h('button.anu-tuile' + (couleur ? '.' + couleur : '') + (actif ? '.actif' : ''), { type: 'button', 'aria-pressed': actif ? 'true' : 'false',
+      title: titreInfo || (actif ? 'Retirer ce filtre' : 'Voir ces occasions'), onclick: clic }, [
+      h('span.anu-tuile-titre', { text: titre }),
+      h('span.anu-tuile-n', { text: AMX.fmtNombre(n) }),
+      h('span.anu-tuile-sous', lignes.filter(Boolean).map(function (l) { return h('span', typeof l === 'string' ? { text: l } : l); }))]);
+  }
   VueAnalyse.prototype.rendreQuoi = function () {
     var self = this, f = this.f, couts = voitCouts();
     AMX.vider(this.elQuoi);
     var pourA = this.filtrer('action'), pourP = this.filtrer('prix');
     var choisirA = function (code) { f.action = f.action === code ? '' : code; AMX.memo.ecrire('anu_action', f.action); self.limite = LIMITE; self.rafraichir(); };
     var choisirP = function (code) { f.prix = f.prix === code ? '' : code; self.limite = LIMITE; self.rafraichir(); };
-    var cellules = function (l, base, lib, couleur, montant) {
-      var age = moyenne(l.map(function (a) { return a.jours; })), ec = montant ? somme(l.map(function (a) { return a.ecartCible; })) : null, ct = somme(l.map(function (a) { return a.cout; }));
-      return [h('td', [nomEl(lib, couleur)]), h('td.num', { text: AMX.fmtNombre(l.length) }), h('td.opt', [partEl(base ? l.length / base * 100 : 0, couleur)]),
-        h('td.num.opt', { text: nb(age) ? Math.round(age) + ' j' : '—' }),
-        h('td.num.' + (montant && l.length ? (ec < 0 ? 'neg' : 'bleu') : 'doux'), { text: montant && l.length ? signe(ec) : '—' }),
-        couts ? h('td.num.opt.opt2', { text: ct ? argent(ct) : '—' }) : null];
+    var sous = function (l, base, montant) {
+      var age = moyenne(l.map(function (a) { return a.jours; })), ec = montant ? somme(l.map(function (a) { return a.ecartCible; })) : null, ct = couts ? somme(l.map(function (a) { return a.cout; })) : null;
+      return [(base ? Math.round(l.length / base * 100) : 0) + ' % du stock' + (nb(age) ? ' · ' + Math.round(age) + ' j en moy.' : ''),
+        montant && l.length && nb(ec) ? { text: 'Écart au prix visé : ' + signe(ec), class: ec < 0 ? 'neg' : 'bleu' } : null,
+        ct ? 'Au coût : ' + argent(ct) : null];
     };
-    var corps = [];
+    var tuiles = [];
     ACTIONS.slice().sort(function (a, b) { return a[3] - b[3]; }).forEach(function (a) {
       var l = pourA.filter(function (x) { return x.action.code === a[0]; });
       if (!l.length && f.action !== a[0]) return;
-      corps.push(ligneFiltre(f.action === a[0], function () { choisirA(a[0]); }, cellules(l, pourA.length, a[1], a[2], a[0] === 'baisser' || a[0] === 'monter')));
+      tuiles.push(tuileFiltre(f.action === a[0], function () { choisirA(a[0]); }, a[2], a[1], l.length, sous(l, pourA.length, a[0] === 'baisser' || a[0] === 'monter')));
     });
     var prix = [];
     FILTRES_PRIX.forEach(function (x) {
       var l = pourP.filter(function (a) { return testPrix(a, x[0]); });
       if (!l.length && f.prix !== x[0]) return;
-      prix.push(ligneFiltre(f.prix === x[0], function () { choisirP(x[0]); }, cellules(l, pourP.length, x[1], x[2], false)));
+      prix.push(tuileFiltre(f.prix === x[0], function () { choisirP(x[0]); }, x[2], x[1], l.length, sous(l, pourP.length, false)));
     });
-    var tete = [['Conseil', ''], ['Occ.', 'num'], ['Part', 'opt'], ['Âge moy.', 'num.opt'], ['Écart au visé', 'num'], couts ? ['Au coût', 'num.opt.opt2'] : null].filter(Boolean);
-    var ageTous = moyenne(pourA.map(function (a) { return a.jours; })), coutTous = somme(pourA.map(function (a) { return a.cout; }));
-    var pied = ligneFiltre(false, function () { if (!f.action && !f.prix) return; f.action = ''; f.prix = ''; AMX.memo.ecrire('anu_action', ''); self.limite = LIMITE; self.rafraichir(); }, [
-      h('td', { text: 'Toutes les occasions' }), h('td.num', { text: AMX.fmtNombre(pourA.length) }), h('td.opt'), h('td.num.opt', { text: nb(ageTous) ? Math.round(ageTous) + ' j' : '—' }), h('td.num.doux', { text: '' }),
-      couts ? h('td.num.opt.opt2', { text: coutTous ? argent(coutTous) : '—' }) : null]);
-    pied.title = f.action || f.prix ? 'Retirer ces filtres' : '';
-    this.elQuoi.appendChild(h('div.carte-corps', [h('div.anu-titre', [h('h3', 'Quoi faire')]),
-      h('div.anu-defile', [h('table.anu-table.anu-filtre', [
-        h('thead', [h('tr', tete.map(function (x) { return h('th' + (x[1] ? '.' + x[1] : ''), { text: x[0], title: TITRES_COL[x[0]] || '' }); }))]),
-        h('tbody', corps.length ? corps : [h('tr.anu-rien', [h('td.doux', { colspan: String(tete.length), text: 'Aucune occasion pour cette recherche.' })])]),
-        prix.length ? h('tbody.anu-suivi', [h('tr.anu-sous', [h('th', { colspan: String(tete.length), text: 'Suivi des prix' })])].concat(prix)) : null,
-        h('tfoot', [pied])].filter(Boolean))])]));
+    var filtre = f.action || f.prix;
+    var tete = h('div.anu-titre', [h('h3', 'Quoi faire'), h('span.anu-titre-n', { text: AMX.fmtNombre(pourA.length) + ' occasion' + (pourA.length > 1 ? 's' : '') }),
+      filtre ? h('button.btn.petit.fantome', { type: 'button', text: 'Tout voir', onclick: function () { f.action = ''; f.prix = ''; AMX.memo.ecrire('anu_action', ''); self.limite = LIMITE; self.rafraichir(); } }) : null].filter(Boolean));
+    this.elQuoi.appendChild(h('div.carte-corps', [tete,
+      tuiles.length ? h('div.anu-tuiles', tuiles) : h('div.doux', { text: 'Aucune occasion pour cette recherche.' }),
+      prix.length ? h('div.anu-sous-titre', { text: 'Suivi des prix' }) : null,
+      prix.length ? h('div.anu-tuiles.petites', prix) : null].filter(Boolean)));
   };
-  /* « Âge du stock » (vAuto « pricing profile ») : par tranche, le % du marché moyen contre le % visé. Une ligne = un filtre. */
+  /* « Âge du stock » : une grande barre (une couleur par tranche, cliquable) puis une tuile par tranche avec le % du marché
+     contre le % visé. */
   VueAnalyse.prototype.rendreAges = function () {
     var self = this, f = this.f, p = this.p(), couts = voitCouts();
     AMX.vider(this.elAges);
     var liste = this.filtrer('tranche');
     var choisir = function (i) { f.tranche = String(f.tranche) === String(i) ? '' : i; self.limite = LIMITE; self.rafraichir(); };
-    var clsPtm = function (ptm, cible) { var e = nb(ptm) && nb(cible) ? ptm - cible : null; return !nb(e) ? 'x' : (e > p.tolerance ? 'neg' : (e < -p.tolerance ? 'bleu' : 'pos')); };
-    var corps = p.tranches.map(function (t, i) {
-      var l = liste.filter(function (a) { return a.tranche === i; }), part = liste.length ? l.length / liste.length * 100 : 0;
-      var ptm = moyenne(l.map(function (a) { return a.ptm; })), ctm = moyenne(l.map(function (a) { return a.ctm; })), baisser = l.filter(function (a) { return a.action.code === 'baisser'; }).length;
-      return ligneFiltre(String(f.tranche) === String(i), function () { choisir(i); }, [
-        h('td', [nomEl(libTranche(i, p.tranches), clsAge(i, p.tranches))]), h('td.num', { text: AMX.fmtNombre(l.length) }), h('td', [partEl(part, clsAge(i, p.tranches))]),
-        h('td.num.' + clsPtm(ptm, t.cible), { text: pct(ptm) }), h('td.num.doux.opt', { text: pct(t.cible) }),
-        couts ? h('td.num.opt' + (nb(ctm) && ctm > p.ctmMax ? '.neg' : ''), { text: pct(ctm) }) : null,
-        h('td.num' + (baisser ? '.neg' : '.doux'), { text: baisser ? String(baisser) : '·' })]);
+    var n = liste.length;
+    var tranches = p.tranches.map(function (t, i) {
+      var l = liste.filter(function (a) { return a.tranche === i; });
+      return { i: i, t: t, l: l, part: n ? l.length / n * 100 : 0, ptm: moyenne(l.map(function (a) { return a.ptm; })), ctm: moyenne(l.map(function (a) { return a.ctm; })),
+        baisser: l.filter(function (a) { return a.action.code === 'baisser'; }).length, c: clsAge(i, p.tranches) };
     });
-    var avecPtm = liste.filter(function (a) { return nb(a.ptm); });
-    var ptmT = moyenne(avecPtm.map(function (a) { return a.ptm; })), cibleT = moyenne(avecPtm.map(function (a) { return a.cible; })), ctmT = moyenne(liste.map(function (a) { return a.ctm; }));
-    var baisserT = liste.filter(function (a) { return a.action.code === 'baisser'; }).length;
-    var pied = ligneFiltre(false, function () { if (f.tranche === '') return; f.tranche = ''; self.limite = LIMITE; self.rafraichir(); }, [
-      h('td', { text: 'Tout le stock' }), h('td.num', { text: AMX.fmtNombre(liste.length) }), h('td'),
-      h('td.num.' + clsPtm(ptmT, cibleT), { text: pct(ptmT) }), h('td.num.doux.opt', { text: pct(cibleT) }),
-      couts ? h('td.num.opt' + (nb(ctmT) && ctmT > p.ctmMax ? '.neg' : ''), { text: pct(ctmT) }) : null,
-      h('td.num' + (baisserT ? '.neg' : '.doux'), { text: baisserT ? String(baisserT) : '·' })]);
-    pied.title = f.tranche === '' ? '' : 'Retirer ce filtre';
-    var tete = [['Âge', ''], ['Occ.', 'num'], ['Part', ''], ['% du marché', 'num'], ['Visé', 'num.opt'], couts ? ['% coût', 'num.opt'] : null, ['À baisser', 'num']].filter(Boolean);
-    var j30 = liste.filter(function (a) { return nb(a.jours) && a.jours <= 30; }).length, j60 = liste.filter(function (a) { return nb(a.jours) && a.jours > 30 && a.jours <= 60; }).length, j60p = liste.length - j30 - j60;
-    var pc = function (n) { return liste.length ? Math.round(n / liste.length * 100) : 0; };
-    var det = h('details.anu-ages-det', [h('summary', [h('h3', 'Âge du stock'), h('span.anu-ages-resume', { text: liste.length ? pc(j30) + ' % à 30 j et moins · ' + pc(j60p) + ' % au-delà de 60 j' : '' })])]);
-    if (f.tranche !== '' || AMX.memo.lire('anu_ages_ouvert', '') === '1') det.open = true;
-    det.addEventListener('toggle', function () { AMX.memo.ecrire('anu_ages_ouvert', det.open ? '1' : ''); });
-    this.elAges.appendChild(h('div.carte-corps', [det]));
-    det.appendChild(h('div', [
-      h('div.anu-defile', [h('table.anu-table.anu-filtre', [h('thead', [h('tr', tete.map(function (x) { return h('th' + (x[1] ? '.' + x[1] : ''), { text: x[0], title: TITRES_COL[x[0]] || '' }); }))]), h('tbody', corps), h('tfoot', [pied])])]),
-      liste.length ? h('div.anu-repartition', { title: 'Repères : 60 à 70 % à 30 j et moins, au plus 25 % de 31 à 60 j, au plus 5 % au-delà de 60 j.' }, [
-        h('span', [h('b', { text: pc(j30) + ' %' }), ' à 30 j et moins']),
-        h('span', [h('b.' + (pc(j60) > 25 ? 'neg' : 'x'), { text: pc(j60) + ' %' }), ' de 31 à 60 j']),
-        h('span', [h('b.' + (pc(j60p) > 5 ? 'neg' : 'x'), { text: pc(j60p) + ' %' }), ' au-delà de 60 j'])]) : null].filter(Boolean)));
+    var barre = h('div.anu-age-barre', tranches.filter(function (x) { return x.l.length; }).map(function (x) {
+      return h('button.anu-age-seg.' + x.c + (String(f.tranche) === String(x.i) ? '.actif' : ''), { type: 'button', style: 'flex-grow:' + x.l.length,
+        title: libTranche(x.i, p.tranches) + ' : ' + x.l.length + ' (' + Math.round(x.part) + ' %)', onclick: function () { choisir(x.i); } },
+        [h('span', { text: x.part >= 7 ? Math.round(x.part) + ' %' : '' })]);
+    }));
+    var j30 = liste.filter(function (a) { return nb(a.jours) && a.jours <= 30; }).length, j60 = liste.filter(function (a) { return nb(a.jours) && a.jours > 30 && a.jours <= 60; }).length, j60p = n - j30 - j60;
+    var pc = function (k) { return n ? Math.round(k / n * 100) : 0; };
+    var reperes = n ? h('div.anu-reperes', { title: 'Repères : 60 à 70 % à 30 j et moins, au plus 25 % de 31 à 60 j, au plus 5 % au-delà de 60 j.' }, [
+      h('div', [h('b.pos', { text: pc(j30) + ' %' }), h('span', { text: '30 j et moins' }), h('small', { text: 'visé 60-70 %' })]),
+      h('div', [h('b.' + (pc(j60) > 25 ? 'neg' : 'pos'), { text: pc(j60) + ' %' }), h('span', { text: '31 à 60 j' }), h('small', { text: 'au plus 25 %' })]),
+      h('div', [h('b.' + (pc(j60p) > 5 ? 'neg' : 'pos'), { text: pc(j60p) + ' %' }), h('span', { text: 'au-delà de 60 j' }), h('small', { text: 'au plus 5 %' })])]) : null;
+    var tuiles = tranches.map(function (x) {
+      var ecart = nb(x.ptm) && nb(x.t.cible) ? x.ptm - x.t.cible : null;
+      var cls = !nb(ecart) ? '' : (ecart > p.tolerance ? 'neg' : (ecart < -p.tolerance ? 'bleu' : 'pos'));
+      return tuileFiltre(String(f.tranche) === String(x.i), function () { choisir(x.i); }, x.c, libTranche(x.i, p.tranches), x.l.length, [
+        Math.round(x.part) + ' % du stock',
+        nb(x.ptm) ? { text: pct(x.ptm) + ' du marché (visé ' + pct(x.t.cible) + ')', class: cls } : 'Marché : —',
+        couts && nb(x.ctm) ? { text: 'Coût : ' + pct(x.ctm) + ' du marché', class: x.ctm > p.ctmMax ? 'neg' : '' } : null,
+        x.baisser ? { text: x.baisser + ' à baisser', class: 'neg' } : null]);
+    });
+    var tete = h('div.anu-titre', [h('h3', 'Âge du stock'),
+      f.tranche !== '' ? h('button.btn.petit.fantome', { type: 'button', text: 'Tout le stock', onclick: function () { f.tranche = ''; self.limite = LIMITE; self.rafraichir(); } }) : null].filter(Boolean));
+    this.elAges.appendChild(h('div.carte-corps', [tete, n ? barre : h('div.doux', { text: 'Aucune occasion.' }), reperes, h('div.anu-tuiles.ages', tuiles)].filter(Boolean)));
   };
   VueAnalyse.prototype.rendreCies = function (liste) {
     var self = this, p = this.p(), couts = voitCouts();
@@ -834,7 +835,7 @@
     var s = document.createElement('style'); s.id = 'css-anu';
     s.textContent = [
       '.anu-haut { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; margin-bottom: 12px; }',
-      '.anu-deux { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; align-items: start; } .anu-deux > .carte { margin: 0; min-width: 0; container-type: inline-size; }',
+      '.anu-deux { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-items: start; } .anu-deux > .carte { margin: 0; min-width: 0; container-type: inline-size; }',
       '.anu-filtre .anu-barre { min-width: 36px; max-width: 120px; } @container (max-width: 610px) { .anu-filtre .opt2 { display: none; } }',
       '@media (max-width: 1100px) { .anu-deux { grid-template-columns: minmax(0, 1fr); } }',
       '.anu-filtre tbody tr[role=button], .anu-filtre tfoot tr { cursor: pointer; } .anu-filtre tbody tr[role=button]:hover, .anu-filtre tfoot tr:hover { background: var(--fond); }',
@@ -852,6 +853,18 @@
       '.anu-ligne .recherche { flex: 1 1 320px; max-width: 520px; } .anu-ligne #anu-tri { flex: 0 0 auto; width: auto; }',
       '.anu-pt { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; background: var(--encre-4); }',
       '.anu-pt.rouge { background: var(--rouge); } .anu-pt.vert { background: var(--vert); } .anu-pt.bleu { background: var(--bleu); } .anu-pt.ambre { background: var(--ambre); }',
+      '.anu-tuiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; } .anu-tuiles.petites { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); } .anu-tuiles.ages { grid-template-columns: repeat(auto-fill, minmax(125px, 1fr)); margin-top: 12px; }',
+      '.anu-tuile { all: unset; box-sizing: border-box; cursor: pointer; display: flex; flex-direction: column; gap: 4px; padding: 12px 14px 12px 16px; border: 1px solid var(--ligne); border-radius: 12px; background: var(--carte, #fff); position: relative; overflow: hidden; min-width: 0; }',
+      '.anu-tuile::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 5px; background: var(--encre-4); } .anu-tuile.rouge::before { background: var(--rouge); } .anu-tuile.ambre::before { background: var(--ambre); } .anu-tuile.vert::before { background: var(--vert); } .anu-tuile.bleu::before { background: var(--bleu); }',
+      '.anu-tuile:hover { border-color: var(--encre-4); box-shadow: 0 2px 8px rgba(20,26,31,.08); } .anu-tuile:focus-visible { outline: 2px solid var(--vert); outline-offset: 2px; } .anu-tuile.actif { background: var(--vert-clair); border-color: var(--vert); box-shadow: inset 0 0 0 1px var(--vert); }',
+      '.anu-tuile-titre { font-size: 15px; font-weight: 700; color: var(--encre); } .anu-tuile-n { font-size: 30px; font-weight: 800; line-height: 1.05; font-variant-numeric: tabular-nums; color: var(--encre); }',
+      '.anu-tuile-sous { display: flex; flex-direction: column; gap: 2px; font-size: 14px; color: var(--encre-3); } .anu-tuile-sous .neg { color: var(--rouge); font-weight: 600; } .anu-tuile-sous .bleu { color: var(--bleu); font-weight: 600; } .anu-tuile-sous .pos { color: var(--vert-fonce, var(--vert)); font-weight: 600; }',
+      '.anu-sous-titre { margin: 16px 0 8px; font-size: 14px; font-weight: 700; color: var(--encre-3); text-transform: uppercase; letter-spacing: .04em; }',
+      '.anu-titre-n { font-size: 14px; color: var(--encre-3); } .anu-titre .btn { margin-left: auto; }',
+      '.anu-age-barre { display: flex; height: 38px; border-radius: 10px; overflow: hidden; gap: 2px; background: var(--fond); }',
+      '.anu-age-seg { all: unset; cursor: pointer; display: flex; align-items: center; justify-content: center; min-width: 6px; color: #fff; font-weight: 700; font-size: 14px; background: var(--encre-4); } .anu-age-seg.vert { background: var(--vert); } .anu-age-seg.ambre { background: var(--ambre); } .anu-age-seg.rouge { background: var(--rouge); } .anu-age-seg:hover { filter: brightness(1.08); } .anu-age-seg.actif { box-shadow: inset 0 0 0 3px var(--encre); } .anu-age-seg:focus-visible { outline: 2px solid var(--encre); outline-offset: -2px; }',
+      '.anu-reperes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: 12px; } .anu-reperes > div { display: flex; flex-direction: column; } .anu-reperes b { font-size: 24px; font-weight: 800; } .anu-reperes b.neg { color: var(--rouge); } .anu-reperes b.pos { color: var(--vert-fonce, var(--vert)); } .anu-reperes span { font-size: 15px; font-weight: 600; } .anu-reperes small { font-size: 13px; color: var(--encre-3); }',
+      '@media (max-width: 640px) { .anu-tuiles, .anu-tuiles.petites, .anu-tuiles.ages { grid-template-columns: repeat(2, minmax(0, 1fr)); } .anu-tuile-n { font-size: 26px; } .anu-reperes b { font-size: 20px; } }',
       '.anu-ages-det > summary { list-style: none; cursor: pointer; display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; } .anu-ages-det > summary::-webkit-details-marker { display: none; } .anu-ages-det > summary h3 { margin: 0; } .anu-ages-det > summary h3::before { content: "▸ "; color: var(--encre-3); } .anu-ages-det[open] > summary h3::before { content: "▾ "; } .anu-ages-det[open] > summary { margin-bottom: 10px; } .anu-ages-resume { font-size: 14px; color: var(--encre-3); }',
       '.kpis.anu-kpis { margin-bottom: 14px; } .kpis.anu-kpis .kpi .valeur { font-size: 30px; line-height: 1.15; } .kpis.anu-kpis .kpi .libelle { font-size: 13px; } .kpis.anu-kpis .kpi .sous { font-size: 14px; }',
       '.kpis.anu-kpis { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); overflow: visible; } .kpis.anu-kpis .kpi { min-width: 0; } .kpis.anu-kpis .kpi:nth-child(5n) { border-right: 0; }',

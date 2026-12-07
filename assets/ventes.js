@@ -1524,6 +1524,14 @@
     carte.appendChild(h('div.rdr-pied', [h('span.sous', { text: lu ? 'Portail lu le ' + AMX.fmtDate(lu, true) : 'Portail jamais lu',
         title: 'Commandes : vendues depuis moins de ' + COMMANDES_JOURS + ' jours' + (vieilles ? ' (' + vieilles + ' plus vieilles, à vérifier, dans « Voir le détail »)' : '') + (gm.length ? ' · ' + gm.join(', ') + ' : RDR transmis dans le mois − retours en stock' : '') }),
       h('button.btn.petit.fantome#ventes-rdr-comparer', { type: 'button', text: 'Voir le détail', onclick: function (ev) { ev.stopPropagation(); ouvrirRdrGroupes(r, {}); } })]));
+    /* 7 déc. (Maxime) : un mois de RDR se compte jusqu'à 23 h 59 (heure de Montréal) son dernier jour. Un portail lu avant la fin
+       de cette journée donne un compte incomplet (Hawkesbury, novembre : lu le 30 à 11 h 19 → 19 au lieu de 26). */
+    var finP = r.periode && r.periode.fin, jourMtl = function (iso) { try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Toronto', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(iso)); } catch (e) { return String(iso || '').slice(0, 10); } };
+    var ajd = jourMtl(new Date().toISOString());
+    if (finP && finP < ajd) {
+      var tot = codes.filter(function (c) { var l = r.cies[c].lu; return !l || jourMtl(l) <= finP; });
+      if (tot.length) carte.appendChild(h('p.ventes-aide', { style: 'color:#955F10;font-weight:600', text: '⚠ Compte incomplet pour ' + tot.map(function (c) { return AMX.COMPAGNIES_TOUTES[c] || NOMS[c] || c; }).join(', ') + ' : le portail a été lu avant la fin du ' + AMX.fmtDate(finP) + ' (23 h 59, heure de Montréal). Relisez-le avec le favori pour avoir tous les RDR du mois.' }));
+    }
     return carte;
   };
   /* 3 nov. (Maxime : « les RDR démo et fleet employé comptent pour le manufacturier chez BMW, dans le compte séparé : RDR manuf.

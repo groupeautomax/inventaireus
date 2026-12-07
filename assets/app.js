@@ -853,24 +853,38 @@
     if (k === 'avis' && !params.resume) return false;   // la liste complète des avis (4 Mo) part seule
     return true;
   }
+  /* 7 déc. (vitesse) : même chose pour le petit script « lectures » (LECT_lot_) — l'Accueil y lance une quinzaine de petites
+     lectures et le navigateur n'en fait que 6 à la fois (mesuré : 5 à 7 s chacune). Seulement de petites copies : une lecture
+     lourde (NIV, listes complètes) part seule. Une demande que le petit script n'a pas rend son repli (le principal la relit). */
+  var LOT_LECT_ROUTES = /^(achatsAuto|achatsCourriels|avis|evalDemandes|importsEtat|pagesOffre|recherchesVehicule|demandes|csiAlertes|suggestions|evaluations|cfxEtat|cfEtat|exportParams|tauxUsd|concessionInfo|rabaisD2c|programmesMois|fidelite|equiteCrm|traction|saaqEtat|prixDetail|provenances|usagesSupprimes|coutsDms|torqueEtat|evaluationsUs|utilisateursOnglets|openlaneEtat|revueApple|avisReglages|parametres|journalAdmin|listeMatin|demandeReglages|leadTextos|offresGmf|transports|offresRecues|echangesEtat|videos|tauxBanques|grillesRecues|importsEtat|banqueBmw|campagnesRelance|soumissions|listesDepot|programmesAuto|catalogue)$/;
+  var LOT_LECT_MAX = 6, lotLectIndispo = false, lotLectAttente = null;
+  function lotLectPermis(params, opts) {
+    if (lotLectIndispo || opts.lot === false || !params || typeof params !== 'object') return false;
+    var k = Object.keys(params)[0];
+    if (!LOT_LECT_ROUTES.test(k || '') || params.frais || params.force || params.gz) return false;
+    if (k === 'avis' && !params.resume) return false;
+    if (k === 'evaluations' && Object.keys(params).length > 1) return false;
+    return true;
+  }
   function erreurAbandon() { var e; try { e = new DOMException('abandon', 'AbortError'); } catch (x) { e = new Error('abandon'); e.name = 'AbortError'; } return e; }
   function lotUnSeul(it) {
-    var base1 = URL_BACKEND + '?' + it.q + '&utilisateur=' + encodeURIComponent(AMX.session.courriel) + '&jeton=' + encodeURIComponent(lire(CLE.jeton)) + '&_=' + Date.now() + Math.floor(Math.random() * 1000);
+    var base1 = (it.lect ? URL_LECTURES : URL_BACKEND) + '?' + it.q + (it.lect ? '&swr=1' : '') + '&utilisateur=' + encodeURIComponent(AMX.session.courriel) + '&jeton=' + encodeURIComponent(lire(CLE.jeton)) + '&_=' + Date.now() + Math.floor(Math.random() * 1000);
     _fetch(base1, { method: 'GET', cache: 'no-store', signal: it.ctrl ? it.ctrl.signal : undefined })
       .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); })
       .then(it.ok, it.ko);
   }
-  function lotEnvoyer() {
-    var lot = lotEnAttente; lotEnAttente = null;
+  function lotEnvoyer(lect) {
+    var lot = lect ? lotLectAttente : lotEnAttente;
+    if (lect) lotLectAttente = null; else lotEnAttente = null;
     if (!lot) return;
     clearTimeout(lot.minuterie);
     var items = lot.items.filter(function (it) { return !it.fini; });
     if (!items.length) return;
-    if (items.length === 1 || lotIndispo) { items.forEach(lotUnSeul); return; }
+    if (items.length === 1 || (lect ? lotLectIndispo : lotIndispo)) { items.forEach(lotUnSeul); return; }
     var ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
     var delai = Math.max.apply(null, items.map(function (it) { return it.delai || 30000; }));
     var minuterie = ctrl ? setTimeout(function () { ctrl.abort(); }, delai) : null;
-    var url = URL_BACKEND + '?lot=' + encodeURIComponent(JSON.stringify(items.map(function (it) { return it.q; }))) + '&utilisateur=' + encodeURIComponent(AMX.session.courriel) + '&jeton=' + encodeURIComponent(lire(CLE.jeton)) + '&_=' + Date.now() + Math.floor(Math.random() * 1000);
+    var url = (lect ? URL_LECTURES : URL_BACKEND) + '?lot=' + encodeURIComponent(JSON.stringify(items.map(function (it) { return it.q; }))) + (lect ? '&swr=1' : '') + '&utilisateur=' + encodeURIComponent(AMX.session.courriel) + '&jeton=' + encodeURIComponent(lire(CLE.jeton)) + '&_=' + Date.now() + Math.floor(Math.random() * 1000);
     _fetch(url, { method: 'GET', cache: 'no-store', signal: ctrl ? ctrl.signal : undefined })
       .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); })
       .then(function (t) {
@@ -878,7 +892,7 @@
         var d = null; try { d = JSON.parse(t); } catch (e) { d = null; }
         if (!d || d.ok !== true || !Array.isArray(d.lot) || d.lot.length !== items.length) {
           // Script d'avant (ou réponse inattendue) : chacune repart seule, plus de lot pour cette session de page.
-          if (!(d && d.refuse)) lotIndispo = true;
+          if (!(d && d.refuse)) { if (lect) lotLectIndispo = true; else lotIndispo = true; }
           items.forEach(lotUnSeul); return;
         }
         items.forEach(function (it, i) { if (typeof d.lot[i] === 'string') it.ok(d.lot[i]); else lotUnSeul(it); });
@@ -888,12 +902,18 @@
       });
   }
   // Renvoie une promesse du TEXTE de la réponse, comme fetch().text() pour une demande seule.
-  function lotAjouter(q, ctrl, delai) {
+  function lotAjouter(q, ctrl, delai, lect) {
     return new Promise(function (ok, ko) {
-      var it = { q: q, ctrl: ctrl, delai: delai, fini: false };
+      var it = { q: q, ctrl: ctrl, delai: delai, fini: false, lect: !!lect };
       it.ok = function (t) { if (it.fini) return; it.fini = true; ok(t); };
       it.ko = function (e) { if (it.fini) return; it.fini = true; ko(e); };
       if (ctrl && ctrl.signal) ctrl.signal.addEventListener('abort', function () { it.ko(erreurAbandon()); });
+      if (lect) {
+        if (!lotLectAttente) lotLectAttente = { items: [], minuterie: setTimeout(function () { lotEnvoyer(true); }, LOT_FENETRE_MS) };
+        lotLectAttente.items.push(it);
+        if (lotLectAttente.items.length >= LOT_LECT_MAX) lotEnvoyer(true);
+        return;
+      }
       if (!lotEnAttente) lotEnAttente = { items: [], minuterie: setTimeout(lotEnvoyer, LOT_FENETRE_MS) };
       lotEnAttente.items.push(it);
       if (lotEnAttente.items.length >= LOT_MAX) lotEnvoyer();
@@ -951,7 +971,7 @@
       var minuterie = ctrl ? setTimeout(function () { ctrl.abort(); }, delai) : null;
       var fin = function () { if (minuterie) clearTimeout(minuterie); };
       // 9 nov. (vitesse, A) : une petite demande peut partir avec d'autres en un seul envoi (lotAjouter) ; la réponse est la même.
-      var texte = enLot ? lotAjouter(q, ctrl, delai) : _fetch(base + '&_=' + Date.now() + Math.floor(Math.random() * 1000), { method: 'GET', cache: 'no-store', signal: ctrl ? ctrl.signal : undefined }).then(function (r) {
+      var texte = enLot ? lotAjouter(q, ctrl, delai, lectures) : _fetch(base + '&_=' + Date.now() + Math.floor(Math.random() * 1000), { method: 'GET', cache: 'no-store', signal: ctrl ? ctrl.signal : undefined }).then(function (r) {
         if (!r.ok) throw new Error('HTTP ' + r.status);
         return r.text();
       });
@@ -972,7 +992,7 @@
       var lancer = function () {
         if (fini || restants <= 0) return;
         restants--; enVol++;
-        var delai = premiere ? delaiPremier : delaiRelance, enLot = premiere && lotPermis(params, opts); premiere = false;
+        var delai = premiere ? delaiPremier : delaiRelance, enLot = premiere && (lectures ? lotLectPermis(params, opts) : lotPermis(params, opts)); premiere = false;
         unAppel(delai, enLot).then(function (d) {
           if (fini) return;
           fini = true; if (secours) clearTimeout(secours);
@@ -1295,9 +1315,6 @@
       /* 4 nov. : les échanges de neufs vivent dans Inventaire › Neufs (bulle « Échanges », Ste-Marie et Hawkesbury). L'entrée
          reste, hors des menus, pour la clé de rôle 'vente/echanges' (Admin, Onglets.gs) et AMX.voitOnglet. */
       { id: 'echanges', titre: 'Échanges de neufs', de: 'inventaire', onglet: 'neufs', fixes: { onglet: 'echanges' }, horsMenu: function () { return true; } },
-      { id: 'recherche', titre: 'Recherche de véhicule', de: 'rechercheVehicule', onglet: '', icone: 'recherche', couleur: 'violet', ouvrir: 'Chercher un véhicule avec Einstein', desc: 'Décrivez le véhicule voulu : Einstein crée la recherche et la relit chaque jour partout — concessionnaires, sites d\'annonces, encans et nos inventaires.', visible: function () { return !!(AMX.rechercheVehicule && AMX.rechercheVehicule.peutVoir()); }, compteur: function () { return AMX.rechercheVehicule ? AMX.rechercheVehicule.compteur() : ''; } },   /* 16 nov. : recherche continue avec Einstein (recherche-vehicule.js, RechercheVehicule.gs) */
-      { id: 'resultats', titre: 'Résultats', de: 'resultat', icone: 'resultat', couleur: 'sarcelle', desc: 'Les profits par période : É.-U., wholesale Canada et neufs, lus dans les Livres des ventes.', vues: [{ id: 'us', titre: 'É.-U.' }, { id: 'can', titre: 'Wholesale Canada' }, { id: 'neuf', titre: 'Neufs' }] },
-      { id: 'kpi', titre: 'KPI', de: 'kpi', icone: 'resultat', couleur: 'ambre', desc: 'Le tableau de bord du Groupe : le réel contre le budget, l\'année précédente et le composite.', vues: [{ id: 'sommaire', titre: 'Sommaire' }, { id: 'indicateurs', titre: 'Indicateurs' }, { id: 'departements', titre: 'Départements' }] },   /* 22 oct. : le tableau de bord KPI du Groupe (Réalisés et états financiers lus dans les Drive partagés, kpi.js) */
       /* 29 oct. : Location LMB, réservé au propriétaire (lmb.js, Lmb.gs). 3 nov. (Maxime : « fais apparaître LMB comme une
          autre entité distincte, comme une concession ») : dans la nouvelle interface, on y va par le choix de concession
          du haut (« Location LMB ») ; l'onglet ne paraît plus dans les menus (`horsMenu`). */
@@ -1319,6 +1336,9 @@
          de rôle 'inventaire/marcheregion' (Admin, Onglets.gs, AMX.voitOnglet) : c'est elle qui ouvre ce panneau de l'évaluation. */
       { id: 'marcheregion', titre: 'Marché par région', de: 'marcheregion', onglet: '', parent: 'occasion', icone: 'resultat', couleur: 'sarcelle', horsMenu: function () { return true; }, desc: 'Dans l\'évaluation d\'un véhicule : l\'encan, le prix attendu par concession, le prix dans le temps et la saison.' },   /* 17 nov. : S83B4F8D1F5 (marche-region.js, MarcheRegion.gs) */
       { id: 'achat', titre: 'Fiche d\'achat', de: 'achat', onglet: '', parent: 'occasion', icone: 'achat', couleur: 'ambre', desc: 'Inscrire un achat ou un échange : le véhicule entre au registre et suit partout.' },
+      /* 7 déc. (Maxime) : « Recherche de véhicule » et « Opportunités d'achat » vont dans Occasion (clés de rôle gardées). */
+      { id: 'recherche', titre: 'Recherche de véhicule', de: 'rechercheVehicule', onglet: '', parent: 'occasion', cle: 'vente/recherche', icone: 'recherche', couleur: 'violet', ouvrir: 'Chercher un véhicule avec Einstein', desc: 'Décrivez le véhicule voulu : Einstein crée la recherche et la relit chaque jour partout — concessionnaires, sites d\'annonces, encans et nos inventaires.', visible: function () { return !!(AMX.rechercheVehicule && AMX.rechercheVehicule.peutVoir()); }, compteur: function () { return AMX.rechercheVehicule ? AMX.rechercheVehicule.compteur() : ''; } },   /* 16 nov. : recherche continue avec Einstein (recherche-vehicule.js, RechercheVehicule.gs) */
+      { id: 'opportunites', titre: 'Opportunités d\'achat', de: 'outils', onglet: 'opportunites', parent: 'occasion', cle: 'outils/opportunites', icone: 'recherche', couleur: 'bleu', desc: 'Les véhicules à vendre au Canada au prix de gros ou moins, transport compris.' },   /* 24 oct. : Occasions.gs */
       /* 10 nov. (Maxime : « un rapport par concession pour les échanges chaque semaine par conseiller des ventes, et un rapport pour
          les acheteurs ») : rapports-occasion.js, RapportsOccasion.gs ; le courriel du lundi se règle sur la page. */
       { id: 'rapportsocc', titre: 'Rapports', de: 'rapportsocc', parent: 'occasion', icone: 'resultat', couleur: 'sarcelle', desc: 'Les échanges par conseiller des ventes, les achats par acheteur, et les échanges haussés après l\'évaluation.',
@@ -1402,6 +1422,9 @@
        détail ») : comptabilite.js, Recevables.gs. Comptabilité, direction et administrateurs (AMX.recevables.peutVoir). */
     { id: 'compta', titre: 'Comptabilité', court: 'Compta', icone: 'resultat', ordre: 47, onglets: [
       { id: 'menu', titre: 'Comptabilité', hub: true, racine: true, icone: 'resultat', desc: 'Ce que les manufacturiers nous doivent : les primes et les incitatifs refusés, en attente ou à réclamer, par concession.' },
+      /* 7 déc. (Maxime : « mettre Résultat et KPI dans Comptabilité ») : clés de rôle gardées (vente/resultats, vente/kpi). */
+      { id: 'resultats', titre: 'Résultats', de: 'resultat', cle: 'vente/resultats', icone: 'resultat', couleur: 'sarcelle', desc: 'Les profits par période : É.-U., wholesale Canada et neufs, lus dans les Livres des ventes.', vues: [{ id: 'us', titre: 'É.-U.' }, { id: 'can', titre: 'Wholesale Canada' }, { id: 'neuf', titre: 'Neufs' }] },
+      { id: 'kpi', titre: 'KPI', de: 'kpi', cle: 'vente/kpi', icone: 'resultat', couleur: 'ambre', desc: 'Le tableau de bord du Groupe : le réel contre le budget, l\'année précédente et le composite.', vues: [{ id: 'sommaire', titre: 'Sommaire' }, { id: 'indicateurs', titre: 'Indicateurs' }, { id: 'departements', titre: 'Départements' }] },   /* 22 oct. : le tableau de bord KPI du Groupe (Réalisés et états financiers lus dans les Drive partagés, kpi.js) */
       { id: 'recevables', titre: 'Recevables manufacturier', de: 'recevables', onglet: '', icone: 'resultat', couleur: 'rouge', ouvrir: 'Voir les refus à régler',
         desc: 'Les primes PARC (flotte) et les incitatifs au détail refusés par GM et pas encore payés, classés par type de refus, avec ce qu\'il faut faire. En rouge : plus de 30 jours.',
         visible: function () { return !!(AMX.recevables && AMX.recevables.peutVoir()); },
@@ -1416,7 +1439,6 @@
       { id: 'eblock', titre: 'Fiches eBlock', de: 'outils', onglet: 'eblock', parent: 'import', icone: 'voiture', couleur: 'bleu', desc: 'Les fiches descriptives des achats eBlock : rapport d\'état, dommages, photos.' },
       { id: 'openlane', titre: 'Valeurs OpenLane', de: 'outils', onglet: 'openlane', parent: 'import', icone: 'resultat', couleur: 'violet', desc: 'Les ventes et la prévision de gros OpenLane pour nos véhicules.' },
       { id: 'd2c', titre: 'Import D2C', de: 'outils', onglet: 'd2c', parent: 'import', icone: 'rafraichir', couleur: 'sarcelle', desc: 'L\'inventaire que D2C Media reçoit du DMS : neufs, occasions, km et CARFAX.' },
-      { id: 'opportunites', titre: 'Opportunités d\'achat', de: 'outils', onglet: 'opportunites', icone: 'recherche', couleur: 'bleu', desc: 'Les véhicules à vendre au Canada au prix de gros ou moins, transport compris.' },   /* 24 oct. : Occasions.gs */
       /* 4 nov. (Maxime : « il faut que l'onglet liste et audit et vérification excel soit ensemble dans outils et on peut
          l'appeler audit ») : une page de choix. « Listes et audits » quitte Inventaire mais garde sa clé de rôle
          « inventaire/listes » (`cle`) : mêmes droits sur le site, dans l'app (Audit) et au serveur (Onglets.gs). */
@@ -1516,6 +1538,10 @@
   AMX.voitOnglet = function (tuile, onglet) {
     var s = AMX.sections[tuile]; if (!s || !s.tuile) return true;
     var o = (s.onglets || []).filter(function (x) { return x.id === onglet; })[0];
+    if (!o) {   /* 7 déc. : un onglet déplacé dans une autre tuile garde sa clé (« outils/opportunites ») */
+      var cle = tuile + '/' + onglet;
+      Object.keys(AMX.sections).some(function (k) { var t = AMX.sections[k]; if (!t || !t.tuile) return false; o = (t.onglets || []).filter(function (x) { return x.cle === cle; })[0]; return !!o; });
+    }
     return o ? o.visible() : false;
   };
   /* Les onglets d'une tuile qui paraissent dans les menus (sous-barre, barre de gauche, Accueil) : visibles, pas les
@@ -1813,6 +1839,10 @@
     if (r.section === 'outils' && /^(ressources|rh|embauches|employes|sstrh)$/.test(r.onglet)) { AMX.aller('rh', { ressources: 'ressources', rh: 'documents', embauches: 'embauches', employes: 'employes', sstrh: 'sst' }[r.onglet], r.params); return; }
     // 4 nov. : « Listes et audits » a quitté Inventaire — Outils › Audit.
     if (r.section === 'inventaire' && r.onglet === 'listes') { AMX.aller('outils', 'listes', r.params); return; }
+    // 7 déc. : Recherche de véhicule et Opportunités d'achat → Occasion ; Résultats et KPI → Comptabilité.
+    if (r.section === 'vente' && r.onglet === 'recherche') { AMX.aller('inventaire', 'recherche', r.params); return; }
+    if (r.section === 'outils' && r.onglet === 'opportunites') { AMX.aller('inventaire', 'opportunites', r.params); return; }
+    if (r.section === 'vente' && /^(resultats|kpi)$/.test(r.onglet)) { AMX.aller('compta', r.onglet, r.params); return; }
     // 3 nov. : « Évaluations demandées » a quitté Vente — Inventaire › Occasion › Évaluation (vue « Mes demandes » pour le
     // représentant). Les liens des courriels et textos déjà envoyés (DemandesEval.gs) passent par ici.
     // 4 nov. : « Échanges de neufs » a quitté Vente — la bulle « Échanges » d'Inventaire › Neufs.

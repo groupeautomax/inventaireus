@@ -444,8 +444,9 @@
     var btnDeposer = h('button.btn.primaire', { type: 'button', html: (I.plus || '') + '<span>Déposer une liste</span>', onclick: function () { self.choisirFichier(); } });
     var btnColler = h('button.btn', { type: 'button', text: 'Coller une liste', onclick: function () { self.collerListe(); } });
     var peut = d ? d.peutDeposer : true;
-    this.el.appendChild(h('div.entete-page', [h('div', [h('h1', 'Listes et audits'), h('p', { text: 'Déposez une liste de véhicules (PDF, Excel, CSV) : ScanAutomax dit où est chacun. Choisissez-la ensuite dans l\'app pour l\'audit sur le terrain.' })]),
-      h('div.actions', peut ? [btnColler, btnDeposer] : [])]));
+    var btnReleve = h('button.btn.primaire#lst-nouveau-releve', { type: 'button', html: (I.scan || I.plus || '') + '<span>Relevé à partir de rien</span>', onclick: function () { self.nouveauReleve(); } });
+    this.el.appendChild(h('div.entete-page', [h('div', [h('h1', 'Listes et audits'), h('p', { text: 'Déposez une liste de véhicules (PDF, Excel, CSV) ou partez de rien : scannez le lot, ScanAutomax dit où est chacun et ce qui manque.' })]),
+      h('div.actions', peut ? [btnColler, btnDeposer, btnReleve] : [])]));
     var cies = h('div.barre-cies');
     AMX.barreConcessions(cies, { domaine: 'inventaire', valeur: this.compagnie, onchange: function (c) { self.compagnie = c; self.rendre(); } });
     this.el.appendChild(cies);
@@ -623,17 +624,18 @@
     ];
     if (L.peutEcrire) menu.push(h('button.btn.fantome', { type: 'button', text: 'Renommer', onclick: function () { self.renommer(); } }));
     if (L.peutSupprimer) menu.push(h('button.btn.fantome.danger', { type: 'button', text: 'Supprimer', onclick: function () { self.supprimer(); } }));
-    var sous = [nomCie(li.compagnie), li.type === 'plan' ? 'plan de financement' : 'liste', li.fichier, 'déposée le ' + date(li.deposeLe) + ' par ' + personne(li.deposePar)].filter(Boolean).join(' · ');
+    var sous = [nomCie(li.compagnie), li.type === 'plan' ? 'plan de financement' : (li.type === 'releve' ? 'relevé du lot' : 'liste'), li.fichier, 'déposée le ' + date(li.deposeLe) + ' par ' + personne(li.deposePar)].filter(Boolean).join(' · ');
     this.el.appendChild(h('div.entete-page', [h('div', [h('p.lst-retour', [h('a', { href: AMX.lien('listes', '', {}), text: '← Toutes les listes' })]), h('h1', { text: li.nom }), h('p', { text: sous })]), h('div.actions', menu)]));
     var infos = [['Concessionnaire', e.concessionnaire], ['Prêteur', e.preteur], ['Date d\'audit', e.dateAudit], ['Auditeur', e.auditeur], ['Contact', e.contact]].filter(function (x) { return x[1]; });
     if (infos.length) this.el.appendChild(h('div.lst-infos.carte', infos.map(function (x) { return h('div', [h('span', { text: x[0] }), h('b', { text: x[1] })]); })));
+    if (li.type === 'releve') { if (L.peutEcrire) this.el.appendChild(this.boiteScan()); }
     // Chiffres clés = filtres
     var kpi = function (cle, valeur, libelle, cls, sousTxt) {
       return h('div.kpi' + (cls ? '.' + cls : '') + (self.filtre === cle ? '.actif' : ''), { role: 'button', tabindex: '0', 'data-filtre': cle, onclick: function () { self.filtre = self.filtre === cle ? '' : cle; self.rendreListe(); } },
         [h('div.valeur', { text: String(valeur) }), h('div.libelle', { text: libelle }), sousTxt ? h('div.sous', { text: sousTxt }) : null]);
     };
     var kpis = h('div.kpis.lst-kpis', [
-      kpi('', r.total, 'Véhicules', '', li.type === 'plan' ? 'sur la liste du prêteur' : 'sur la liste'),
+      kpi('', r.total, 'Véhicules', '', li.type === 'plan' ? 'sur la liste du prêteur' : (li.type === 'releve' ? 'scannés au relevé' : 'sur la liste')),
       kpi('stock', r.stock, 'En stock', ''),
       kpi('service', r.service, 'Au service', ''),
       kpi('demo', r.demo, 'Démos', ''),
@@ -643,7 +645,9 @@
       kpi('introuvable', r.introuvable, 'Introuvables', r.introuvable ? 'alerte' : ''),
       kpi('vus', r.vus, 'Vus à l\'audit', '', r.vus + ' / ' + r.total + (li.auditLe ? ' · ' + date(li.auditLe) : ''))
     ]);
+    if (li.type === 'releve') kpis.appendChild(kpi('manquants', this.manquants().length, 'Pas scannés', this.manquants().length ? 'attention' : '', 'à l\'inventaire, pas vus au lot'));
     this.el.appendChild(kpis);
+    if (li.type === 'releve' && this.filtre === 'manquants') { this.el.appendChild(this.carteManquants()); this.elTable = h('div'); return; }
     // Barre : recherche + filtres + état des sources
     var inp = h('input.saisie#lst-recherche', { type: 'search', placeholder: 'NIV, # stock, modèle…', value: this.recherche });
     inp.addEventListener('input', AMX.debounce(function () { self.recherche = inp.value; self.rendreTable(); }, 150));
@@ -653,7 +657,10 @@
     this.elTable = h('div.carte.lst-rapport');
     this.el.appendChild(this.elTable);
     this.rendreTable();
-    this.el.appendChild(h('p.mini.lst-note', { text: 'L\'audit sur le terrain se fait dans l\'app ScanAutomax : Audit › Une liste déposée › ' + li.nom + '. Chaque NIV scanné revient ici dans la colonne Audit.' }));
+    if (li.type === 'releve') this.el.appendChild(this.carteManquants(true));
+    this.el.appendChild(h('p.mini.lst-note', { text: li.type === 'releve'
+      ? 'Scannez ici (caméra ou douchette) ou dans l\'app ScanAutomax : Audit › Une liste déposée › ' + li.nom + '. Chaque NIV scanné s\'ajoute au relevé.'
+      : 'L\'audit sur le terrain se fait dans l\'app ScanAutomax : Audit › Une liste déposée › ' + li.nom + '. Chaque NIV scanné revient ici dans la colonne Audit.' }));
   };
   Listes.prototype.rendreTable = function () {
     var self = this, L = this.liste, lignes = this.lignesVisibles().slice();
@@ -679,6 +686,101 @@
       ]);
     });
     this.elTable.appendChild(h('div.carte-corps.lst-defile', [h('table.tableau#lst-rapport', [h('thead', [h('tr', [h('th.num', '#'), h('th', 'NIV · véhicule'), h('th', 'Liste'), h('th', 'Où il est selon ScanAutomax'), h('th', 'Audit')])]), h('tbody', corps)])]));
+  };
+  /* ---------- Relevé à partir de rien (8 déc.) ---------- */
+  Listes.prototype.nouveauReleve = function () {
+    var self = this, cie = this.compagnie || AMX.maConcession && AMX.maConcession() || '';
+    var inp = h('input.saisie', { type: 'text', maxlength: 100, value: 'Relevé du ' + AMX.fmtDate(aujourdhui()) });
+    var choix = h('div.barre-cies');
+    AMX.barreConcessions(choix, { domaine: 'inventaire', valeur: cie, garder: false, onchange: function (c) { cie = c; } });
+    AMX.modale({ titre: 'Relevé de l\'inventaire à partir de rien', corps: h('div', [
+      h('p.mini', { text: 'On part d\'une liste vide : chaque véhicule scanné sur le lot s\'y ajoute. ScanAutomax dit ensuite où est chacun, et ce qui est à l\'inventaire mais n\'a pas été scanné.' }),
+      h('label.champ', [h('span', 'Nom'), inp]), h('div.champ', [h('span', 'Concession'), choix])]),
+      boutons: [{ texte: 'Annuler' }, { texte: 'Commencer le relevé', classe: 'primaire', action: function () {
+        if (!cie) { AMX.toast('Choisissez la concession.', 'erreur'); return false; }
+        return ecrire({ action: 'listeDeposer', type: 'releve', nom: inp.value, compagnie: cie, lignes: [] }).then(function (r) {
+          cache.quand = 0; AMX.toast('Relevé commencé : scannez les véhicules.', 'ok'); AMX.aller('listes', '', { id: r.liste.id });
+        }, function (e) { AMX.toast('Relevé non créé : ' + AMX.erreurTexte(e), 'erreur', 8000); return false; });
+      } }] });
+  };
+  Listes.prototype.boiteScan = function () {
+    var self = this, L = this.liste;
+    var inp = h('input.saisie.niv#lst-scan', { type: 'text', placeholder: 'NIV (17 caractères) — scanner ou taper, puis Entrée', autocomplete: 'off', spellcheck: 'false' });
+    var etat = h('div.mini#lst-scan-etat', { text: this.etatScan || '' });
+    this.fileScan = this.fileScan || [];
+    var ajouter = function () {
+      var vins = vinsDansTexte(inp.value).concat(vinDe(inp.value) ? [vinDe(inp.value)] : []).filter(function (v, i, a) { return a.indexOf(v) === i; });
+      if (!vins.length) { if (inp.value.trim()) { etat.textContent = 'Pas un NIV de 17 caractères.'; etat.className = 'mini lst-scan-ko'; } return; }
+      inp.value = '';
+      var deja = {}; L.lignes.forEach(function (l) { if (l.vin) deja[l.vin] = true; });
+      vins.forEach(function (v) { if (!deja[v] && self.fileScan.indexOf(v) < 0) self.fileScan.push(v); });
+      var dup = vins.filter(function (v) { return deja[v]; });
+      etat.textContent = dup.length && dup.length === vins.length ? 'Déjà au relevé : ' + dup.join(', ') : 'Ajout de ' + pluriel(vins.length - dup.length, 'véhicule') + '…';
+      etat.className = 'mini';
+      self.envoyerScans();
+    };
+    inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); ajouter(); } });
+    inp.addEventListener('change', function () { if (vinDe(inp.value)) ajouter(); });
+    setTimeout(function () { if (!self.detruit) inp.focus(); }, 50);
+    return h('div.carte.lst-scan', [h('div.carte-entete', [h('h2', ['Scanner le lot', h('span.sous', { text: pluriel(L.lignes.length, 'véhicule') + ' au relevé' })])]),
+      h('div.carte-corps', [inp, etat])]);
+  };
+  Listes.prototype.envoyerScans = function () {
+    var self = this, L = this.liste;
+    if (this.envoiEnCours || !this.fileScan || !this.fileScan.length || !L) return;
+    var lot = this.fileScan.splice(0, 50), id = L.liste.id, le = new Date().toISOString();
+    this.envoiEnCours = true;
+    ecrire({ action: 'listeAudit', id: id, source: 'site', vus: lot.map(function (v) { return { vin: v, le: le }; }) }).then(function () {
+      return chargerUne(id);
+    }).then(function (d) {
+      self.envoiEnCours = false;
+      if (self.detruit || !self.liste || self.liste.liste.id !== id) return;
+      self.liste = d; self.calculer(); cache.quand = 0;
+      var der = d.lignes.filter(function (l) { return l.vin === lot[lot.length - 1]; })[0];
+      self.etatScan = '✓ ' + lot[lot.length - 1] + (der && der._ou ? ' — ' + ((CATS[der._ou.cat] || {}).libelle || '') + (der._ou.texte ? ' · ' + der._ou.texte : '') : '');
+      self.rendreListe(); self.sauverRapport();
+      if (self.fileScan.length) self.envoyerScans();
+    }, function (e) {
+      self.envoiEnCours = false;
+      self.fileScan = lot.concat(self.fileScan);
+      self.etatScan = 'Pas enregistré (' + AMX.erreurTexte(e) + ') — nouvel essai au prochain scan.';
+      var el = document.getElementById('lst-scan-etat'); if (el) { el.textContent = self.etatScan; el.className = 'mini lst-scan-ko'; }
+    });
+  };
+  /* Ce qui est à l'inventaire de la concession (occasions au lot, neufs en stock) mais pas au relevé. */
+  Listes.prototype.manquants = function () {
+    var L = this.liste, idx = this.idx; if (!L || !idx || !idx.parVin) return [];
+    var cie = L.liste.compagnie, auRel = {};
+    L.lignes.forEach(function (l) { if (l.vin) { auRel[l.vin] = true; auRel['8:' + l.vin.slice(-8)] = true; } });
+    var out = [], vus = {};
+    Object.keys(idx.parVin).forEach(function (vin) {
+      if (vus[vin] || auRel[vin] || auRel['8:' + vin.slice(-8)]) return;
+      var items = idx.parVin[vin] || [];
+      // Occasions au lot = « En stock » ou « Acheté » (pas en route, pas vendues), dans n'importe quel registre.
+      var u = items.filter(function (it) { return it.src.id === 'usage' && (!cie || it.cie === cie) && /^(stock|achete)$/.test(String(it.x.statut || '')); })[0];
+      var n = items.filter(function (it) {
+        if (it.src.id !== 'neuf' || (cie && it.cie !== cie)) return false;
+        var x = it.x, st = norm(x.statutLibelle || x.statut || '');
+        return !x.sortiLe && !/TRANSIT|COMMANDE/.test(st) && !/livre|vendu-constructeur/.test(String(x.indisponible || ''));
+      }).sort(function (a, b) { return (a.x.origine === 'constructeur' ? 1 : 0) - (b.x.origine === 'constructeur' ? 1 : 0); })[0];
+      var it = u || n; if (!it) return;
+      vus[vin] = true;
+      var x = it.x;
+      out.push({ vin: vin, stock: x.stock || '', genre: u ? 'Occasion' : 'Neuf', vehicule: x.modele ? [x.annee, x.marque, x.modele].filter(Boolean).join(' ') : (x.vehicule || ''),
+        statut: u ? ((AMX.statut ? AMX.statut(x.statut, x._feuille).libelle : x.statut) + ' · ' + (AMX.inventaire && AMX.inventaire.nomFeuille ? AMX.inventaire.nomFeuille(x._feuille) : x._feuille)) : (x.statutLibelle || x.statut || '') + (x.origine === 'constructeur' ? ' (manufacturier)' : ''),
+        lieu: (x.marquage && x.marquage.localisation) || x.emplacement || '' });
+    });
+    return out.sort(function (a, b) { return a.genre.localeCompare(b.genre) || String(a.stock).localeCompare(String(b.stock)); });
+  };
+  Listes.prototype.carteManquants = function (replie) {
+    var self = this, m = this.manquants();
+    var corps = m.length ? h('div.carte-corps.lst-defile', [h('table.tableau#lst-manquants', [h('thead', [h('tr', [h('th', 'NIV · véhicule'), h('th', '# stock'), h('th', 'Genre'), h('th', 'Statut chez nous'), h('th', 'Lieu')])]),
+      h('tbody', m.map(function (x) { return h('tr', [h('td', [h('div.mono.lst-vin', { text: x.vin }), h('div.mini', { text: x.vehicule })]), h('td', { text: x.stock || '—' }), h('td', { text: x.genre }), h('td', { text: x.statut }), h('td', { text: x.lieu || '' })]); }))])])
+      : h('div.carte-corps', [h('p.mini', { text: 'Rien ne manque : tout ce qui est à l\'inventaire de ' + nomCie(this.liste.liste.compagnie) + ' a été scanné.' })]);
+    var titre = h('h2', ['Comparaison avec l\'inventaire', h('span.sous', { text: pluriel(m.length, 'véhicule') + ' à l\'inventaire, pas scanné' + (m.length > 1 ? 's' : '') + ' — occasions au lot et neufs en stock de ' + nomCie(this.liste.liste.compagnie) })]);
+    var exp = m.length ? h('button.btn.fantome.petit', { type: 'button', html: I.telecharger + '<span>Exporter</span>', onclick: function () { self.exporter(); } }) : null;
+    if (replie) return h('details.carte.lst-comparaison', [h('summary.carte-entete', [titre, exp]), corps]);
+    return h('div.carte.lst-comparaison', [h('div.carte-entete', [titre, exp]), corps]);
   };
   Listes.prototype.marquerVu = function (l, vu) {
     var self = this, L = this.liste;
@@ -722,7 +824,11 @@
       return row;
     });
     var wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'Rapport');
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows.length ? rows : [{ '#': '' }]), 'Rapport');
+    if (L.liste.type === 'releve') {
+      var m = this.manquants().map(function (x) { return { 'NIV': x.vin, 'Véhicule': x.vehicule, '# stock': x.stock, 'Genre': x.genre, 'Statut chez nous': x.statut, 'Lieu': x.lieu }; });
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(m.length ? m : [{ 'NIV': '' }]), 'Pas scannés');
+    }
     XLSX.writeFile(wb, 'liste-' + String(L.liste.id).toLowerCase() + '-' + aujourdhui() + '.xlsx');
     AMX.toast('Export Excel — ' + pluriel(rows.length, 'véhicule'), 'ok');
   };
@@ -773,6 +879,11 @@
       '.lst-note { margin-top: 8px; }',
       'button.lien { background: none; border: none; padding: 0; color: var(--vert); cursor: pointer; font: inherit; }',
       '.lst-choix-cie { margin-bottom: 0; }',
+      '.lst-scan input { font-size: 18px; padding: 12px 14px; max-width: 560px; width: 100%; font-family: "IBM Plex Mono", ui-monospace, monospace; letter-spacing: .04em; }',
+      '.lst-scan .mini { margin-top: 8px; font-size: 13px; }',
+      '.lst-scan-ko { color: var(--rouge) !important; font-weight: 600; }',
+      'details.lst-comparaison > summary { cursor: pointer; list-style: none; }',
+      'details.lst-comparaison > summary::-webkit-details-marker { display: none; }',
       '@media (max-width: 700px) { .lst-sources { margin-left: 0; } .lst-depot { padding: 16px; } }'
     ].join('\n');
     document.head.appendChild(s);

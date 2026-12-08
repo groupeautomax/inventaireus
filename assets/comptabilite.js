@@ -67,7 +67,7 @@
     AMX.vider(conteneur);
     var page = h('div.page.rec-page'); conteneur.appendChild(page);
     page.appendChild(h('div.entete-page', [h('div', [h('h1', 'Recevables manufacturier'),
-      h('p.rec-intro', { text: 'Ce que GM nous doit et n\'a pas payé : les primes PARC (flotte) et les incitatifs au détail refusés. Un refus disparaît dès qu\'il est payé ou accepté. En rouge : plus de 30 jours.' })])]));
+      h('p.rec-intro', { text: 'Ce que le manufacturier nous doit et n\'a pas payé : GM (primes PARC de flotte, incitatifs au détail refusés) et Hyundai (réclamations d\'incitatifs refusées, état de compte). Un refus disparaît dès qu\'il est payé ou accepté. En rouge : plus de 30 jours.' })])]));
     this.elVues = h('div.rec-vues'); page.appendChild(this.elVues);
     this.elCies = h('div.barre-cies'); page.appendChild(this.elCies);
     this.inFichiers = h('input', { type: 'file', multiple: true, accept: '.rpt,.txt,.json' });
@@ -133,18 +133,19 @@
       onchange: function () { self.rendre(); } });
     AMX.vider(this.elCorps);
     var x = this.rep.compagnies[cie];
-    if (!x) { this.elCorps.appendChild(h('div.carte', [h('p', { style: { padding: '20px' }, text: 'Aucune donnée pour cette concession : importez les rapports GM (Boîte de courriels GM Exchange, option « BRUTES »).' })])); return; }
+    if (!x) { this.elCorps.appendChild(h('div.carte', [h('p', { style: { padding: '20px' }, text: cie === 'HYUNDAI' ? 'Aucune donnée Hyundai pour l\'instant : ouvrez le portail des ventes Hyundai (Stock › Dealer Stock List) et cliquez le favori « Automax ← Constructeur » (ou « Tout importer » de l\'extension). Les réclamations et les états de compte arrivent avec le stock.' : 'Aucune donnée pour cette concession : importez les rapports GM (Boîte de courriels GM Exchange, option « BRUTES »).' })])); return; }
+    if (x.hyundai && this.vue === 'flotte') { this.elCorps.appendChild(h('div.carte', [h('p', { style: { padding: '20px' }, text: 'Hyundai n\'a pas de primes de flotte à réclamer ici : l\'aide à la flotte (Special Fleet Assistance) est payée dans l\'état de compte mensuel — voir « Autres rapports ». Les réclamations refusées sont dans « Détail ».' })])); return; }
     if (this.vue === 'flotte') this.rendreFlotte(x.flotte, cie); else if (this.vue === 'autres') this.rendreAutres(x.autres || [], cie); else this.rendreDetail(x.detail, cie, x.periode);
   };
   /* 3 déc. (Maxime : « répertorie aussi la balance de l'information… très simple à comprendre et à consulter ») : les autres
-     rapports GM, un encadré par type — ce que c'est en une phrase, le dernier montant, puis chaque rapport (détail par NIV ou
+     rapports GM (et l'état de compte Hyundai), un encadré par type — ce que c'est en une phrase, le dernier montant, puis chaque rapport (détail par NIV ou
      par document, et le rapport original). */
   var SENS = { recu: 'GM nous paie', retenu: 'Retenu par GM', mixte: 'Factures et crédits', info: 'Information' };
   Vue.prototype.rendreAutres = function (liste, cie) {
     var self = this, parType = {}, ordre = [];
     liste.forEach(function (r) { if (!parType[r.type]) { parType[r.type] = []; ordre.push(r.type); } parType[r.type].push(r); });
-    if (!ordre.length) { this.elCorps.appendChild(h('div.carte', [h('p', { style: { padding: '20px' }, text: 'Aucun autre rapport GM pour cette concession pour l\'instant. Ils arrivent avec l\'import GM (soutien aux stocks, fonds réservés, option 2, factures passées par GM).' })])); return; }
-    this.elCorps.appendChild(h('p.rec-intro', { text: 'Tout ce que GM nous envoie d\'autre, classé par type. Le plus récent en premier. Cliquez un rapport pour voir le détail.' }));
+    if (!ordre.length) { this.elCorps.appendChild(h('div.carte', [h('p', { style: { padding: '20px' }, text: 'Aucun autre rapport pour cette concession pour l\'instant. Ils arrivent avec l\'import GM (soutien aux stocks, fonds réservés, option 2, factures passées par GM).' })])); return; }
+    this.elCorps.appendChild(h('p.rec-intro', { text: (cie === 'HYUNDAI' ? 'L\'état de compte mensuel de Hyundai Canada (solde du relevé, totaux par type de document, chaque ligne).' : 'Tout ce que GM nous envoie d\'autre, classé par type.') + ' Le plus récent en premier. Cliquez un rapport pour voir le détail.' }));
     ordre.forEach(function (t) {
       var rs = parType[t], d = rs[0], dernier = rs[0];
       var tete = h('div.rgm-tete', [
@@ -153,18 +154,22 @@
       ]);
       var carte = h('div.rgm-carte', [tete]);
       rs.forEach(function (r) {
-        var nb = (r.lignes || []).length, avecNiv = (r.lignes || []).some(function (l) { return l.niv; });
+        var nb = (r.lignes || []).length, avecNiv = r.type !== 'HYETAT' && (r.lignes || []).some(function (l) { return l.niv; });
         var corps = h('tbody');
         (r.lignes || []).forEach(function (l) {
           corps.appendChild(h('tr', avecNiv
             ? [h('td.niv', { text: l.niv }), h('td', { text: l.facture || '' }), h('td', { text: dateCourte(l.date) }), h('td.montant', { style: { textAlign: 'right' }, text: l.montant === null ? '' : argentPrecis(l.montant) })]
-            : [h('td', { text: l.facture || '' }), h('td', { text: l.detail || '' }), h('td', { text: dateCourte(l.date) + (l.echeance ? ' · échéance ' + dateCourte(l.echeance) : '') }), h('td.montant', { style: { textAlign: 'right' }, text: l.montant === null ? '' : argentPrecis(l.montant) })]));
+            : [h('td', { text: (l.facture || '') + (l.niv ? ' · ' + l.niv : '') }), h('td', { text: l.detail || '' }), h('td', { text: dateCourte(l.date) + (l.echeance ? ' · échéance ' + dateCourte(l.echeance) : '') }), h('td.montant', { style: { textAlign: 'right' }, text: l.montant === null ? '' : argentPrecis(l.montant) })]));
         });
+        var resume = r.parType ? h('div', { style: { overflowX: 'auto' } }, [h('table.tableau.rec-table', [h('thead', [h('tr', ['Type de document', 'Lignes', 'Total'].map(function (e) { return h('th', e); }))]),
+          h('tbody', r.parType.slice().sort(function (a, b) { return Math.abs(b.total) - Math.abs(a.total); }).map(function (p) { return h('tr', [h('td', { text: p.libelle + (p.type ? ' (' + p.type + ')' : '') }), h('td', { text: String(p.n) }), h('td.montant', { style: { textAlign: 'right' }, text: argentPrecis(p.total) })]); }))])]) : null;
         var brut = h('button.lien', { type: 'button', text: 'Voir le rapport original' });
         brut.addEventListener('click', function () { self.voirBrut(r); });
         carte.appendChild(h('details', [
           h('summary', { text: dateCourte(r.date) + ' — ' + (r.total === null ? '' : argentPrecis(r.total)) + (nb ? ' · ' + nb + (avecNiv ? ' NIV' : ' document(s)') : '') + (r.periode ? ' · période ' + r.periode : '') }),
-          nb ? h('div', { style: { overflowX: 'auto' } }, [h('table.tableau.rec-table', [h('thead', [h('tr', (avecNiv ? ['NIV', 'Facture', 'Date', 'Montant'] : ['Document', 'De', 'Date', 'Montant']).map(function (e) { return h('th', e); }))]), corps])]) : null,
+          resume,
+          r.coupe ? h('p.rec-intro', { text: 'Les factures de véhicules (EB) ne sont pas listées une à une (relevé trop long) : voir le rapport original.' }) : null,
+          nb ? h('div', { style: { overflowX: 'auto' } }, [h('table.tableau.rec-table', [h('thead', [h('tr', (avecNiv ? ['NIV', 'Facture', 'Date', 'Montant'] : (r.type === 'HYETAT' ? ['Document · NIV', 'Type', 'Date', 'Montant'] : ['Document', 'De', 'Date', 'Montant'])).map(function (e) { return h('th', e); }))]), corps])]) : null,
           h('div', { style: { margin: '6px 0 4px' } }, [brut])
         ]));
       });
@@ -192,14 +197,24 @@
     return h('div.ein', [h('b', { text: 'Einstein — récupérable : ' + (e.recuperable || '?') }), h('div', { text: e.explication || '' }), h('div', [h('b', { text: 'À faire : ' }), e.action || ''])]);
   };
   Vue.prototype.rendreDetail = function (d, cie, per) {
-    var self = this, rouges = d.ouverts.filter(function (o) { return o.rouge; }).length;
+    var self = this, rouges = d.ouverts.filter(function (o) { return o.rouge; }).length, hy = cie === 'HYUNDAI' && !!d.totaux;
+    if (hy) {
+      var tt = d.totaux;
+      this.elCorps.appendChild(h('div.rec-resume', [
+        h('div.tuile-chiffre', [h('b', { text: String(d.ouverts.length) }), h('span', { text: 'réclamations refusées non réglées · ' + argent(tt.montantRefuse) })]),
+        h('div.tuile-chiffre' + (rouges ? '.rouge' : ''), [h('b', { text: String(rouges) }), h('span', { text: 'de plus de 30 jours' })]),
+        h('div.tuile-chiffre', [h('b', { text: String(d.attente.length) }), h('span', { text: 'en attente chez Hyundai' })]),
+        h('div.tuile-chiffre', [h('b', { text: String(tt.acceptees) }), h('span', { text: 'acceptées sur ' + tt.reclamations + ' · ' + argent(tt.montantAccepte) })])
+      ]));
+      this.elCorps.appendChild(h('p.rec-intro', { text: 'Réclamations d\'incitatifs du portail des ventes Hyundai (Incentive › Claim Status), 13 derniers mois. Un refus disparaît dès que le même véhicule a une réclamation acceptée pour le même programme ; repris et pas encore réglé, il passe « en attente ».' }));
+    } else
     this.elCorps.appendChild(h('div.rec-resume', [
       h('div.tuile-chiffre', [h('b', { text: String(d.ouverts.length) }), h('span', { text: 'refus non payés' })]),
       h('div.tuile-chiffre' + (rouges ? '.rouge' : ''), [h('b', { text: String(rouges) }), h('span', { text: 'de plus de 30 jours' })]),
       h('div.tuile-chiffre', [h('b', { text: String(d.attente.length) }), h('span', { text: 'acceptés, pas encore payés' })]),
       h('div.tuile-chiffre', [h('b', { text: String(d.retires.length) }), h('span', { text: 'refus réglés ensuite (retirés)' })])
     ]));
-    if (per && per.du) this.elCorps.appendChild(h('p.rec-intro', { text: 'Rapports GM du ' + per.du + ' au ' + per.au + ' (' + per.evenements + ' lignes). Le montant d\'un incitatif refusé n\'est pas dans l\'avis de GM.' }));
+    if (!hy && per && per.du) this.elCorps.appendChild(h('p.rec-intro', { text: 'Rapports GM du ' + per.du + ' au ' + per.au + ' (' + per.evenements + ' lignes). Le montant d\'un incitatif refusé n\'est pas dans l\'avis de GM.' }));
     var types = Object.keys(d.parType || {}).sort();
     if (types.length > 1) {
       var tb = h('div.rec-types');
@@ -218,18 +233,18 @@
       cel.appendChild(self.boutonEinstein(cie, o.cle, cel));
       corps.appendChild(h('tr' + (o.rouge ? '.rouge' : ''), [
         h('td', [h('b', { text: o.type }), h('span.s', { text: o.message })]),
-        h('td', [h('span.niv', { text: o.niv }), h('span.s', { text: o.code + ' · ' + o.programme })]),
+        h('td', [h('span.niv', { text: o.niv }), h('span.s', { text: (hy ? 'Réclamation ' + o.reclamation + ' · ' : o.code + ' · ') + o.programme + (hy && o.montant ? ' · ' + argentPrecis(o.montant) : '') })]),
         h('td', [h('span', { text: dateCourte(o.premierAvis) }), h('span.s', { text: o.jours + ' jours' + (o.nbAvis > 1 ? ' · refusé ' + o.nbAvis + ' fois' : '') }),
           o.autrePaiement ? h('span.s', { text: 'Payé sous un autre incitatif : ' + o.autrePaiement }) : null]),
         cel
       ]));
     });
     bloc.appendChild(h('div.carte', [h('div', { style: { overflowX: 'auto' } }, [h('table.tableau.rec-table', [
-      h('thead', [h('tr', [h('th', 'Type de refus'), h('th', 'NIV · incitatif'), h('th', 'Premier refus'), h('th', 'À faire')])]),
+      h('thead', [h('tr', [h('th', 'Type de refus'), h('th', hy ? 'NIV · réclamation' : 'NIV · incitatif'), h('th', 'Premier refus'), h('th', 'À faire')])]),
       l.length ? corps : h('tbody', [h('tr', [h('td', { colSpan: 4, text: 'Aucun refus non payé.' })])])])])]));
     this.elCorps.appendChild(bloc);
-    if (d.attente.length) this.elCorps.appendChild(this.tableSimple('Acceptés, pas encore payés', d.attente, function (a) {
-      return [h('td', [h('span.niv', { text: a.niv }), h('span.s', { text: a.code + ' · ' + a.programme })]), h('td', { text: a.message }), h('td', { text: dateCourte(a.depuis) + ' · ' + a.jours + ' j' })];
+    if (d.attente.length) this.elCorps.appendChild(this.tableSimple(hy ? 'En attente chez Hyundai' : 'Acceptés, pas encore payés', d.attente, function (a) {
+      return [h('td', [h('span.niv', { text: a.niv }), h('span.s', { text: (a.reclamation ? 'Réclamation ' + a.reclamation + ' · ' : a.code + ' · ') + a.programme })]), h('td', { text: a.message }), h('td' + (a.rouge ? '.rouge' : ''), { text: dateCourte(a.depuis) + ' · ' + a.jours + ' j' })];
     }, ['NIV · incitatif', 'Dernier avis', 'Depuis']));
     if (d.retires.length) this.elCorps.appendChild(this.tableSimple('Refus réglés ensuite (retirés du rapport)', d.retires, function (r) {
       return [h('td', [h('span.niv', { text: r.niv }), h('span.s', { text: r.code + ' · ' + r.programme })]), h('td', { text: r.type }), h('td', { text: r.resolu })];

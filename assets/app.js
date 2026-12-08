@@ -1428,7 +1428,7 @@
       { id: 'recevables', titre: 'Recevables manufacturier', de: 'recevables', onglet: '', icone: 'resultat', couleur: 'rouge', ouvrir: 'Voir les refus à régler',
         desc: 'Les primes PARC (flotte) et les incitatifs au détail refusés par GM et pas encore payés, classés par type de refus, avec ce qu\'il faut faire. En rouge : plus de 30 jours.',
         visible: function () { return !!(AMX.recevables && AMX.recevables.peutVoir()); },
-        vues: [{ id: 'flotte', titre: 'Flotte' }, { id: 'detail', titre: 'Détail' }, { id: 'autres', titre: 'Autres rapports GM' }] }
+        vues: [{ id: 'flotte', titre: 'Flotte' }, { id: 'detail', titre: 'Détail' }, { id: 'autres', titre: 'Autres rapports' }] }
     ] },
     { id: 'outils', titre: 'Outils', icone: 'outils', ordre: 50, onglets: [
       { id: 'menu', titre: 'Outils', hub: true, racine: true, icone: 'outils', desc: 'Les imports des portails, les opportunités d\'achat, les audits et les comptes.' },

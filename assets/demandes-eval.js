@@ -858,7 +858,14 @@
     var info = null;
     if (x.infoDemandee) { var qq = (x.messages || []).filter(function (mm) { return mm.info; }).pop(); info = h('div.de-info', [h('b', { text: (qq ? qq.nom : 'L\'évaluateur') + ' demande : ' }), h('span', { text: '« ' + (qq ? qq.texte : '') + ' »' })]); }
     var fil = opts.fil || (x.infoDemandee && x.deMoi) ? blocFil(x, d, {}) : null;
-    var corps = h('div.fe-fiche', [entete, AMX.ligneAvancement ? AMX.ligneAvancement(pasDe(x)) : null, info, fil, elValeur, resultat, elPhotos, hEtat = h('h3.fe-h', { text: 'État du véhicule' }), elEtat, hClient = h('h3.fe-h', { text: 'Client' }), elClient, qui]);
+    /* 9 déc. (S0A73A6E781) : l'historique de la demande — qui a changé quoi, quand. Le serveur ne l'envoie qu'à la direction et aux évaluateurs. */
+    var hist = (!portail && Array.isArray(x.historique) && x.historique.length) ? h('details.fe-historique', [
+      h('summary', { text: 'Historique (' + x.historique.length + ')' }),
+      h('ul', x.historique.slice().reverse().map(function (e) {
+        return h('li', [h('span.mini', { text: (e.le ? AMX.fmtDate(e.le, true) : '') + (e.par ? ' · ' + e.par : '') }), h('div', [h('b', { text: e.quoi || '' }), e.detail ? ' — ' + e.detail : ''])]);
+      }))
+    ]) : null;
+    var corps = h('div.fe-fiche', [entete, AMX.ligneAvancement ? AMX.ligneAvancement(pasDe(x)) : null, info, fil, elValeur, resultat, elPhotos, hEtat = h('h3.fe-h', { text: 'État du véhicule' }), elEtat, hClient = h('h3.fe-h', { text: 'Client' }), elClient, qui, hist]);
     fichePhotos(elPhotos, x);
 
     var boutons = [{ texte: 'Fermer', classe: 'fantome' }];
@@ -1466,6 +1473,7 @@
       '.fe-h { font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--encre-3); margin: 4px 0 -4px; font-weight: 700; }',
       '.fe-ligne { display: flex; gap: 10px; align-items: baseline; font-size: 14px; margin-top: 6px; } .fe-l { flex: none; width: 92px; font-size: 12px; color: var(--encre-3); }',
       '.fe-puces { display: flex; flex-wrap: wrap; gap: 4px; } .fe-note { margin: 0; font-size: 14px; }',
+      '.fe-historique { margin-top: 14px; border-top: 1px solid var(--trait); padding-top: 10px; } .fe-historique summary { cursor: pointer; font-weight: 600; font-size: 15px; } .fe-historique ul { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 8px; } .fe-historique li { font-size: 14px; } .fe-historique .mini { display: block; }',
       '@media (max-width: 560px) { .fe-grande { max-height: 220px; } .fe-montant b { font-size: 22px; } .fe-l { width: 76px; } .fe-reperes, .fe-champs, .fe-qui { grid-template-columns: 1fr 1fr; } }',
       '.de-equipe { display: grid; gap: 8px; margin: 0 0 10px; } .de-equipe:empty { display: none; }',
       '.de-ma-dispo, .de-bande { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }',

@@ -2800,7 +2800,8 @@
     var selCie = h('select.saisie#vente-compagnie', [h('option', { value: '', text: 'Concession…' })].concat(codes.map(function (c) { return h('option', { value: c, text: AMX.COMPAGNIES_TOUTES[c] || c, selected: c === cie ? 'selected' : undefined }); })));
     if (edition) selCie.disabled = true;
     var choixType = function () { return rachat ? 'rachat' : type; };
-    var segType = h('div.segment.bloc#vente-type', Object.keys(TYPES).concat(['rachat']).map(function (t) { return h('button' + (choixType() === t ? '.actif' : ''), { type: 'button', 'data-type': t, text: t === 'rachat' ? 'Rachat de bail' : TYPES[t], onclick: function () { if (edition) return; rachat = t === 'rachat'; type = rachat ? 'usage' : t; segType.querySelectorAll('button').forEach(function (b) { b.classList.toggle('actif', b.dataset.type === t); }); rendreCategories(); rendreWholesale(); remplirCatalogue(); } }); }));
+    var typeTouche = false;
+    var segType = h('div.segment.bloc#vente-type', Object.keys(TYPES).concat(['rachat']).map(function (t) { return h('button' + (choixType() === t ? '.actif' : ''), { type: 'button', 'data-type': t, text: t === 'rachat' ? 'Rachat de bail' : TYPES[t], onclick: function () { if (edition) return; typeTouche = true; rachat = t === 'rachat'; type = rachat ? 'usage' : t; segType.querySelectorAll('button').forEach(function (b) { b.classList.toggle('actif', b.dataset.type === t); }); rendreCategories(); rendreWholesale(); remplirCatalogue(); } }); }));
     var inRecherche = h('input.saisie#vente-recherche', { type: 'text', placeholder: '# stock ou NIV', autocomplete: 'off', spellcheck: 'false', value: vehicule.stock || vehicule.vin || '' });
     var btnChercher = h('button.btn', { type: 'button', text: 'Trouver', onclick: function () { trouver(inRecherche.value); } });
     var elTrouve = h('div.ventes-trouve.gris', { text: 'Tapez le # stock ou le NIV puis « Trouver » : les neufs (DMS / manufacturier) et les registres d\'occasion sont fouillés. Un neuf en commande ou en locate peut s\'inscrire sans # stock ni NIV : ajoutez-les à son arrivée (Modifier).' });
@@ -3111,7 +3112,10 @@
       inVin.value = r.vin || ''; inStock.value = r.stock || ''; inAnnee.value = r.annee || ''; inMarque.value = r.marque || ''; inModele.value = r.modele || (r.modeleTexte || ''); inVersion.value = r.version || '';
       acheteurDeFiche(r.vin);
       if (r.coutant !== undefined && r.coutant !== '' && !inCoutant.value) inCoutant.value = r.coutant;
-      if (r.type && !edition) { type = r.type; segType.querySelectorAll('button').forEach(function (b) { b.classList.toggle('actif', b.dataset.type === type); }); rendreCategories(); rendreWholesale(); remplirCatalogue(); }
+      /* 8 déc. (S9FA4DC2F29) : « Trouver » ne remplace plus le choix Occasion / Wholesale de la personne — un véhicule du registre
+         Detail peut se vendre en wholesale. Un véhicule du registre É.-U. ou Canada passe encore d'office en wholesale. */
+      var garderType = typeTouche || (type === 'wholesale' && r.type === 'usage');
+      if (r.type && !edition && !garderType) { type = r.type; segType.querySelectorAll('button').forEach(function (b) { b.classList.toggle('actif', b.dataset.type === type); }); rendreCategories(); rendreWholesale(); remplirCatalogue(); }
       elTrouve.className = 'ventes-trouve'; elTrouve.textContent = ([r.annee, r.marque, r.modele, r.version].filter(Boolean).join(' ') || r.modeleTexte || '') + (r.stock ? ' · # ' + r.stock : '') + ' · ' + r.source + (r.type ? ' → ' + TYPES[r.type] : '');
     }
     var evalEnCours = '';

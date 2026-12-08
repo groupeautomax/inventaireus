@@ -1732,7 +1732,7 @@
        Livre (« Pas au livre » passe dans État, le numéro de ligne est dans la fiche) ; une seule ligne de texte par case. */
     var cfg = {
       montants: montants, sansFI: sansFI, simple: simple,
-      dir: !simple && !sansFI && liste.some(function (v) { return !!v.directeur; }),
+      dir: !sansFI && liste.some(function (v) { return !!v.directeur; }),   /* 8 déc. (S99804028B4, Annie Gagné) : le nom du F&I aussi dans le tableau simple */
       prix: montants && liste.some(function (v) { return nombre(v.prixVente) !== null; }),
       frontC: !simple && montants && (liste.some(function (v) { return frontC(v) !== null; }) || ajs.some(function (a) { return !!ajFront(a); })),
       fiC: !simple && montants && !sansFI && (liste.some(function (v) { return fiC(v) !== null; }) || ajs.some(function (a) { return !!ajFI(a); }))

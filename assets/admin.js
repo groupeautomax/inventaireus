@@ -982,21 +982,20 @@
     });
     if (!cand.length) liste.appendChild(h('p.doux.petit', { text: 'Aucun compte à proposer pour cette concession.' }));
     maj();
-    var btn = h('button.btn.primaire', { type: 'button', text: 'Enregistrer l\'équipe' });
+    /* 9 déc. : AMX.modale ne connaît que « boutons » — l'ancien « pied » ne montrait que « Fermer » (S3F93C45282). */
     var m = AMX.modale({ titre: 'Équipe d\'évaluation — ' + (AMX.COMPAGNIES_TOUTES[c] || c),
       corps: h('div', [h('p.doux.petit', { style: { marginTop: 0 }, text: 'Cochez les personnes qui reçoivent les demandes d\'évaluation de cette concession. Un membre absent (Ma disponibilité) n\'est pas avisé.' }), liste, compte]),
-      pied: [h('button.btn', { type: 'button', text: 'Annuler', onclick: function () { m.fermer(); } }), btn] });
-    btn.onclick = function () {
-      btn.disabled = true;
-      var equipe = cand.filter(function (x) { return choisis[x.courriel]; }).map(function (x) { return x.courriel; });
-      AMX.post({ action: 'evalDemandeAction', op: 'reglages', compagnie: c, equipe: equipe }).then(function (x) {
-        if (x && x.vehicules && !x.reglages) throw new Error('le script n\'est pas à jour (DemandesEval.gs)');
-        if (!x || x.ok === false || x.refuse) throw new Error((x && x.erreur) || 'refusé');
-        if (!x.equipes) throw new Error('le script n\'est pas à jour (DemandesEval.gs) : l\'équipe n\'a pas été enregistrée');
-        m.fermer(); self.rendreEvalReglages(x); AMX.toast(x.message || 'Équipe enregistrée.', 'ok');
-        if (AMX.evalDemandes && AMX.evalDemandes.vider) AMX.evalDemandes.vider();
-      }).catch(function (e) { btn.disabled = false; AMX.toast('Équipe pas enregistrée — ' + AMX.erreurTexte(e), 'erreur'); });
-    };
+      boutons: [{ texte: 'Annuler' }, { texte: 'Enregistrer l\'équipe', classe: 'primaire', action: function () {
+        var equipe = cand.filter(function (x) { return choisis[x.courriel]; }).map(function (x) { return x.courriel; });
+        return AMX.post({ action: 'evalDemandeAction', op: 'reglages', compagnie: c, equipe: equipe }).then(function (x) {
+          if (x && x.vehicules && !x.reglages) throw new Error('le script n\'est pas à jour (DemandesEval.gs)');
+          if (!x || x.ok === false || x.refuse) throw new Error((x && x.erreur) || 'refusé');
+          if (!x.equipes) throw new Error('le script n\'est pas à jour (DemandesEval.gs) : l\'équipe n\'a pas été enregistrée');
+          self.rendreEvalReglages(x); AMX.toast(x.message || 'Équipe enregistrée.', 'ok');
+          if (AMX.evalDemandes && AMX.evalDemandes.vider) AMX.evalDemandes.vider();
+          return true;
+        }).catch(function (e) { AMX.toast('Équipe pas enregistrée — ' + AMX.erreurTexte(e), 'erreur'); throw e; });
+      } }] });
   };
 
   VueAdmin.prototype.chargerOpenlane = function () {

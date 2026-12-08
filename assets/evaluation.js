@@ -1890,7 +1890,7 @@
   var ETAT_CONSTATS = [['vu', 'Véhicule vu'], ['moteur', 'Témoin moteur'], ['abs', 'Témoin ABS'], ['coussins', 'Témoin coussins'], ['clim', 'Clim défectueuse'], ['fumeur', 'Fumeur'], ['modifie', 'Modifié'], ['americain', 'Véhicule américain']];
   var ETAT_GARANTIES = [['origine', 'Garantie d\'origine'], ['prolongee', 'Garantie prolongée'], ['motopropulseur', 'Motopropulseur'], ['assurance', 'Produits d\'assurance']];
   var ETAT_OPTIONS = [['climatisation', 'Air climatisé'], ['toit', 'Toit ouvrant'], ['cuir', 'Cuir'], ['siegesChauffants', 'Sièges chauffants'], ['volantChauffant', 'Volant chauffant'], ['siegesVentiles', 'Sièges ventilés'],
-    ['navigation', 'Navigation'], ['camera360', 'Caméra 360°'], ['demarreur', 'Démarreur à distance'], ['regulateur', 'Régulateur adaptatif'], ['anglesMorts', 'Angles morts'],
+    ['navigation', 'Navigation'], ['camera360', 'Caméra 360°'], ['mags', 'Mags'], ['demarreur', 'Démarreur à distance'], ['regulateur', 'Régulateur adaptatif'], ['anglesMorts', 'Angles morts'],
     ['hayon', 'Hayon électrique'], ['attelage', 'Attelage'], ['son', 'Son haut de gamme'], ['teteHaute', 'Affichage tête haute'], ['marchepieds', 'Marchepieds'], ['caisse', 'Doublure de caisse'], ['cable', 'Câble de recharge (VÉ)']];
   var RECON_POSTES = [['mecanique', 'Mécanique'], ['carrosserie', 'Carrosserie'], ['pneus', 'Pneus'], ['pareBrise', 'Pare-brise'], ['esthetique', 'Esthétique'], ['certification', 'Certification']];
   var PRIX_TYPES = [['manuel', 'Manuel'], ['agressif', 'Agressif'], ['standard', 'Standard'], ['conservateur', 'Conservateur']];

@@ -105,13 +105,18 @@
   function photosDe(vin) {
     vin = String(vin).toUpperCase();
     if (cachePhotos[vin]) return Promise.resolve(cachePhotos[vin]);
-    try { var s = JSON.parse(sessionStorage.getItem('amx_photos_' + vin) || 'null'); if (s && Date.now() - s.t < 3600000) { cachePhotos[vin] = s.p; return Promise.resolve(s.p); } } catch (e) {}
+    /* 9 déc. (Maxime : « B64132 : on voit les photos dans l'app mais pas dans le site ») : une liste vide n'est jamais gardée
+       (les photos prises dans l'app après une première visite paraissaient seulement 1 h plus tard) ; 10 min au lieu d'une heure. */
+    try { var s = JSON.parse(sessionStorage.getItem('amx_photos_' + vin) || 'null'); if (s && s.p && s.p.length && Date.now() - s.t < 600000) { cachePhotos[vin] = s.p; return Promise.resolve(s.p); } } catch (e) {}
     return new Promise(function (res) {
       fileAttente.push(function () {
         return AMX.post({ action: 'getPhotosByVin', vin: vin }).then(function (d) {
           var p = d.photos || (d.urls ? d.urls.map(function (u) { return { url: u }; }) : []);
-          cachePhotos[vin] = p;
-          try { sessionStorage.setItem('amx_photos_' + vin, JSON.stringify({ t: Date.now(), p: p })); } catch (e) {}
+          if (p.length) {
+            cachePhotos[vin] = p;
+            setTimeout(function () { delete cachePhotos[vin]; }, 600000);
+            try { sessionStorage.setItem('amx_photos_' + vin, JSON.stringify({ t: Date.now(), p: p })); } catch (e) {}
+          }
           res(p);
         }, function () { res([]); });
       });
@@ -184,6 +189,49 @@
     vider: function () { photosSite.d = null; photosSite.le = 0; }
   };
   // Après un ajout (Évaluation, 21 oct.) : relire les photos du NIV au prochain appel.
+  /* 9 déc. : les enregistrements reçus par courriel à maximeallard207+regs (Enregistrements.gs) — bon ou mauvais nom vérifié
+     sur le document, attachés au véhicule. AMX.enregistrements.bloc(vin, { compact }) = la liste, « Voir » ouvre le fichier. */
+  var cacheEnr = {};
+  AMX.enregistrements = {
+    adresse: 'maximeallard207+regs@gmail.com',
+    charger: function (vin, force) {
+      vin = String(vin || '').toUpperCase();
+      var c = cacheEnr[vin];
+      if (c && !force && Date.now() - c.t < 120000) return c.p;
+      var p = AMX.get({ enregistrementsVin: vin }, { delai: 60000 }).then(function (d) {
+        if (!d || d.enregistrements !== true) return null;   /* script pas encore déployé */
+        return d.documents || [];
+      });
+      cacheEnr[vin] = { t: Date.now(), p: p };
+      p.catch(function () { delete cacheEnr[vin]; });
+      return p;
+    },
+    ouvrir: function (doc) {
+      AMX.get({ enregistrementDoc: 1, id: doc.id }, { delai: 60000 }).then(function (d) { if (!d || d.ok === false) throw new Error((d && d.erreur) || 'Document introuvable.'); AMX.telechargerBase64(d.base64, d.nom, d.mime); }).catch(function (e) { AMX.toast(e.message, 'erreur'); });
+    },
+    texte: function (doc) {
+      return ({ bon: 'Reçu · bon nom', mauvais: 'Reçu · mauvais nom', illisible: 'Reçu · nom à vérifier', inconnu: 'Reçu · véhicule pas dans nos registres' })[doc.verdict] || 'Reçu';
+    },
+    bloc: function (vin, opts) {
+      opts = opts || {};
+      var el = h('div.enr-bloc', { style: { marginTop: '6px', display: 'flex', flexDirection: 'column', gap: '4px' } });
+      AMX.enregistrements.charger(vin).then(function (docs) {
+        if (docs === null) return;
+        if (!docs.length) { if (!opts.compact) el.appendChild(h('div.doux.petit', { text: 'Aucun enregistrement reçu par courriel (' + AMX.enregistrements.adresse + ').' })); return; }
+        docs.slice(0, opts.compact ? 1 : 6).forEach(function (doc) {
+          var ton = doc.verdict === 'bon' ? 'ok' : (doc.verdict === 'mauvais' ? 'alerte' : '');
+          var details = [doc.proprietaire ? 'au nom de « ' + doc.proprietaire + ' »' : 'nom illisible', doc.verdict === 'mauvais' && doc.attendu ? 'attendu : ' + doc.attendu : '', doc.province, doc.plaque ? 'plaque ' + doc.plaque : '', doc.note].filter(Boolean).join(' · ');
+          el.appendChild(h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' } }, [
+            h('span.puce' + (ton ? '.' + ton : ''), { text: AMX.enregistrements.texte(doc) }),
+            h('span.doux.petit', { text: AMX.fmtDate(doc.recuLe) + ' — ' + details }),
+            h('button.btn.petit.fantome', { type: 'button', text: 'Voir l\'enregistrement', onclick: function (e) { e.stopPropagation(); AMX.enregistrements.ouvrir(doc); } })
+          ]));
+        });
+      }, function () {});
+      return el;
+    }
+  };
+
   AMX.photosOublier = function (vin) { vin = String(vin || '').toUpperCase(); delete cachePhotos[vin]; try { sessionStorage.removeItem('amx_photos_' + vin); } catch (e) {} };
 
   /* 16 nov. (Maxime : « quand on fait une recherche pour un véhicule en inventaire, en stock au détail ou ailleurs, il faut
@@ -1167,6 +1215,7 @@
     if (AMX.provenance) blocStatut.appendChild(AMX.provenance.controle(v, { peut: !verrouille && (peutStatut || AMX.perm('ficheAchat')), apres: function () { if (!self.detruit) self.rendre(); } }));
     if (estEchange(v)) blocStatut.appendChild(h('div.ligne-registre', [h('span.l', { text: 'Registre' }), h('span.doux.petit', { text: 'Remis par le client avec l\'échange — rien à attendre.' })]));
     else blocStatut.appendChild(h('div.ligne-registre', [h('span.l', { text: 'Registre' }), segReg, enRetardRegistre(v) ? h('span.puce.alerte', { text: AMX.joursDepuis(v.dateAjout) + ' j sans registre' }) : null]));
+    if (AMX.enregistrements && v.vin) blocStatut.appendChild(AMX.enregistrements.bloc(v.vin));
 
     var selCompagnie = h('select.saisie', { disabled: verrouille || !peutMontants }, AMX.optionsCompagnies('—'));
     selCompagnie.value = AMX.COMPAGNIES[v.compagnie] ? v.compagnie : '';

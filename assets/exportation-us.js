@@ -69,6 +69,9 @@
     '.exu-veh .champs label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; font-weight: 700; color: var(--encre-2); }',
     '.exu-veh .champs .saisie { padding: 6px 8px; font-size: 13px; }',
     '.exu-docs { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; align-items: center; }',
+    '.exu-etiq { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 10px; padding: 8px 10px; border-radius: 8px; background: var(--gris-bg, #f3f4f6); font-size: 14px; }',
+    '.exu-etiq.vert { background: var(--vert-clair, #e6f4ec); color: var(--vert-fonce, #0b5d2f); }',
+    '.exu-etiq.ambre { background: #fff4e0; color: #7a4b00; }',
     '.exu-doc { display: inline-flex; gap: 6px; align-items: center; border: 1px solid var(--ligne); border-radius: 10px; padding: 5px 8px; font-size: 13px; }',
     '.exu-doc.ok { border-color: var(--vert); background: var(--vert-clair); } .exu-doc.manque { border-color: var(--ambre-bg); background: #FFF8EC; }',
     '.exu-doc b { font-family: var(--mono); font-size: 12px; } .exu-doc label { display: inline-flex; gap: 4px; align-items: center; font-size: 12px; color: var(--encre-2); }',
@@ -136,6 +139,34 @@
       return r;
     });
   }
+  /* 9 déc. : le nom d'un port de la frontière (« 0712Champlain Rouses Point » → « Lacolle (Champlain) »). */
+  function nomPort(p, rep) {
+    var n = rep && rep.listes && rep.listes.portsNoms && rep.listes.portsNoms[String(p || '').trim()];
+    return n || String(p || '').replace(/^\d{4}/, '').trim();
+  }
+  /* 9 déc. : l'étiquette de la porte lue par Einstein sur les photos, véhicule par véhicule, tant qu'il en reste à lire. */
+  var ETIQ_EN_COURS = {};
+  function lireEtiquettes(id, vin, forcer) {
+    var cle = id + '|' + (vin || '*');
+    if (ETIQ_EN_COURS[cle]) return ETIQ_EN_COURS[cle];
+    var total = { trouves: 0, sans: 0, erreurs: [] }, tours = 0;
+    var tour = function () {
+      tours++;
+      return post({ action: 'exuEtiquette', id: id, vin: vin || '', forcer: !!forcer }, { delai: 300000 }).then(function (r) {
+        total.trouves += r.trouves || 0; total.sans += r.sans || 0; total.erreurs = total.erreurs.concat(r.erreurs || []);
+        if (r.reste > 0 && !vin && tours < 10 && (r.lus || 0) > 0) return tour();
+        return total;
+      });
+    };
+    var p = ETIQ_EN_COURS[cle] = tour().then(function (t) { delete ETIQ_EN_COURS[cle]; return t; }, function (e) { delete ETIQ_EN_COURS[cle]; throw e; });
+    return p;
+  }
+  function etiquetteALire(v) {
+    if (!v.etiquette) return true;
+    if (v.etiquette.trouve) return false;
+    var t = Date.parse(v.etiquette.le || ''); return !t || Date.now() - t > 6 * 3600000;
+  }
+
   /* La load ouverte d'un véhicule (pas annulée, pas terminée). */
   function loadDe(vin) {
     if (!cache.rep) return null;
@@ -464,6 +495,7 @@
     var menu = [];
     if (l.etat !== 'annulee' && !l.papsDemandeLe) menu.push({ texte: 'Ajouter des véhicules', action: function () { self.ajouterVehicules(l); } });
     if (l.etat !== 'annulee') menu.push({ texte: 'Relire le décodeur (NHTSA)', action: function () { self.agir({ action: 'exuDecoder', id: l.id }); } });
+    if (l.etat !== 'annulee') menu.push({ texte: 'Relire les étiquettes sur les photos (GVWR, date)', action: function () { self.etiquettes(l, '', true); } });
     if (l.etat !== 'annulee' && !l.terminee && this.adresseAuto()) menu.push({ texte: 'Lire les courriels maintenant', action: function () { self.lireCourriels(); } });
     if (l.etat !== 'annulee' && !l.frontiereLe) menu.push({ texte: 'Annuler la load…', action: function () { self.annuler(l); } });
     if (menu.length && AMX.menuActions) actions.push(AMX.menuActions(menu));
@@ -475,7 +507,18 @@
     if (l.etat !== 'annulee') c.appendChild(this.prochaine(l));
     c.appendChild(this.sectionVehicules(l));
     c.appendChild(this.sectionLoad(l));
+    /* 9 déc. : les étiquettes pas encore lues le sont toutes seules à l'ouverture (une fois par page). */
+    this.etiqAuto = this.etiqAuto || {};
+    if (l.etat !== 'annulee' && !l.frontiereLe && !this.etiqAuto[l.id] && l.vehicules.some(etiquetteALire)) { this.etiqAuto[l.id] = 1; this.etiquettes(l, '', false, true); }
     c.appendChild(this.sectionJournal(l));
+  };
+  VueExport.prototype.etiquettes = function (l, vin, forcer, discret) {
+    var self = this;
+    if (!discret) AMX.toast('Einstein lit l\'étiquette de la porte sur les photos…', 'info');
+    return lireEtiquettes(l.id, vin, forcer).then(function (t) {
+      if (!discret || t.trouves) AMX.toast(t.trouves + ' étiquette(s) lue(s) sur les photos' + (t.sans ? ', ' + t.sans + ' sans étiquette en photo' : '') + (t.erreurs.length ? ' — ' + t.erreurs[0] : ''), t.erreurs.length && !t.trouves ? 'erreur' : 'ok');
+      if (!self.detruit) self.rendre();
+    }, function (e) { if (!discret) AMX.toast(e.message, 'erreur'); });
   };
   VueExport.prototype.agir = function (corps, opts) {
     var self = this;
@@ -505,7 +548,7 @@
         self.agir({ action: 'exuModifier', id: l.id, champs: { paps: inPaps.value.trim() } });
       } }), h('button.btn', { type: 'button', text: 'Renvoyer le courriel', onclick: function () { self.courriel(l); } })].concat(this.adresseAuto() ? [h('button.btn.fantome', { type: 'button', text: 'Lire les courriels maintenant', onclick: function (ev) { self.lireCourriels(ev.currentTarget); } })] : [])));
     } else if (l.courante === 'frontiere') {
-      titre('Passage à la frontière', 'PAPS ' + l.paps + '. Quand la load a passé, choisissez le port et la date : les ' + l.vehicules.length + ' véhicule(s) passent au statut Expédié.');
+      titre('Passage à la frontière', 'PAPS ' + l.paps + '. Quand la load a passé, choisissez le port et la date : les ' + l.vehicules.length + ' véhicule(s) passent au statut Expédié, et un courriel part à ' + (((this.rep.reglages || {}).floorPlan || []).join(', ') || 'la comptabilité') + ' pour changer leur floor plan.');
       if (l.papsSource === 'courriel' && !l.papsVerifieLe) {
         var inCorr = h('input.saisie', { type: 'text', value: l.paps, style: 'max-width:170px' });
         boite.appendChild(h('div.exu-verifier', [
@@ -517,7 +560,7 @@
       }
       var prop = l.frontierePropose || {};
       var portDefaut = l.port || prop.port || '';
-      var selPort = h('select.saisie', [h('option', { value: '', text: 'Port…' })].concat(this.rep.listes.ports.map(function (p) { return h('option', { value: p, text: p, selected: portDefaut === p }); })));
+      var selPort = h('select.saisie', [h('option', { value: '', text: 'Port…' })].concat(this.rep.listes.ports.map(function (p) { return h('option', { value: p, text: nomPort(p, self.rep), selected: portDefaut === p }); })));
       var inDate = h('input.saisie', { type: 'date', value: prop.date || (this.rep.aujourdhui || '') });
       var inRef = h('input.saisie', { type: 'text', placeholder: '# REF', value: l.ref || prop.ref || '' });
       if (prop.port || prop.date || prop.ref) boite.appendChild(h('p', { text: 'Rempli d\'après le courriel' + (prop.de ? ' de ' + prop.de : '') + ' — vérifiez avant de confirmer.' }));
@@ -582,6 +625,8 @@
             champ(v, 'manuDate', 'Date de fabrication', { placeholder: 'mm/aaaa' }), champ(v, 'gvwr', 'GVWR (lb)', { title: 'Le décodeur donne la classe ; le poids exact est sur l\'étiquette de la porte.' }),
             champ(v, 'gvwrKg', 'GVWR (kg)'), champ(v, 'manu', 'Constructeur'), champ(v, 'type', 'Type'), champ(v, 'manuLoc', 'Lieu de fabrication')
           ]),
+          self.ligneEtiquette(l, v),
+          AMX.enregistrements ? AMX.enregistrements.bloc(v.vin, { compact: true }) : null,
           docs,
           h('div.exu-docs', [photos])
         ])
@@ -589,6 +634,17 @@
     });
     sec.appendChild(liste);
     return sec;
+  };
+  /* 9 déc. : d'où viennent le GVWR et la date de fabrication. */
+  VueExport.prototype.ligneEtiquette = function (l, v) {
+    var self = this, e = v.etiquette, cle = l.id + '|' + v.vin, enCours = !!ETIQ_EN_COURS[cle] || !!ETIQ_EN_COURS[l.id + '|*'];
+    var txt, ton = '';
+    if (enCours) txt = 'Lecture de l\'étiquette sur les photos…';
+    else if (!e) txt = 'Étiquette de la porte pas encore lue sur les photos.';
+    else if (e.trouve) { txt = '✓ Lu sur la photo de l\'étiquette' + (e.photo ? ' (photo ' + e.photo + ')' : '') + ' : GVWR ' + (e.gvwr ? nb(Number(e.gvwr)) + ' lb / ' + nb(Number(e.gvwrKg)) + ' kg' : 'illisible') + ', fabriqué ' + (e.manuDate || 'date illisible') + (e.confiance && e.confiance !== 'haute' ? ' — à vérifier' : '') + (e.vinDifferent ? ' — ATTENTION : le NIV de l\'étiquette est différent' : ''); ton = e.vinDifferent || (e.confiance && e.confiance !== 'haute') ? 'ambre' : 'vert'; }
+    else { txt = e.photos ? 'Pas d\'étiquette sur les ' + e.photos + ' photo(s) : photographiez l\'étiquette de la porte dans l\'app, puis « Lire l\'étiquette ».' : 'Aucune photo : photographiez l\'étiquette de la porte dans l\'app.'; ton = 'ambre'; }
+    var btn = l.etat === 'annulee' || enCours ? null : h('button.btn.petit', { type: 'button', text: e && e.trouve ? 'Relire l\'étiquette' : 'Lire l\'étiquette', onclick: function () { if (AMX.photosOublier) AMX.photosOublier(v.vin); self.etiquettes(l, v.vin, true); setTimeout(function () { if (!self.detruit) self.rendre(); }, 50); } });
+    return h('div.exu-etiq' + (ton ? '.' + ton : ''), [h('span', { text: txt }), btn]);
   };
   VueExport.prototype.boiteDoc = function (l, v, type, facultatif) {
     var self = this, annulee = l.etat === 'annulee';
@@ -625,16 +681,16 @@
     var regl = this.rep.reglages || {};
     var btn = h('button.btn', { type: 'button', text: 'Enregistrer', disabled: true, onclick: function () { btn.disabled = true; self.agir({ action: 'exuModifier', id: l.id, champs: ch }).catch(function () { btn.disabled = false; }); } });
     var mark = function (k, el) { el.addEventListener('input', function () { ch[k] = el.value; btn.disabled = false; }); el.addEventListener('change', function () { ch[k] = el.value; btn.disabled = false; }); return el; };
-    var sel = function (k, liste, vide) { var s = h('select.saisie', { disabled: annulee }, [h('option', { value: '', text: vide })].concat(liste.filter(function (x, i, t) { return t.indexOf(x) === i; }).map(function (p) { return h('option', { value: p, text: p, selected: l[k] === p }); }))); if (l[k] && liste.indexOf(l[k]) < 0) s.appendChild(h('option', { value: l[k], text: l[k], selected: true })); return mark(k, s); };
+    var sel = function (k, liste, vide, nom) { nom = nom || function (x) { return x; }; var s = h('select.saisie', { disabled: annulee }, [h('option', { value: '', text: vide })].concat(liste.filter(function (x, i, t) { return t.indexOf(x) === i; }).map(function (p) { return h('option', { value: p, text: nom(p), selected: l[k] === p }); }))); if (l[k] && liste.indexOf(l[k]) < 0) s.appendChild(h('option', { value: l[k], text: nom(l[k]), selected: true })); return mark(k, s); };
     var inp = function (k, attrs) { return mark(k, h('input.saisie', Object.assign({ type: 'text', value: l[k] || '', disabled: annulee }, attrs || {}))); };
-    var envois = (l.courriels || []).map(function (c) { return h('div', { text: jour(c.le) + ' — ' + (c.type === 'paps' ? 'Demande de PAPS à ' + c.a + (c.cc && c.cc.length ? ' (CC ' + c.cc.join(', ') + ')' : '') + ' — ' + (c.pieces || []).join(', ') : 'Photos à ' + c.a + ' — ' + c.vin) + (c.parNom ? ' — ' + c.parNom : '') }); });
+    var envois = (l.courriels || []).map(function (c) { return h('div', { text: jour(c.le) + ' — ' + (c.type === 'paps' ? 'Demande de PAPS à ' + c.a + (c.cc && c.cc.length ? ' (CC ' + c.cc.join(', ') + ')' : '') + ' — ' + (c.pieces || []).join(', ') : (c.type === 'floorplan' ? 'Floor plan (unités exportées) à ' + c.a : 'Photos à ' + c.a + ' — ' + c.vin)) + (c.parNom ? ' — ' + c.parNom : '') }); });
     return h('div.exu-section', [
       h('h3', [h('span', { text: 'La load' }), annulee ? null : btn]),
       h('div.exu-grille-champs', [
         h('label', ['Port de chargement (POE)', sel('poe', this.rep.listes.poe || [], '—')]),
         h('label', ['Transporteur', sel('transporteur', regl.transporteurs || ['Transgestion'], '—')]),
         h('label', ['No PAPS', inp('paps')]),
-        h('label', ['Port (frontière)', sel('port', this.rep.listes.ports || [], '—')]),
+        h('label', ['Port (frontière)', sel('port', this.rep.listes.ports || [], '—', function (p) { return nomPort(p, self.rep); })]),
         h('label', ['# REF', inp('ref')]),
         l.frontiereLe ? h('label', ['Date de passage', inp('dateFrontiere', { type: 'date' })]) : null,
         h('label', ['Originaux envoyés le (LAZR)', inp('lazrLe', { type: 'date' })]),

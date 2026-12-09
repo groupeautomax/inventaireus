@@ -101,7 +101,7 @@
     return cache.enCours;
   }
   /* Le rôle est lu au démarrage dans les permissions gardées (comme la page KPI) : AMX.session.role peut arriver plus tard. */
-  function peutVoir() { var p = AMX.session && AMX.session.perms; return !!((p && p.role === 'proprietaire') || (AMX.session && AMX.session.role === 'proprietaire')); }
+  function peutVoir() { var p = AMX.session && AMX.session.perms; return !!((p && p.role === 'proprietaire') || (AMX.session && AMX.session.role === 'proprietaire') || ['mefournier@groupeautomax.com'].indexOf(String(AMX.session && AMX.session.courriel || '').toLowerCase()) >= 0); }   /* 9 déc. : Marie-Émilie aussi */
 
   var TYPES = { flotte: 'Flotte', contrats: 'Contrats', vendus: 'Vendus', achats: 'Achats / revente', libre: 'Onglet' };
   var argent = function (n) { return n === null || n === undefined || isNaN(n) ? '—' : AMX.fmtArgent(n); };
@@ -916,11 +916,12 @@
     var dpaFreq = h('select.saisie', [['mensuelle', 'Mensuelle'], ['deuxSemaines', 'Aux deux semaines'], ['bimensuelle', 'Bimensuelle'], ['hebdomadaire', 'Hebdomadaire']].map(function (o) { return h('option', { value: o[0], text: o[1] }); }));
     var dpaMt = h('input.saisie', { type: 'text', inputmode: 'decimal', autocomplete: 'off', placeholder: 'vide = loyer taxes comprises' });
     var dpaSvc = h('input.saisie', { type: 'text', autocomplete: 'off', placeholder: 'vide = « Location du véhicule … »' });
+    var dpaFrais = h('input.saisie', { type: 'text', inputmode: 'decimal', autocomplete: 'off', placeholder: '0' }), dpaFraisLib = h('input.saisie', { type: 'text', autocomplete: 'off', placeholder: 'ex. frais de livraison, immatriculation' });
     var zoneDpa = h('div', [h('label', { style: { display: 'flex', gap: '8px', alignItems: 'center', margin: '4px 0 10px', fontWeight: '600' } }, [dpaOui, h('span', { text: 'Joindre l\'adhésion au prélèvement bancaire (le client la signe juste après le contrat, avec un chèque annulé)' })]),
-      h('div.lmb-nl-grille', [h('label.champ', [h('span', { text: 'Fréquence' }), dpaFreq]), h('label.champ', [h('span', { text: 'Montant prélevé (taxes comprises)' }), dpaMt]), h('label.champ', [h('span', { text: 'Pour le service' }), dpaSvc])])]);
+      h('div.lmb-nl-grille', [h('label.champ', [h('span', { text: 'Fréquence' }), dpaFreq]), h('label.champ', [h('span', { text: 'Montant prélevé (taxes comprises)' }), dpaMt]), h('label.champ', [h('span', { text: 'Pour le service' }), dpaSvc]), h('label.champ', [h('span', { text: 'Frais au 1er prélèvement seulement (livraison)' }), dpaFrais]), h('label.champ', [h('span', { text: 'Pour quoi (frais)' }), dpaFraisLib])])]);
     setTimeout(function () { var m0 = dpaMontant(); if (m0 && !dpaMt.value) dpaMt.value = fmtSaisie(m0); }, 0);
-    dpaOui.addEventListener('change', function () { dpaFreq.disabled = dpaMt.disabled = dpaSvc.disabled = !dpaOui.checked; });
-    var dpa = function () { return dpaOui.checked ? { joindre: true, frequence: dpaFreq.value, montant: dpaMt.value, service: dpaSvc.value } : null; };
+    dpaOui.addEventListener('change', function () { dpaFreq.disabled = dpaMt.disabled = dpaSvc.disabled = dpaFrais.disabled = dpaFraisLib.disabled = !dpaOui.checked; });
+    var dpa = function () { return dpaOui.checked ? { joindre: true, frequence: dpaFreq.value, montant: dpaMt.value, service: dpaSvc.value, fraisPremier: dpaFrais.value, fraisLibelle: dpaFraisLib.value } : null; };
     var corps = h('div', [seg, avisDeux, h('div.lmb-nl-grille', [h('div.champ', [h('span', { text: 'Locateur' }), h('b', { text: 'Location LMB' })]), h('label.champ', [h('span', { text: 'Locataire' }), selLocataire])]),
       h('h3.lmb-nl-titre', { text: 'Locataire' }), boutonPermis(function (p) {
         var personne = selLocataire.value === '';
@@ -983,11 +984,11 @@
   /* L'adhésion au prélèvement bancaire seule, pour un contrat déjà envoyé ou signé (op contratDpa). Un courriel au client, au clic. */
   Lmb.prototype.dpaSeule = function (c, apres) {
     var freq = h('select.saisie', [['mensuelle', 'Mensuelle'], ['deuxSemaines', 'Aux deux semaines'], ['bimensuelle', 'Bimensuelle'], ['hebdomadaire', 'Hebdomadaire']].map(function (o) { return h('option', { value: o[0], text: o[1] }); }));
-    var mt = h('input.saisie', { type: 'text', inputmode: 'decimal', placeholder: 'vide = loyer taxes comprises du contrat' }), svc = h('input.saisie', { type: 'text', placeholder: 'vide = « Location du véhicule … »' }), avis = h('div'), occupe = false;
-    var m = AMX.modale({ titre: 'Adhésion au prélèvement — ' + c.nom, corps: h('div', [h('p.doux', { text: 'Le client reçoit un lien par courriel (' + c.courriel + ') : il tape lui-même son institution, son transit et son compte, joint un chèque annulé et signe.' }), h('div.lmb-nl-grille', [h('label.champ', [h('span', { text: 'Fréquence' }), freq]), h('label.champ', [h('span', { text: 'Montant prélevé (taxes comprises)' }), mt]), h('label.champ', [h('span', { text: 'Pour le service' }), svc])]), avis]),
+    var mt = h('input.saisie', { type: 'text', inputmode: 'decimal', placeholder: 'vide = loyer taxes comprises du contrat' }), svc = h('input.saisie', { type: 'text', placeholder: 'vide = « Location du véhicule … »' }), frais = h('input.saisie', { type: 'text', inputmode: 'decimal', placeholder: '0' }), fraisLib = h('input.saisie', { type: 'text', placeholder: 'ex. frais de livraison' }), avis = h('div'), occupe = false;
+    var m = AMX.modale({ titre: 'Adhésion au prélèvement — ' + c.nom, corps: h('div', [h('p.doux', { text: 'Le client reçoit un lien par courriel (' + c.courriel + ') : il tape lui-même son institution, son transit et son compte, joint un chèque annulé et signe.' }), h('div.lmb-nl-grille', [h('label.champ', [h('span', { text: 'Fréquence' }), freq]), h('label.champ', [h('span', { text: 'Montant prélevé (taxes comprises)' }), mt]), h('label.champ', [h('span', { text: 'Pour le service' }), svc]), h('label.champ', [h('span', { text: 'Frais au 1er prélèvement seulement (livraison)' }), frais]), h('label.champ', [h('span', { text: 'Pour quoi (frais)' }), fraisLib])]), avis]),
       boutons: [{ texte: 'Fermer' }, { texte: 'Envoyer au client', classe: 'primaire', action: function () {
         if (occupe) return false; occupe = true; AMX.vider(avis); avis.appendChild(h('p.doux', { text: 'Envoi…' }));
-        envoyer({ op: 'contratDpa', id: c.id, dpa: { frequence: freq.value, montant: mt.value, service: svc.value } }, 90000).then(function (r) {
+        envoyer({ op: 'contratDpa', id: c.id, dpa: { frequence: freq.value, montant: mt.value, service: svc.value, fraisPremier: frais.value, fraisLibelle: fraisLib.value } }, 90000).then(function (r) {
           if (!r.contrat) throw new Error(r.erreur || 'Le script n\'est pas à jour — déployez la version LMB.');
           m.fermer(); AMX.toast(r.avertissement || 'Adhésion envoyée à ' + c.courriel, r.avertissement ? 'attention' : 'ok', 6000); if (apres) apres();
         }).catch(function (e) { occupe = false; AMX.vider(avis); avis.appendChild(h('div.lmb-erreur-source', { text: AMX.erreurTexte(e) })); });

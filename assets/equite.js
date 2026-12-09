@@ -57,7 +57,7 @@
   }
   function moisEntre(deIso, aIso) { var a = new Date(deIso + 'T12:00:00'), b = new Date(aIso + 'T12:00:00'); if (isNaN(a) || isNaN(b)) return null; return (b.getFullYear() - a.getFullYear()) * 12 + (b.getMonth() - a.getMonth()) + (b.getDate() > a.getDate() ? 1 : 0); }
   function nomCie(code) { return (AMX.COMPAGNIES_TOUTES[code] || code || '').replace(' Chevrolet Buick Cadillac', ''); }
-  function estLocation(c) { return /lease|location/i.test(texte(c.typeContrat)); }
+  function estLocation(c) { var t = texte(c.typeContrat); return /lease|location/i.test(t) && !/to retail/i.test(t); }   /* 9 déc. : « Lease to Retail - Dealer » de BMW = un financement */
   /* 4 nov. : GM (Hawkesbury, Ste-Marie) — portefeuille de la Financière GM lu dans GM Dealer Direct. */
   var CIES_GM = { HAWKS: 1, STM: 1 };
   function estGm(cie) { return !!CIES_GM[cie]; }
@@ -291,6 +291,14 @@
     var B0 = nombre(c.payoffBmw), le = texte(c.payoffLe || c.luLe).slice(0, 10);
     var vw = estVwf(c) ? vwfPaiements(c) : null;
     if (vw && vw.mensuel) { P = vw.mensuel; d.paiement = P; }   /* VW Finance : le paiement de la période, ramené au mois */
+    /* 9 déc. (Maxime : « assure-toi que les dettes sont cohérentes partout ») : un solde du prêteur très en dessous de ce que le
+       contrat donne (paiements qui restent au taux du contrat, + résiduel d'une location) n'est pas cru — ex. 111 $ pour un prêt
+       de 77 paiements de 1 437 $. On prend alors le calcul du contrat et on le dit (même règle que MOF_dette_). */
+    if (!vw && B0 !== null && n !== null && n >= 6 && P > 0) {
+      var pvC = (i ? P * (1 - Math.pow(1 + i, -n)) / i : P * n) + (loc && R !== null ? R * Math.pow(1 + i, -n) : 0);
+      if (pvC > 0 && B0 < pvC * (loc ? 0.6 : 0.35)) { d.douteux = { valeur: B0, le: le, contrat: Math.round(pvC) }; B0 = null; }
+    }
+    if (B0 === 0 && !P && n === null) B0 = null;   /* 9 déc. : rachat 0 sans paiement ni échéance = rien de lu, pas une dette nulle */
     if (vw && loc && B0 !== null && B0 >= 0 && dateMidi(le)) {
       /* VW Finance, location : le solde lu = les paiements qui restent (taxes comprises), SANS le résiduel → on l'ajoute. */
       var kLu = vw.k || 0, faits = kLu && c.echeance ? Math.min(kLu, vwfFaits(c.echeance, le, ajd, vw)) : 0;
@@ -319,7 +327,7 @@
     var d = r.dette || {}, qui = r.gm ? 'rachat GM' : (r.mode === 'vw' ? 'solde VW' : (r.mode === 'hmf' ? 'rachat Hyundai Finance' : 'solde BMW'));
     if (d.source === 'vwf') return 'valeur résiduelle ' + fmt$(d.residuel) + ' + ' + (d.kRestants ? d.kRestants + ' paiement' + (d.kRestants > 1 ? 's' : '') + ' qui reste' + (d.kRestants > 1 ? 'nt' : '') + ' ' + fmt$(d.reste) : 'aucun paiement à venir') + ' (VW Finance, lu le ' + AMX.fmtDateCourte(d.baseLe) + ')';
     if (d.source === 'preteur') return qui + ' du ' + AMX.fmtDateCourte(d.baseLe) + (d.paiements ? ' − ' + d.paiements + ' mensualité' + (d.paiements > 1 ? 's' : '') : '');
-    if (d.source === 'contrat') return 'calculée (contrat)';
+    if (d.source === 'contrat') return 'calculée (contrat)' + (d.douteux ? ' — ' + qui + ' de ' + fmt$(d.douteux.valeur) + ' incohérent, à vérifier' : '');
     if (d.source === 'fige') return qui + ' du ' + AMX.fmtDateCourte(d.baseLe) + ' (non reporté)';
     return 'à calculer';
   }

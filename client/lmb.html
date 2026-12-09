@@ -195,7 +195,7 @@
     main.textContent = ''; document.getElementById('tete').textContent = d.bailleur; document.title = d.titre;
     var c = d.conditions || {};
     main.appendChild(el('h1', { text: d.titre })); main.appendChild(el('p', { 'class': 'doux', text: [d.nom, d.vehicule, d.id].filter(Boolean).join(' · ') }));
-    main.appendChild(el('div', { 'class': 'bloc' }, [el('h2', { text: 'Le prélèvement' }), el('p', { text: argent(c.montant) + ' ' + (d.frequenceTexte || '') + ' — ' + (c.service || '') }), el('p', { 'class': 'doux', text: 'Prélevé par ' + String(d.bailleur || '').replace(/\.$/, '') + '. Vous pouvez révoquer l\'autorisation avec un préavis de ' + c.preavis + ' jours.' })]));
+    main.appendChild(el('div', { 'class': 'bloc' }, [el('h2', { text: 'Le prélèvement' }), el('p', { text: argent(c.montant) + ' ' + (d.frequenceTexte || '') + ' — ' + (c.service || '') }), c.fraisPremier > 0 ? el('p', { text: 'Premier prélèvement seulement (à la livraison) : ' + argent(c.premier) + ', soit ' + argent(c.montant) + ' + ' + argent(c.fraisPremier) + ' (' + (c.fraisLibelle || 'frais à la livraison') + '). Ensuite : ' + argent(c.montant) + '.' }) : null, el('p', { 'class': 'doux', text: 'Prélevé par ' + String(d.bailleur || '').replace(/\.$/, '') + '. Vous pouvez révoquer l\'autorisation avec un préavis de ' + c.preavis + ' jours.' })]));
     var p = d.payeur || {}, ch = {};
     var champ = function (k, lib, o) { o = o || {}; ch[k] = el('input', { type: o.type || 'text', inputmode: o.mode || '', autocomplete: o.ac || 'off', maxlength: o.max || '', value: o.v || '' }); return el('label', { 'class': 'ch' }, [document.createTextNode(lib), ch[k]]); };
     main.appendChild(el('div', { 'class': 'bloc' }, [el('h2', { text: 'Titulaire du compte' }),

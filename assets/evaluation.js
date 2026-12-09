@@ -524,6 +524,12 @@
       '@media (max-width: 900px) { .eval-cibles { grid-template-columns: 1fr; } .eval-sommaire .sauts { display: none; } }',
       '.eval-resume { margin-bottom: 12px; }',
       '.eval-grille-suivi { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 8px 12px; }',
+      '.eval-replis { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; }',
+      '.eval-repli { border: 1px solid var(--ligne); border-radius: var(--rayon); background: var(--carte-2, #FAFBFC); }',
+      '.eval-repli > summary { cursor: pointer; padding: 12px 14px; font-size: 15px; font-weight: 700; display: flex; align-items: center; gap: 10px; list-style: none; }',
+      '.eval-repli > summary::-webkit-details-marker { display: none; } .eval-repli > summary::before { content: \'▸\'; color: var(--encre-3); } .eval-repli[open] > summary::before { content: \'▾\'; }',
+      '.eval-repli-n { font-size: 13px; font-weight: 600; color: var(--vert-fonce, #006A32); background: var(--vert-clair, #E6F4EC); border-radius: 999px; padding: 2px 9px; } .eval-repli-n:empty { display: none; }',
+      '.eval-repli[open] { background: var(--carte); } .eval-repli > :not(summary) { margin: 0 14px 14px; }',
       '.eval-grille-etat { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px 12px; }',
       '.eval-suivi-ecart:not(:empty) { margin-top: 10px; }',
       '.eval-etat-notes { margin-top: 10px; } .eval-etat-notes textarea { width: 100%; min-height: 54px; resize: vertical; }',
@@ -2070,14 +2076,23 @@
       if (f.length) self.ajouterPhotos(f);
     });
     this.btnPhotos = h('button.btn.petit#eval-photos-btn', { type: 'button', html: I.plus + '<span>Ajouter des photos</span>', onclick: function () { self.elPhotoInput.click(); } });
-    this.elEtatCarte = carte(h('div.titre', [h('h2', 'État du véhicule et photos'), h('p', 'Ce que le client déclare et ce que vous voyez. Les photos restent avec le NIV et suivent le véhicule s\'il est acheté.')]), [
-      h('div.grille.eval-grille-etat', [cGeneral.el, cCles.el, cCoulExt.el, cCoulInt.el, cTransmission.el, cPneusEte.el, cPneusEteP.el, cPneusEteT.el, cPneusHiver.el, cPneusHivP.el, cPneusHivT.el, cPneusDim.el, cPareBrise.el,
-        cAccident.el, cAccMontant.el, cCarrosserie.el, cVoyants.el, cSolde.el, cFinancement.el, cGarFin.el, cGarKm.el, cGarPar.el]),
-      h('div.eval-chips-bloc', [this.chipsConstats.el, this.chipsGaranties.el, this.chipsAssurances.el, this.chipsOptions.el]),
-      this.dommages.el,
-      h('div.champ.eval-etat-notes', [h('label', { 'for': 'e-etat-notes', text: 'Notes' }), this.elEtatNotes]),
+    /* 9 déc. (Maxime : « trop de cases, simplifier ») : l'essentiel à l'écran (état, accident, pare-brise, pneus, carrosserie,
+       clés, constats, photos, notes) ; le reste replié par sujet, avec le nombre de cases remplies dans le titre. */
+    var repli = function (titre, enfants) { var n = h('span.eval-repli-n'); var d = h('details.eval-repli', [h('summary', [h('span', { text: titre }), n])].concat(enfants)); self.replis.push({ d: d, n: n }); return d; };
+    this.replis = [];
+    this.elEtatCarte = carte(h('div.titre', [h('h2', 'État du véhicule et photos'), h('p', 'L\'essentiel ici ; le reste dans les sujets repliés plus bas.')]), [
+      h('div.grille.eval-grille-etat', [cGeneral.el, cAccident.el, cAccMontant.el, cPareBrise.el, cPneusEte.el, cPneusHiver.el, cCles.el, cCarrosserie.el]),
+      h('div.eval-chips-bloc', [this.chipsConstats.el]),
       h('div.eval-photos-entete', [h('h3', 'Photos'), this.btnPhotos, this.elPhotoInput]),
-      this.elPhotos
+      this.elPhotos,
+      h('div.champ.eval-etat-notes', [h('label', { 'for': 'e-etat-notes', text: 'Notes' }), this.elEtatNotes]),
+      h('div.eval-replis', [
+        repli('Dessin des dommages', [this.dommages.el]),
+        repli('Pneus et roues', [h('div.grille.eval-grille-etat', [cPneusEteP.el, cPneusEteT.el, cPneusHivP.el, cPneusHivT.el, cPneusDim.el])]),
+        repli('Options', [this.chipsOptions.el]),
+        repli('Garanties et protections', [h('div.eval-chips-bloc', [this.chipsGaranties.el, this.chipsAssurances.el]), h('div.grille.eval-grille-etat', [cGarFin.el, cGarKm.el, cGarPar.el])]),
+        repli('Couleurs, transmission, financement', [h('div.grille.eval-grille-etat', [cCoulExt.el, cCoulInt.el, cTransmission.el, cFinancement.el, cSolde.el, cVoyants.el])])
+      ])
     ]);
     this.elEtatCarte.id = 'sec-etat';
 
@@ -2100,7 +2115,19 @@
   };
 
   // Le montant d'un accident ne se demande que si un accident est déclaré (ou qu'un montant était déjà inscrit).
+  /* Le titre d'un sujet replié dit combien de cases y sont remplies ; un sujet rempli s'ouvre à la lecture d'une évaluation. */
+  Evaluation.prototype.majReplis = function (ouvrir) {
+    (this.replis || []).forEach(function (r) {
+      var n = 0;
+      r.d.querySelectorAll('input, select, textarea').forEach(function (el) { if (el.type !== 'file' && String(el.value || '').trim()) n++; });
+      n += r.d.querySelectorAll('.eval-chip.actif').length;
+      n += r.d.querySelectorAll('.dommage, [data-dommage].actif, .eval-dommage-point').length;
+      r.n.textContent = n ? n + ' rempli' + (n > 1 ? 's' : '') : '';
+      if (ouvrir && n) r.d.open = true;
+    });
+  };
   Evaluation.prototype.majChampsEtat = function () {
+    if (this.majReplis) this.majReplis(false);
     if (!this.elChampAccMontant) return;
     this.elChampAccMontant.classList.toggle('cache', this.elAccident.value !== 'oui' && !this.elAccidentMontant.value);
     /* 24 nov. : la garantie prolongée (fin, km, par) ne se demande que si elle est cochée (ou déjà inscrite) */
@@ -2150,6 +2177,7 @@
   // Une modification du suivi ou de l'état est conservée comme le reste (1,5 s), dès que le véhicule est connu.
   Evaluation.prototype.suiviModifie = function () {
     var self = this;
+    if (this.majReplis) this.majReplis(false);
     this.rendreEcartClient();
     this.majTuiles();
     if (!this.vinPourSauvegarde() || !this.parametresPrets()) return;
@@ -2227,7 +2255,7 @@
     this.elGarantieFin.value = v(e.garantieFin).slice(0, 10); this.elGarantieKm.value = v(e.garantieKm); this.elGarantiePar.value = v(e.garantiePar);
     this.chipsAssurances.set(e.assurances); if (this.dommages) this.dommages.set(e.dommages);
     this.remplirDeclaration(data.declaration);
-    this.majChampsEtat();
+    this.majChampsEtat(); if (this.majReplis) this.majReplis(true);
     this.appliquerDemande();   /* 2 nov. : le détail inscrit par le représentant remplit les cases restées vides */
     this.rendreSuiviStatut();
     this.rendreEcartClient();

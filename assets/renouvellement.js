@@ -164,7 +164,7 @@
     var retard = d && d.prochaineLe && d.prochaineLe < AMX.dateIso(new Date()) && ['ouvert', 'attente'].indexOf(st) >= 0;
     return h('button.rnv-btn' + (d ? '.' + TONS[st] : '') + (retard ? '.retard' : ''), {
       type: 'button', title: titre,
-      text: d ? STATUTS[st] + (d.assigneNom ? ' · ' + nomCourt(d.assigneNom) : '') + (retard ? ' ⏰' : '') : '+ Dossier',
+      text: d ? 'Renouv. : ' + STATUTS[st] + (d.assigneNom ? ' · ' + nomCourt(d.assigneNom) : '') + (retard ? ' ⏰' : '') : '+ Renouvellement',
       onclick: function (ev) {
         ev.stopPropagation();
         var bt = ev.currentTarget;
@@ -299,7 +299,7 @@
     if (document.getElementById('css-rnv')) return;
     var s = document.createElement('style'); s.id = 'css-rnv';
     s.textContent = [
-      '.rnv-btn { display: block; margin-top: 4px; padding: 3px 8px; border-radius: 999px; border: 1px dashed var(--ligne, #ccd); background: transparent; font-size: 12px; cursor: pointer; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }',
+      '.rnv-btn { display: block; margin-top: 6px; padding: 5px 10px; border-radius: 999px; border: 1px solid #1A64BF; background: #fff; color: #1A64BF; font-weight: 600; font-size: 13px; cursor: pointer; white-space: nowrap; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }',
       '.rnv-btn.bleu { border: 0; background: #E3EEFB; color: #1A64BF; } .rnv-btn.ambre { border: 0; background: #FFF4E0; color: #955F10; } .rnv-btn.vert { border: 0; background: #E3F4EA; color: #0B6B35; } .rnv-btn.rouge { border: 0; background: #FDE2E2; color: #B42318; } .rnv-btn.gris { border: 0; background: #EEF0F3; color: #4B5563; } .rnv-btn.retard { box-shadow: 0 0 0 2px #B42318 inset; }',
       '.rnv-grille { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 14px; margin: 8px 0; } @media (max-width: 640px) { .rnv-grille { grid-template-columns: 1fr; } }',
       '.rnv .champ { display: flex; flex-direction: column; gap: 4px; margin: 0; } .rnv .champ > span { font-size: 13px; color: var(--encre-3, #4B5563); } .rnv textarea { min-height: 60px; width: 100%; } .rnv > input.saisie { width: 100%; margin-bottom: 8px; }',

@@ -1773,7 +1773,7 @@
       carte('violet', 'En suivi', n(function (r) { return r.compte.suivi; }), 'contactés, rendez-vous, vendus', 'suivi'),
       AMX.renouvellement ? (function () {
         var R = AMX.renouvellement, nO = n(function (r) { return R.correspond(self.cie, r, 'rnv'); }), nR = n(function (r) { return R.correspond(self.cie, r, 'rnvRetard'); }), nM = n(function (r) { return R.correspond(self.cie, r, 'rnvMoi'); });
-        return carte(nR ? 'rouge' : (nO ? 'bleu' : 'gris'), 'Renouvellement', nO, nR ? nR + ' tâche' + (nR > 1 ? 's' : '') + ' en retard ou aujourd\'hui' + (nM ? ' · ' + nM + ' à vous' : '') : (nO ? 'dossiers ouverts ou en attente' + (nM ? ' · ' + nM + ' à vous' : '') : 'aucun dossier ouvert'), nR ? 'rnvRetard' : 'rnv');
+        var bR = carte(nR ? 'rouge' : (nO ? 'bleu' : 'gris'), 'Renouvellement', nO, nR ? nR + ' tâche' + (nR > 1 ? 's' : '') + ' en retard ou aujourd\'hui' + (nM ? ' · ' + nM + ' à vous' : '') : (nO ? 'dossiers ouverts ou en attente' + (nM ? ' · ' + nM + ' à vous' : '') : 'aucun dossier ouvert'), nR ? 'rnvRetard' : 'rnv'); bR.classList.add('eq-rnv-tuile'); return bR;
       })() : null,
       (CRM[this.cie] && CRM[this.cie].donnees) ? (function () {
         /* 8 nov. : la tuile allume le filtre « Envoyés au CRM », gardé sur l'appareil, qui se combine avec les autres tuiles. */
@@ -1793,7 +1793,9 @@
     ];
     /* 5 déc. (Maxime : « simple, sans petits caractères ») : 4 grosses tuiles ; les autres listes sont repliées dans
        « Autres listes », ouvertes d'office quand l'une d'elles est la liste affichée. */
-    var cartes = toutes.filter(Boolean), grosses = cartes.slice(0, 4), autres = cartes.slice(4);
+    var cartes = toutes.filter(Boolean), rnvT = cartes.filter(function (b) { return b.classList.contains('eq-rnv-tuile'); });
+    cartes = cartes.filter(function (b) { return rnvT.indexOf(b) < 0; });
+    var grosses = cartes.slice(0, 4).concat(rnvT), autres = cartes.slice(4);   /* 9 déc. : Renouvellement toujours parmi les grosses tuiles */
     var gros = h('div.eq-tuiles.eq-grosses'); grosses.forEach(function (b) { gros.appendChild(b); }); el.appendChild(gros);
     if (autres.length) {
       var actifAutre = autres.some(function (b) { return b.classList.contains('actif'); });

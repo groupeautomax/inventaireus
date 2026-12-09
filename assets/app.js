@@ -1343,7 +1343,7 @@
          les acheteurs ») : rapports-occasion.js, RapportsOccasion.gs ; le courriel du lundi se règle sur la page. */
       { id: 'rapportsocc', titre: 'Rapports', de: 'rapportsocc', parent: 'occasion', icone: 'resultat', couleur: 'sarcelle', desc: 'Les échanges par conseiller des ventes, les achats par acheteur, et les échanges haussés après l\'évaluation.',
         vues: [{ id: 'echanges', titre: 'Échanges' }, { id: 'achats', titre: 'Achats' }, { id: 'hausses', titre: 'Hausses d\'échange' }, { id: 'sansvente', titre: 'Évalués sans vente' }] },   /* 10 nov. : HaussesEchange.gs ; 7 déc. : + évalués sans vente (SF245F4C54F) */
-      { id: 'evaluations', titre: 'Évaluations', de: 'outils', parent: 'occasion', icone: 'outils', couleur: 'violet',
+      { id: 'evaluations', titre: 'Évaluations', de: 'outils',   /* 9 déc. (SA315DFF9D2, Louis) : grosse tuile d'Inventaire, plus rangée sous Occasion */ icone: 'outils', couleur: 'violet',
         desc: function () { return AMX.voitEvaluations() ? 'Demander, évaluer, approuver et confirmer les évaluations.' : 'Demander une évaluation et recevoir la valeur.'; },
         visible: function () { return AMX.voitEvaluations() || AMX.representantEval(); },
         /* 3 nov. : un seul endroit pour les évaluations. Le représentant (vendeur, BDC) n'y voit que « Mes demandes » (son

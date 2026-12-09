@@ -110,7 +110,16 @@
   }
 
   // Texte envoyé au client avec le lien — signé du nom officiel de la concession.
-  function messageClient(url, prenom, concession, vendeur) {
+  /* 9 déc. (suggestion S2C4FE185B3, David Tri Nguyen, VW) : un lien « en anglais » — la page du client s'ouvre en anglais
+     (&lang=en) et le message est en anglais. */
+  function urlLangue(url, langue) {
+    if (langue !== 'en' || !url || /[?&]lang=/.test(url)) return url;
+    return url + (url.indexOf('?') >= 0 ? '&' : '?') + 'lang=en';
+  }
+  function messageClient(url, prenom, concession, vendeur, langue) {
+    if (langue === 'en') return 'Hello' + (prenom ? ' ' + prenom : '') + ', here is the link to get your vehicle appraised: ' + urlLangue(url, 'en') +
+      '\nScan the VIN, enter the mileage and take 5 photos — two minutes.' +
+      '\n' + [vendeur || monNom(), concession].filter(Boolean).join(', ');
     return 'Bonjour' + (prenom ? ' ' + prenom : '') + ', voici le lien pour l\'évaluation de votre véhicule : ' + url +
       '\nScannez le NIV, inscrivez le kilométrage et prenez 5 photos — deux minutes.' +
       '\n' + [vendeur || monNom(), concession].filter(Boolean).join(', ');
@@ -125,8 +134,8 @@
       '\n\nPour en discuter ou fixer un rendez-vous, répondez simplement à ce message.' +
       '\n\n' + [l.offrePar || vendeurDe(l) || monNom(), concessionDe(l)].filter(Boolean).join(', ');
   }
-  function mailtoLien(texte, concession) {
-    return 'mailto:?subject=' + encodeURIComponent('Évaluation de votre véhicule' + (concession ? ' — ' + concession : '')) + '&body=' + encodeURIComponent(texte);
+  function mailtoLien(texte, concession, langue) {
+    return 'mailto:?subject=' + encodeURIComponent((langue === 'en' ? 'Your vehicle appraisal' : 'Évaluation de votre véhicule') + (concession ? ' — ' + concession : '')) + '&body=' + encodeURIComponent(texte);
   }
   function mailtoOffre(l, texte) {
     var c = concessionDe(l);
@@ -708,7 +717,7 @@
       var envoyer = function () {
         if (!telValide(tel.value)) { AMX.toast('Inscrivez le cellulaire du client (10 chiffres).', 'attention'); tel.focus(); return; }
         btn.classList.add('occupe'); btn.disabled = true;
-        posterTexto({ id: l.id, telephone: tel.value.trim() }).then(function (d) {
+        posterTexto({ id: l.id, telephone: tel.value.trim(), langue: l.langue || '' }).then(function (d) {
           AMX.toast(d.message || 'Texto envoyé.', 'ok');
           dessiner();
           if (apres) apres(d);
@@ -738,6 +747,7 @@
     sel.addEventListener('change', function () { if (sel.value) AMX.memo.ecrire('leads_concession', sel.value); });
     var nom = h('input.saisie', { type: 'text', placeholder: 'Jean Tremblay', autocomplete: 'off' });
     var tel = h('input.saisie', { type: 'tel', placeholder: '514 555-1234', autocomplete: 'off' });
+    var selLangue = h('select.saisie', { 'aria-label': 'Langue du client' }, [h('option', { value: 'fr', text: 'Français' }), h('option', { value: 'en', text: 'English (anglais)' })]);
     var btn = h('button.btn.primaire', { type: 'button', html: I.lien + '<span>Créer le lien</span>' });
     /* 21 nov. : avec un cellulaire, le lien est créé ET le texto part au client, d'un seul clic */
     var btnTexto = h('button.btn.primaire', { type: 'button', hidden: true, html: I.courriel + '<span>Créer et envoyer par texto</span>' });
@@ -757,6 +767,7 @@
       concs.length ? null : h('div.alerte-bloc.attention', [h('span', { html: I.alerte }), h('div', 'Aucune concession reçue du serveur. Rafraîchissez la liste, puis réessayez.')]),
       h('div.champ', [h('label', 'Concession'), sel]),
       h('div.grille.c2', [h('div.champ', [h('label', 'Nom du client (facultatif)'), nom]), h('div.champ', [h('label', 'Cellulaire'), tel])]),
+      h('div.champ', [h('label', 'Langue du client'), selLangue, h('div.doux.petit', 'En anglais : la page du client et le texto sont en anglais.')]),
       aideTexto,
       h('div.leads-droite', [h('button.btn', { type: 'button', text: 'Annuler', onclick: function () { m.fermer(); } }), btn, btnTexto])
     ]));
@@ -768,10 +779,11 @@
       if (!telValide(tel.value)) { AMX.toast('Inscrivez le cellulaire du client (10 chiffres).', 'attention'); tel.focus(); return; }
       var conc = sel.value, nomClient = nom.value.trim(), telClient = tel.value.trim();
       btnTexto.classList.add('occupe'); btnTexto.disabled = true; btn.disabled = true;
-      posterTexto({ creer: true, concession: conc, clientNom: nomClient, clientTel: telClient }).then(function (d) {
+      var langueT = selLangue.value;
+      posterTexto({ creer: true, concession: conc, clientNom: nomClient, clientTel: telClient, langue: langueT }).then(function (d) {
         if (!d.url) throw new Error('Le serveur n\'a pas renvoyé de lien.');
         AMX.memo.ecrire('leads_concession', conc);
-        self.afficherLienCree(corps, m, d.url, nomClient, self.nomConcessionId(conc), { id: d.id, tel: telClient });
+        self.afficherLienCree(corps, m, d.url, nomClient, self.nomConcessionId(conc), { id: d.id, tel: telClient, langue: langueT });
         AMX.toast(d.message || 'Lien créé.', d.texto && d.texto.ok === false ? 'attention' : 'ok', 7000);
         if (!self.detruit) self.charger();
       }, function (e) {
@@ -782,14 +794,14 @@
     btnTexto.addEventListener('click', creerTexto);
     var creer = function () {
       if (!sel.value) { AMX.toast('Choisissez une concession.', 'attention'); sel.focus(); return; }
-      var conc = sel.value, nomClient = nom.value.trim(), telClient = tel.value.trim();
+      var conc = sel.value, nomClient = nom.value.trim(), telClient = tel.value.trim(), langueC = selLangue.value;
       btn.classList.add('occupe');
       AMX.post({ action: 'leadCreer', concession: conc, clientNom: nomClient, clientTel: telClient })
         .then(function (d) { AMX.verifier(d, 'Création impossible.'); if (!d.url) throw new Error('Le serveur n\'a pas renvoyé de lien.'); return d; })
         .then(function (d) {
           btn.classList.remove('occupe');
           AMX.memo.ecrire('leads_concession', conc);
-          self.afficherLienCree(corps, m, d.url, nomClient, self.nomConcessionId(conc), { id: d.id, tel: telClient });
+          self.afficherLienCree(corps, m, d.url, nomClient, self.nomConcessionId(conc), { id: d.id, tel: telClient, langue: langueC });
           AMX.toast(textosServeur && textosActif ? 'Lien créé — il n\'est pas encore envoyé au client.' : 'Lien créé — envoyez-le au client par texto ou par courriel.', 'ok');
           if (!self.detruit) self.charger();
         }, function (e) {
@@ -807,16 +819,18 @@
   VueLeads.prototype.afficherLienCree = function (corps, m, url, nomClient, nomConc, extra) {
     var self = this;
     extra = extra || {};
+    var langue = extra.langue === 'en' ? 'en' : 'fr';
+    url = urlLangue(url, langue);
     /* le numéro du lien : rendu par le serveur, sinon lu dans l'adresse (?t=) */
     var idLien = String(extra.id || (/[?&]t=([^&#]+)/.exec(url) || [])[1] || '');
-    var lienCree = { id: idLien, url: url, creePar: moi(), clientNomPrevu: nomClient, clientTelPrevu: extra.tel || '', statut: 'envoye' };
+    var lienCree = { id: idLien, url: url, creePar: moi(), clientNomPrevu: nomClient, clientTelPrevu: extra.tel || '', statut: 'envoye', langue: langue };
     var zoneT = idLien ? this.zoneTexto(lienCree) : null;
-    var texte = messageClient(url, prenomDe(nomClient), nomConc, monNom());
+    var texte = messageClient(url, prenomDe(nomClient), nomConc, monNom(), langue);
     var champUrl = h('input.saisie.mono', { type: 'text', value: url, readonly: true, onclick: function () { this.select(); } });
     var ta = h('textarea.saisie', { rows: '4', spellcheck: 'false' });
     ta.value = texte;
-    var lienCourriel = h('a.btn', { href: mailtoLien(texte, nomConc), html: I.courriel + '<span>Envoyer par courriel</span>' });
-    ta.addEventListener('input', function () { lienCourriel.href = mailtoLien(ta.value, nomConc); });
+    var lienCourriel = h('a.btn', { href: mailtoLien(texte, nomConc, langue), html: I.courriel + '<span>Envoyer par courriel</span>' });
+    ta.addEventListener('input', function () { lienCourriel.href = mailtoLien(ta.value, nomConc, langue); });
     AMX.vider(corps);
     corps.appendChild(h('div.leads-pile-l', [
       zoneT ? null : h('div.alerte-bloc.ok', [h('span', { html: I.ok }), h('div', [h('b', 'Lien prêt à envoyer'), h('span', { text: ' — ' + (nomClient ? 'pour ' + nomClient + ', ' : '') + (nomConc || 'concession choisie') + '. Le lien est à usage unique.' })])]),

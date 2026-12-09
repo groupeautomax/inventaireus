@@ -628,7 +628,11 @@
     this.el.appendChild(h('div.entete-page', [h('div', [h('p.lst-retour', [h('a', { href: AMX.lien('listes', '', {}), text: '← Toutes les listes' })]), h('h1', { text: li.nom }), h('p', { text: sous })]), h('div.actions', menu)]));
     var infos = [['Concessionnaire', e.concessionnaire], ['Prêteur', e.preteur], ['Date d\'audit', e.dateAudit], ['Auditeur', e.auditeur], ['Contact', e.contact]].filter(function (x) { return x[1]; });
     if (infos.length) this.el.appendChild(h('div.lst-infos.carte', infos.map(function (x) { return h('div', [h('span', { text: x[0] }), h('b', { text: x[1] })]); })));
-    if (li.type === 'releve') { if (L.peutEcrire) this.el.appendChild(this.boiteScan()); }
+    /* 9 déc. (suggestion SFDAB58AB09, Louis Prassinos, Hyundai : inventaire physique fait sur Android, « on scanne le NIV et
+       incapable de matcher » avec la liste déposée) : la boîte de scan était réservée au relevé ; une liste déposée ne se
+       scannait que dans l'app iPhone. Elle est maintenant sur toutes les listes — sur Android, la caméra s'ajoute au champ
+       (pwa.js, input.saisie.niv). Un NIV de la liste est marqué « vu » ; un NIV hors liste est dit tel quel. */
+    if (L.peutEcrire) this.el.appendChild(this.boiteScan());
     // Chiffres clés = filtres
     var kpi = function (cle, valeur, libelle, cls, sousTxt) {
       return h('div.kpi' + (cls ? '.' + cls : '') + (self.filtre === cle ? '.actif' : ''), { role: 'button', tabindex: '0', 'data-filtre': cle, onclick: function () { self.filtre = self.filtre === cle ? '' : cle; self.rendreListe(); } },
@@ -660,7 +664,7 @@
     if (li.type === 'releve') this.el.appendChild(this.carteManquants(true));
     this.el.appendChild(h('p.mini.lst-note', { text: li.type === 'releve'
       ? 'Scannez ici (caméra ou douchette) ou dans l\'app ScanAutomax : Audit › Une liste déposée › ' + li.nom + '. Chaque NIV scanné s\'ajoute au relevé.'
-      : 'L\'audit sur le terrain se fait dans l\'app ScanAutomax : Audit › Une liste déposée › ' + li.nom + '. Chaque NIV scanné revient ici dans la colonne Audit.' }));
+      : 'Scannez ici (caméra du téléphone Android, douchette ou NIV tapé) ou dans l\'app ScanAutomax : Audit › Une liste déposée › ' + li.nom + '. Chaque NIV scanné revient ici dans la colonne Audit.' }));
   };
   Listes.prototype.rendreTable = function () {
     var self = this, L = this.liste, lignes = this.lignesVisibles().slice();
@@ -712,6 +716,23 @@
       var vins = vinsDansTexte(inp.value).concat(vinDe(inp.value) ? [vinDe(inp.value)] : []).filter(function (v, i, a) { return a.indexOf(v) === i; });
       if (!vins.length) { if (inp.value.trim()) { etat.textContent = 'Pas un NIV de 17 caractères.'; etat.className = 'mini lst-scan-ko'; } return; }
       inp.value = '';
+      if (L.liste.type !== 'releve') {
+        /* Liste déposée : le NIV doit être sur la liste (NIV complet, sinon les 8 derniers caractères). */
+        var parVin = {}, par8 = {};
+        L.lignes.forEach(function (l) { if (l.vin) { parVin[l.vin] = l; par8[l.vin.slice(-8)] = par8[l.vin.slice(-8)] ? 'double' : l; } });
+        var msgs = [], aEnvoyer = [];
+        vins.forEach(function (v) {
+          var l = parVin[v] || (par8[v.slice(-8)] && par8[v.slice(-8)] !== 'double' ? par8[v.slice(-8)] : null);
+          if (!l) { msgs.push(v + ' : pas sur cette liste'); return; }
+          if (l.vuLe) { msgs.push(v + ' : déjà vu' + (l.stock ? ' (# ' + l.stock + ')' : '')); return; }
+          if (aEnvoyer.indexOf(l.vin) < 0 && self.fileScan.indexOf(l.vin) < 0) aEnvoyer.push(l.vin);
+        });
+        aEnvoyer.forEach(function (v) { self.fileScan.push(v); });
+        etat.textContent = aEnvoyer.length ? 'Marqué vu : ' + aEnvoyer.join(', ') + '…' + (msgs.length ? ' · ' + msgs.join(' · ') : '') : msgs.join(' · ');
+        etat.className = aEnvoyer.length ? 'mini' : 'mini lst-scan-ko';
+        if (aEnvoyer.length) self.envoyerScans();
+        return;
+      }
       var deja = {}; L.lignes.forEach(function (l) { if (l.vin) deja[l.vin] = true; });
       vins.forEach(function (v) { if (!deja[v] && self.fileScan.indexOf(v) < 0) self.fileScan.push(v); });
       var dup = vins.filter(function (v) { return deja[v]; });
@@ -722,7 +743,8 @@
     inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); ajouter(); } });
     inp.addEventListener('change', function () { if (vinDe(inp.value)) ajouter(); });
     setTimeout(function () { if (!self.detruit) inp.focus(); }, 50);
-    return h('div.carte.lst-scan', [h('div.carte-entete', [h('h2', ['Scanner le lot', h('span.sous', { text: pluriel(L.lignes.length, 'véhicule') + ' au relevé' })])]),
+    var vusN = L.lignes.filter(function (l) { return l.vuLe; }).length;
+    return h('div.carte.lst-scan', [h('div.carte-entete', [h('h2', ['Scanner le lot', h('span.sous', { text: L.liste.type === 'releve' ? pluriel(L.lignes.length, 'véhicule') + ' au relevé' : vusN + ' / ' + pluriel(L.lignes.length, 'véhicule') + ' vus' })])]),
       h('div.carte-corps', [inp, etat])]);
   };
   Listes.prototype.envoyerScans = function () {

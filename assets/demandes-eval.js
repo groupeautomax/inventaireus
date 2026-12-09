@@ -440,14 +440,17 @@
   }
 
   function envoyerPhotos(vin, fichiers) {
-    var n = 0, suite = Promise.resolve();
-    fichiers.forEach(function (f, i) {
+    /* 9 déc. (SAFAF85452C, Gabriel, BMW) : 3 photos à la fois au lieu d'une après l'autre. */
+    var n = 0, suite = Promise.resolve(), un = function (f) {
+      return reduirePhoto(f).then(function (b64) { return AMX.post({ action: 'uploadPhoto', vin: vin, angle: '', description: 'Évaluation', montant: '', imageBase64: b64, mimeType: 'image/jpeg' }, { delai: 120000 }); })
+        .then(function (r) { if (!r || r.ok === false || r.refuse) throw new Error((r && (r.erreur || r.message)) || 'refusée'); n++; });
+    };
+    for (var i = 0; i < fichiers.length; i += 3) (function (lot, de) {
       suite = suite.then(function () {
-        AMX.toast('Envoi de la photo ' + (i + 1) + ' / ' + fichiers.length + '…', 'info', 1500);
-        return reduirePhoto(f).then(function (b64) { return AMX.post({ action: 'uploadPhoto', vin: vin, angle: '', description: 'Évaluation', montant: '', imageBase64: b64, mimeType: 'image/jpeg' }, { delai: 120000 }); })
-          .then(function (r) { if (!r || r.ok === false || r.refuse) throw new Error((r && (r.erreur || r.message)) || 'refusée'); n++; });
+        AMX.toast('Envoi des photos ' + (de + 1) + ' à ' + (de + lot.length) + ' / ' + fichiers.length + '…', 'info', 1500);
+        return Promise.all(lot.map(un));
       });
-    });
+    })(fichiers.slice(i, i + 3), i);
     suite.catch(function (e) { AMX.toast('Photo non envoyée — ' + AMX.erreurTexte(e), 'erreur'); }).then(function () { if (n) AMX.toast(n + ' photo' + (n > 1 ? 's' : '') + ' jointe' + (n > 1 ? 's' : '') + ' au NIV', 'ok'); if (AMX.photosOublier) AMX.photosOublier(vin); });
   }
 

@@ -180,8 +180,35 @@
   }
   function cumulProfits(liste) { var t = cumulPaire(liste, estimeDe, comptableDe); t.front = cumulPaire(liste, frontE, frontC); t.fi = cumulPaire(liste, fiE, fiC); return t; }
   /* Une carte « Front (voiture) » ou « F&I » : estimé, comptable et écart l'un sous l'autre. */
-  function carteComparaison(id, titre, q, extra) {
-    var ligne = function (l, v, sous, cls) { return h('div.cmp-ligne' + (cls || ''), [h('span.l', { text: l }), h('span.v', { text: v }), sous ? h('span.n', { text: sous }) : null]); };
+  /* 9 déc. (S0FF1E85DD6, Sylvie Hotte, Hawkesbury : « cliquer sur l'écart Front et/ou F&I et voir tous les écarts, au lieu de
+     passer vente par vente ») : la fenêtre des écarts, du plus gros au plus petit ; un clic ouvre la vente. */
+  function ouvrirEcarts(titre, liste, e, c) {
+    var rows = liste.map(function (v) { var x = e(v), y = c(v); return (x !== null && y !== null && Math.abs(y - x) >= 0.5) ? { v: v, est: x, cpt: y, ec: Math.round((y - x) * 100) / 100 } : null; })
+      .filter(Boolean).sort(function (a, b) { return Math.abs(b.ec) - Math.abs(a.ec); });
+    var tot = rows.reduce(function (t, r) { return t + r.ec; }, 0);
+    var corps = h('div.ventes-ecarts', [
+      h('p', { text: rows.length ? pluriel(rows.length, 'vente') + ' avec un écart · total ' + signe(Math.round(tot * 100) / 100) + ' (comptable − estimé). Touchez une vente pour l\'ouvrir.' : 'Aucun écart entre l\'estimé et la comptabilité pour ces ventes.' }),
+      rows.length ? h('div.ventes-defile', [h('table.ventes-table.ventes-ecarts-table', [
+        h('thead', [h('tr', [h('th', { text: 'Vente' }), h('th', { text: 'Client · véhicule' }), h('th.num', { text: 'Estimé' }), h('th.num', { text: 'Comptable' }), h('th.num', { text: 'Écart' })])]),
+        h('tbody', rows.map(function (r) {
+          var v = r.v, tr = h('tr', { tabindex: '0', style: 'cursor:pointer' }, [
+            h('td', [h('b', { text: v.stock ? '# ' + v.stock : v.id }), h('div.doux', { text: v.dateVente ? AMX.fmtDateCourte(v.dateVente) : '' })]),
+            h('td', [h('div', { text: v.client || v.venduA || '' }), h('div.doux', { text: v.vehicule || [v.annee, v.marque, v.modele].filter(Boolean).join(' ') })]),
+            h('td.num', { text: argent(r.est) }), h('td.num', { text: argent(r.cpt) }), h('td.num' + classeEcart(r.ec), { text: signe(r.ec) })]);
+          tr.addEventListener('click', function () { m.fermer(); ouvrirFiche(v); });
+          tr.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') { m.fermer(); ouvrirFiche(v); } });
+          return tr;
+        }))])]) : null]);
+    var m = AMX.modale({ titre: titre, corps: corps, large: true, proteger: false });
+  }
+  function carteComparaison(id, titre, q, extra, ecarts) {
+    var ligne = function (l, v, sous, cls) {
+      if (l === 'Écart' && ecarts && q.nPaires) {
+        return h('button.cmp-ligne.cmp-clic' + (cls || ''), { type: 'button', title: 'Voir toutes les ventes avec un écart', onclick: function () { ouvrirEcarts('Écarts — ' + titre, ecarts.liste, ecarts.e, ecarts.c); } },
+          [h('span.l', { text: 'Écart ›' }), h('span.v', { text: v }), sous ? h('span.n', { text: sous }) : null]);
+      }
+      return h('div.cmp-ligne' + (cls || ''), [h('span.l', { text: l }), h('span.v', { text: v }), sous ? h('span.n', { text: sous }) : null]);
+    };
     /* 3 nov. (« plein d'écrits partout ») : tant que la comptabilité n'a rien inscrit, l'estimé seulement. */
     var avecC = !!q.nComptable || !!extra;
     return h('div.kpi.neutre.ventes-comp#' + id, { title: avecC ? '' : 'La comptabilité n\'a encore rien inscrit pour ces ventes' }, [h('div.titre', { text: titre }),
@@ -497,6 +524,7 @@
       '.ventes-moy-table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; } .ventes-moy-table th, .ventes-moy-table td { padding: 3px 6px; white-space: nowrap; } .ventes-moy-table thead th { font-size: 12px; font-weight: 600; color: var(--encre-3); text-align: right; border-bottom: 1px solid var(--ligne); } .ventes-moy-table tbody th { text-align: left; font-weight: 600; color: var(--encre-2); } .ventes-moy-table td.num { text-align: right; font-weight: 700; } .ventes-moy-table tr.total th, .ventes-moy-table tr.total td { border-top: 1px solid var(--ligne); } .ventes-moy-table tr.prix td.doux { font-weight: 400; color: var(--encre-3); font-size: 12px; } .ventes-page .ventes-moy { min-width: 330px; }',
       '.ventes-table tr.ajustement.hv-renversement td { background: var(--rouge-bg, #fdecec); } .hv-unites { font-size: 12px; color: var(--encre-3); font-weight: 600; } #hv-genre { margin-bottom: 10px; } ' +
       '.ventes-comp .cmp-aj { margin-top: 4px; padding-top: 4px; border-top: 1px dashed var(--ligne); } .ventes-table tr.ajustement td { background: var(--bleu-bg); } .ventes-table tr.ajustement .nom { font-style: italic; } .ventes-table td.num.avec-aj, .tableau td.num.avec-aj { text-decoration: underline dotted; }',
+      '.ventes-comp button.cmp-clic { width: 100%; background: none; border: 0; padding: 2px 0; font: inherit; color: inherit; cursor: pointer; text-align: left; border-radius: 6px; } .ventes-comp button.cmp-clic:hover .l { text-decoration: underline; color: var(--vert-fonce); } .ventes-ecarts-table td, .ventes-ecarts-table th { padding: 6px 8px; } .ventes-ecarts .doux { color: var(--encre-3); font-size: 12px; }',
       '.ventes-comp .cmp-ligne { display: grid; grid-template-columns: 74px 1fr auto; gap: 8px; white-space: nowrap; font-size: 13px; align-items: baseline; } .ventes-comp .cmp-ligne .v { font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; } .ventes-comp .cmp-ligne .n { font-size: 12px; color: var(--encre-3); }',
       '.ventes-table th.groupe-col { text-align: center; border-bottom: 1px solid var(--ligne); } .ventes-table th.debut-groupe, .ventes-table td.debut-groupe { border-left: 2px solid var(--ligne); }',
       '.ventes-recap th.groupe-col { text-align: center; } .ventes-recap th.debut-groupe, .ventes-recap td.debut-groupe { border-left: 2px solid var(--ligne); }',
@@ -1247,8 +1275,8 @@
         return h('div.cmp-aj', [h('div.cmp-ligne', { title: 'Entrées hors vente imputées à la période : ajustements, renversements, F&I après-vente, ventes à un concessionnaire' }, [h('span.l', { text: 'Hors vente' }), h('span.v' + classeEcart(montant), { text: signe(montant) }), h('span.n', { text: String(sa.n) })]),
           h('div.cmp-ligne.total', { title: 'Comptable + hors vente' }, [h('span.l', { text: 'Avec hors vente' }), h('span.v', { text: argent(Math.round((compta + montant) * 100) / 100) }), h('span.n', { text: n ? String(n) : '' })])]);
       };
-      this.elKpis.appendChild(carteComparaison('ventes-kpi-front', sansFI ? 'Profit' : 'Front (voiture)', cp.front, extraAj(sa.front, cp.front.comptable, cp.front.nComptable)));
-      if (!sansFI) this.elKpis.appendChild(carteComparaison('ventes-kpi-fi', 'F&I', cp.fi, extraAj(sa.fi, cp.fi.comptable, cp.fi.nComptable)));
+      this.elKpis.appendChild(carteComparaison('ventes-kpi-front', sansFI ? 'Profit' : 'Front (voiture)', cp.front, extraAj(sa.front, cp.front.comptable, cp.front.nComptable), { liste: actives, e: frontE, c: frontC }));
+      if (!sansFI) this.elKpis.appendChild(carteComparaison('ventes-kpi-fi', 'F&I', cp.fi, extraAj(sa.fi, cp.fi.comptable, cp.fi.nComptable), { liste: actives, e: fiE, c: fiC }));
     }
     /* 28 oct. : les unités hors vente (renversement −1, vente à un concessionnaire +1) — pour balancer avec les résultats du mois. */
     var hv = this.ajustementsVisibles(), shv = sommeAj(hv);

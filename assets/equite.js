@@ -2041,7 +2041,7 @@
       h('td.num', { title: r.location && r.equiteEcheance !== null ? 'À l\'échéance : ' + fmtSigne(r.equiteEcheance) : '' }, [h('div' + eqCls, { text: r.equite === null ? '—' : fmtKSigne(r.equite) }), r.location && r.equiteEcheance !== null ? h('div.sous', { text: 'éch. ' + fmtKSigne(r.equiteEcheance) }) : null]),
       h('td.num.eq-us-cell', [self.celluleUS(r)]),
       h('td', [neufEl]),
-      h('td', [selSuivi].concat(crmEls))
+      h('td', [selSuivi].concat(crmEls).concat(AMX.renouvellement ? [AMX.renouvellement.cellule(self, r)] : []))
     ]);
   };
   /* ---- 8 nov. : Équité → CRM. La page n'envoie que les chiffres de la transaction ; le serveur relit le client (nom,

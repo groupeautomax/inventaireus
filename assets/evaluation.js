@@ -464,6 +464,14 @@
       /* 18 nov. : au téléphone, la pastille CARFAX passe à la ligne au lieu de dépasser de l'écran. */
       '.eval-cfx { min-width: 0; max-width: 100%; } .eval-cfx .cfx-pastille { white-space: normal; text-align: left; border-radius: 14px; }',
       '.eval-taux-km { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--encre-3); white-space: nowrap; } .eval-taux-km input { width: 72px; height: 28px; font-size: 13px; text-align: right; }',
+      '.eval-zone-tuiles { scroll-margin-top: calc(var(--barre-h) + var(--sous-h) + 70px); margin: 0 0 4px; }',
+      '.eval-groupes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 0 0 10px; }',
+      '.eval-groupe { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border: 1px solid var(--ligne); border-radius: var(--rayon); background: var(--carte); color: var(--encre); font: inherit; text-align: left; cursor: pointer; min-width: 0; }',
+      '.eval-groupe:hover { border-color: var(--ligne-forte); } .eval-groupe .ico { width: 40px; height: 40px; flex: none; border-radius: 10px; display: grid; place-items: center; background: var(--gris-bg); color: var(--encre-2); } .eval-groupe .ico svg { width: 20px; height: 20px; }',
+      '.eval-groupe .txt { display: flex; flex-direction: column; min-width: 0; } .eval-groupe b { font-size: 16px; } .eval-groupe .txt span { font-size: 13px; color: var(--encre-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }',
+      '.eval-groupe.actif { border-color: var(--vert); box-shadow: 0 0 0 1px var(--vert); background: #F2FAF5; } .eval-groupe.actif .ico { background: var(--vert); color: #fff; } .eval-groupe.actif b { color: var(--vert-fonce, #006A32); }',
+      '@media (max-width: 900px) { .eval-groupes { grid-template-columns: 1fr 1fr; } .eval-groupe .txt span { display: none; } }',
+      '.eval-tuiles[hidden], .eval-tuile[hidden] { display: none !important; }',
       '.eval-tuiles { display: flex; gap: 8px; overflow-x: auto; scroll-snap-type: x proximity; padding: 2px 2px 8px; margin: 0 0 4px; scrollbar-width: thin; scroll-margin-top: calc(var(--barre-h) + var(--sous-h) + 70px); }',
       '.eval-tuile { flex: 0 0 auto; scroll-snap-align: start; display: flex; align-items: center; gap: 10px; min-width: 150px; max-width: 240px; padding: 9px 12px; border: 1px solid var(--ligne); border-radius: var(--rayon); background: var(--carte); color: var(--encre); font: inherit; text-align: left; cursor: pointer; box-shadow: 0 1px 2px rgba(16,24,40,.04); }',
       '.eval-tuile:hover { border-color: var(--ligne-forte); background: var(--carte-2); }',
@@ -1149,21 +1157,39 @@
     { id: 'historique', titre: 'Historique', ico: ICO_HORLOGE, panneau: 'historique' }
   ];
   function tuileDe(id) { return TUILES.filter(function (t) { return t.id === id; })[0] || null; }
+  /* 9 déc. (Maxime : « l'évaluation complète, trop de cases en bas ; simplifier ») : les 13 cases sont rangées en 4 sections, façon
+     Torque. Une rangée de 4 grosses sections ; la section choisie montre seulement ses cases. */
+  var GROUPES = [
+    { id: 'marche', titre: 'Marché et valeur', sous: 'Analyse IA, marchés, Canada ou É.-U., OpenLane', ico: I.resultat, tuiles: ['ia', 'ca', 'us', 'export', 'region', 'openlane'] },
+    { id: 'vehicule', titre: 'Véhicule', sous: 'État, photos, rappels, CARFAX, historique', ico: I.photo, tuiles: ['etat', 'rappels', 'liens', 'historique'] },
+    { id: 'client', titre: 'Client', sous: 'Suivi du client et déclaration', ico: I.relance, tuiles: ['suivi', 'declaration'] },
+    { id: 'partage', titre: 'Wholesalers', sous: 'Partager le véhicule, offres reçues', ico: ICO_PARTAGE, tuiles: ['partage'] }
+  ];
+  function groupeDe(id) { return GROUPES.filter(function (g) { return g.tuiles.indexOf(id) >= 0; })[0] || GROUPES[0]; }
 
   Evaluation.prototype.construireTuiles = function (o) {
     var self = this;
     this.tuiles = {};
-    this.elTuiles = h('div.eval-tuiles#eval-tuiles', { role: 'tablist', 'aria-label': 'Sections de l\'évaluation' });
+    this.elGroupes = h('div.eval-groupes', { role: 'tablist', 'aria-label': 'Sections de l\'évaluation' });
+    this.groupes = {};
+    GROUPES.forEach(function (g) {
+      var b = h('button.eval-groupe', { type: 'button', role: 'tab', 'aria-selected': 'false', 'data-groupe': g.id, onclick: function () { self.choisirGroupe(g.id, true); } },
+        [h('span.ico', { html: g.ico || ICO_PARTAGE }), h('span.txt', [h('b', { text: g.titre }), h('span', { text: g.sous })])]);
+      self.groupes[g.id] = b; self.elGroupes.appendChild(b);
+    });
+    this.elSousTuiles = h('div.eval-tuiles', { role: 'tablist', 'aria-label': 'Cases de la section' });
+    this.elTuiles = h('div.eval-zone-tuiles#eval-tuiles', [this.elGroupes, this.elSousTuiles]);
     TUILES.forEach(function (t) {
       if (t.visible && !t.visible()) return;
       var c = h('span.c', '—');
       var b = h('button.eval-tuile', { type: 'button', role: 'tab', 'aria-selected': 'false', 'aria-controls': 'eval-p-' + t.panneau, 'data-tuile': t.id, onclick: function () { self.ouvrirTuile(t.id); } }, [
-        h('span.ico', { html: t.ico }),
+        h('span.ico', { html: t.ico || (t.id === 'partage' ? ICO_PARTAGE : '') }),
         h('span.txt', [h('span.t', { text: t.titre }), c])
       ]);
       self.tuiles[t.id] = { el: b, c: c };
-      self.elTuiles.appendChild(b);
+      self.elSousTuiles.appendChild(b);
     });
+    this.choisirGroupe(AMX.memo.lire('eval_groupe', 'marche'), false);
 
     // Panneaux : un seul visible à la fois.
     this.elOpenlaneVide = h('p.eval-note', { text: 'Entrez un NIV complet : les ventes OpenLane et la prévision s\'affichent ici.' });
@@ -1211,10 +1237,24 @@
 
   // Ouvre la tuile (et son panneau) ; un 2e clic sur la même tuile ferme tout. opts.forcer : ne jamais fermer ;
   // opts.defiler : amener la rangée sous le sommaire (sauts du sommaire).
+  /* Choisir une section : seulement ses cases sont montrées ; ouvrir = ouvre aussi sa première case. */
+  Evaluation.prototype.choisirGroupe = function (gid, ouvrir) {
+    var self = this, g = GROUPES.filter(function (x) { return x.id === gid; })[0] || GROUPES[0];
+    this.groupe = g.id; AMX.memo.ecrire('eval_groupe', g.id);
+    Object.keys(this.groupes || {}).forEach(function (k) { self.groupes[k].classList.toggle('actif', k === g.id); self.groupes[k].setAttribute('aria-selected', String(k === g.id)); });
+    var vis = [];
+    Object.keys(this.tuiles || {}).forEach(function (k) { var dedans = g.tuiles.indexOf(k) >= 0; self.tuiles[k].el.hidden = !dedans; if (dedans) vis.push(k); });
+    if (this.elSousTuiles) this.elSousTuiles.hidden = vis.length < 2;
+    if (ouvrir && vis.length) {
+      var deja = this.tuileOuverte && vis.indexOf(this.tuileOuverte) >= 0;
+      if (!deja) this.ouvrirTuile(vis[0], { forcer: true });
+    }
+  };
   Evaluation.prototype.ouvrirTuile = function (id, opts) {
     opts = opts || {};
     var self = this, t = tuileDe(id);
     if (!t) return;
+    if (this.groupes && this.groupe !== groupeDe(id).id) this.choisirGroupe(groupeDe(id).id, false);
     var fermer = this.tuileOuverte === id && !opts.forcer;
     if (!fermer && (id === 'ca' || id === 'us') && this.pays !== id) this.choisirPays(id);
     this.tuileOuverte = fermer ? '' : id;

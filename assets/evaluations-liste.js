@@ -32,19 +32,35 @@
     { id: 'attente', titre: 'En attente', test: function (r) { var s = st(r); return s === 'attente' || s === 'client'; } },
     { id: 'complete', titre: 'Complété / relance', test: function (r) { return st(r) === 'complete'; } },
     { id: 'relancer', titre: 'À relancer', ton: 'ambre', test: function (r) { return aRelancer(r); } },
+    { id: 'echue', titre: 'Valeur échue', ton: 'rouge', test: function (r) { var v = validite(r); return !!(v && v.echue); } },
     { id: 'repris', titre: 'Repris', ton: 'vert', test: function (r) { return !!REPRIS[st(r)]; } },
     { id: 'perdu', titre: 'Perdu', ton: 'rouge', test: function (r) { return st(r) === 'perdu'; } },
     { id: 'aucun', titre: 'Sans suivi', test: function (r) { return !st(r); } }
   ];
   var PERIODES = [['7', '7 derniers jours'], ['30', '30 derniers jours'], ['90', '90 derniers jours'], ['180', '6 derniers mois'], ['annee', 'Cette année'], ['tout', 'Toutes les dates']];
   var TRIS = [['date', 'Date (récente)'], ['dateA', 'Date (ancienne)'], ['valeur', 'Valeur client (haute)'], ['km', 'Kilométrage (bas)'], ['annee', 'Année (récente)']];
-  var COLONNES = [['date', 'Date'], ['vehicule', 'Véhicule'], ['client', 'Client'], ['conseiller', 'Conseiller'], ['evaluateur', 'Évaluateur'], ['valeurs', 'Valeurs'], ['statut', 'Statut'], ['concession', 'Concession']];
+  var COLONNES = [['date', 'Date'], ['vehicule', 'Véhicule'], ['client', 'Client'], ['conseiller', 'Conseiller'], ['evaluateur', 'Évaluateur'], ['valeurs', 'Valeurs'], ['statut', 'Statut'], ['validite', 'Validité'], ['concession', 'Concession']];
   var MARQUES_CIE = { STM: ['CHEVROLET', 'GMC', 'BUICK', 'CADILLAC'], HAWKS: ['CHEVROLET', 'GMC', 'BUICK', 'CADILLAC'], BMW: ['BMW', 'MINI'], VW: ['VOLKSWAGEN'], HYUNDAI: ['HYUNDAI'] };
   var PAR_PAGE = 36;
 
   function st(r) { return (r.suivi && r.suivi.statut) || ''; }
   function aujourdhui() { var d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
   function aRelancer(r) { var su = r.suivi; return !!(su && su.relanceLe && !FINAUX[su.statut] && String(su.relanceLe).slice(0, 10) <= aujourdhui()); }
+  /* 9 déc. (KBB ICO, Cox) : une valeur donnée vaut VALIDITE_J jours. Échue sans résultat (ni repris, ni perdu) = client à rappeler. */
+  var VALIDITE_J = 7;
+  function validite(r) {
+    var su = r.suivi || {};
+    if (FINAUX[su.statut]) return null;
+    if (!su.client && !su.valeurClient && r.statut !== 'enregistree') return null;
+    var t = new Date(r.enregistreLe || r.dateMaj).getTime(); if (isNaN(t)) return null;
+    var reste = Math.ceil((t + VALIDITE_J * 86400000 - Date.now()) / 86400000);
+    return { reste: reste, echue: reste < 0, fin: new Date(t + VALIDITE_J * 86400000) };
+  }
+  function texteValidite(v) {
+    if (!v) return '';
+    if (v.echue) return 'Valeur échue depuis ' + (-v.reste) + ' j';
+    return v.reste === 0 ? 'Valeur échue ce soir' : 'Valeur valide encore ' + v.reste + ' j';
+  }
   function statut(cle) { return STATUTS.filter(function (s) { return s[0] === cle; })[0] || null; }
   function nombre(v) { if (v === null || v === undefined || v === '') return null; var n = Number(String(v).replace(/[^\d.,-]/g, '').replace(',', '.')); return isNaN(n) ? null : n; }
   function argent(v) { var n = nombre(v); return n === null ? '—' : AMX.fmtArgent(n); }
@@ -126,6 +142,7 @@
     if (AMX.evalDemandes && AMX.evalDemandes.charger) AMX.evalDemandes.charger().then(function () { self.rendreBande(); }).catch(function () {});
     if (AMX.inventaire && AMX.inventaire.tout) AMX.inventaire.tout().then(function () { self.indexInventaire(); if (self.f.inventaire) self.rendre(); }).catch(function () {});
     if (AMX.carfax && AMX.carfax.charger) AMX.carfax.charger().catch(function () {});
+    AMX.get({ ventes: 1, mois: 'tout', leger: 1 }, { discret: true, secours: false }).then(function (d) { if (d && Array.isArray(d.ventes)) { self.ventes = d.ventes; if (self.vue === 'stats') self.rafraichir(); } }).catch(function () {});
   }
   Vue.prototype.demonter = function () {
     this.gen++;
@@ -174,7 +191,8 @@
     this.elVues = h('div.segment.evl-vues', { role: 'group', 'aria-label': 'Vue' });
     this.btnFiltres = h('button.btn.evl-btn-filtres', { type: 'button', onclick: function () { self.panneau = !self.panneau; AMX.memo.ecrire('evl_panneau', self.panneau ? '1' : '0'); self.majPanneau(); } });
     this.btnCols = h('div.evl-cols');
-    var outils = h('div.evl-outils', [h('div.recherche.evl-cherche', [h('span', { html: I.recherche }), this.elRecherche]), this.elTri, this.elVues, this.btnCols, this.btnFiltres]);
+    this.elMesVues = h('div.evl-mesvues');
+    var outils = h('div.evl-outils', [h('div.recherche.evl-cherche', [h('span', { html: I.recherche }), this.elRecherche]), this.elMesVues, this.elTri, this.elVues, this.btnCols, this.btnFiltres]);
     this.elPortee = h('div.portee-chiffres');
     this.elCorps = h('div.evl-corps');
     this.elPlus = h('div.evl-plus');
@@ -182,6 +200,7 @@
     this.elGrille = h('div.evl-grille', [h('div.evl-principal', [this.elOnglets, outils, this.elPortee, this.elCorps, this.elPlus]), this.elFiltres]);
     this.el = h('div.page.evl-page', [entete, this.elCies, this.elBande, this.elGrille]);
     this.rendreVues();
+    this.rendreMesVues();
     this.majPanneau();
   };
 
@@ -202,6 +221,44 @@
     this.btnCols.appendChild(det);
   };
 
+  /* 9 déc. (Carbly, vAuto) : vues enregistrées — l'onglet, les filtres, la recherche, le tri et la vue, gardés sous un nom
+     (sur l'appareil, par personne). */
+  Vue.prototype.etatVue = function () { return { onglet: this.onglet, recherche: this.recherche, tri: this.tri, vue: this.vue, f: JSON.parse(JSON.stringify(this.f)) }; };
+  Vue.prototype.appliquerVue = function (e) {
+    var self = this; this.f = this.filtresVides(); Object.keys(this.f).forEach(function (k) { if (e.f && e.f[k] !== undefined) self.f[k] = e.f[k]; });
+    this.onglet = e.onglet || ''; this.recherche = e.recherche || ''; this.elRecherche.value = this.recherche;
+    if (e.tri) { this.tri = e.tri; this.elTri.value = e.tri; }
+    if (e.vue) { this.vue = e.vue; AMX.memo.ecrire('evl_vue', e.vue); }
+    this.page = 1; this.memoriser(); this.rendreVues(); this.majPanneau(); this.rafraichir();
+  };
+  Vue.prototype.rendreMesVues = function () {
+    var self = this, el = this.elMesVues; AMX.vider(el);
+    var vues = AMX.memo.lire('evl_mesvues', []) || [];
+    var det = h('details.evl-choix', [h('summary.btn', { html: '★ <span>Mes vues' + (vues.length ? ' (' + vues.length + ')' : '') + '</span>' })]);
+    var liste = h('div.evl-choix-liste.evl-vues-liste');
+    vues.forEach(function (v, i) {
+      liste.appendChild(h('div.evl-vue-ligne', [
+        h('button.evl-vue-nom', { type: 'button', text: v.nom, onclick: function () { det.open = false; self.appliquerVue(v.etat || {}); } }),
+        h('button.evl-vue-x', { type: 'button', title: 'Retirer cette vue', text: '×', onclick: function () { vues.splice(i, 1); AMX.memo.ecrire('evl_mesvues', vues); self.rendreMesVues(); } })
+      ]));
+    });
+    if (!vues.length) liste.appendChild(h('p.doux', { text: 'Aucune vue. Choisissez vos filtres, puis enregistrez-les ici.' }));
+    liste.appendChild(h('button.btn.petit.primaire', { type: 'button', text: '+ Enregistrer la vue actuelle', onclick: function () { det.open = false; self.enregistrerVue(); } }));
+    det.appendChild(liste); el.appendChild(det);
+  };
+  Vue.prototype.enregistrerVue = function () {
+    var self = this;
+    var nomDefaut = [(ONGLETS.filter(function (o) { return o.id === self.onglet; })[0] || {}).titre, this.f.conseiller, this.f.evaluateur, this.f.marque, this.recherche].filter(Boolean).join(' · ') || 'Ma vue';
+    var champ = h('input.saisie', { type: 'text', value: nomDefaut, maxlength: '60', 'aria-label': 'Nom de la vue' });
+    AMX.modale({ titre: 'Enregistrer cette vue', corps: h('div', [h('p', { text: 'Le statut, les filtres, la recherche, le tri et la vue actuels seront gardés sous ce nom, sur cet appareil.' }), champ]),
+      boutons: [{ texte: 'Annuler' }, { texte: 'Enregistrer', classe: 'primaire', action: function () {
+        var nom = champ.value.trim(); if (!nom) { champ.focus(); return false; }
+        var vues = (AMX.memo.lire('evl_mesvues', []) || []).filter(function (v) { return v.nom !== nom; });
+        vues.push({ nom: nom, etat: self.etatVue() }); if (vues.length > 20) vues = vues.slice(-20);
+        AMX.memo.ecrire('evl_mesvues', vues); self.rendreMesVues(); AMX.toast('Vue « ' + nom + ' » enregistrée', 'ok');
+      } }] });
+    setTimeout(function () { champ.focus(); champ.select(); }, 50);
+  };
   Vue.prototype.majPanneau = function () {
     this.elGrille.classList.toggle('avec-panneau', !!this.panneau);
     var n = this.nbFiltres();
@@ -403,12 +460,15 @@
         ligne('Conseiller', su.conseiller),
         ligne('Évaluateur', evaluateur(r))
       ]),
-      valeurs
+      valeurs,
+      (function () { var v = validite(r); return v ? h('div.evl-valid' + (v.echue ? '.echue' : (v.reste <= 2 ? '.bientot' : '')), { text: texteValidite(v) }) : null; })()
     ]);
     var actions = h('div.evl-actions', [
       h('a.evl-act', { href: lienEval(r), title: 'Ouvrir l\'évaluation', html: (I.ouvrir || I.recherche) + '<span>Ouvrir</span>' }),
       h('button.evl-act', { type: 'button', title: 'Fiche d\'achat de ce véhicule', html: (I.achat || '') + '<span>Fiche d\'achat</span>', onclick: function () { AMX.aller('achat', '', { vin: vin, source: 'evaluation' }); } })
     ]);
+    var val = validite(r);
+    if (val && val.echue) actions.insertBefore(h('a.evl-act.rouge', { href: lienEval(r), title: 'Relire le marché et redonner une valeur', html: '<span>Réévaluer</span>' }), actions.firstChild);
     var cfx = AMX.carfax && AMX.carfax.lien ? AMX.carfax.lien(vin) : '';
     if (cfx) actions.appendChild(h('a.evl-act', { href: cfx, target: '_blank', rel: 'noopener', title: 'Rapport CARFAX', html: '<span>CARFAX</span>' }));
     if ((this.doubles || {})[vin] > 1) actions.appendChild(h('button.evl-act.ambre', { type: 'button', title: 'Ce NIV a été évalué plusieurs fois', text: this.doubles[vin] + ' évaluations', onclick: function () { self.recherche = vin; self.elRecherche.value = vin; self.onglet = ''; self.page = 1; self.rafraichir(); } }));
@@ -427,6 +487,7 @@
       evaluateur: function (r) { return h('td', { text: evaluateur(r) || '—' }); },
       valeurs: function (r) { return h('td.num', [h('div', { text: 'Client : ' + argent(r.suivi && r.suivi.valeurClient) }), h('div.mini', { text: 'Interne : ' + argent(r.prixPaye) })]); },
       statut: function (r) { return h('td', [pastilleStatut(r)]); },
+      validite: function (r) { var v = validite(r); return h('td', v ? [h('span.evl-valid' + (v.echue ? '.echue' : (v.reste <= 2 ? '.bientot' : '')), { text: texteValidite(v).replace('Valeur ', '') })] : [h('span.doux', { text: '—' })]); },
       concession: function (r) { return h('td', { text: AMX.CONCESSIONS_TOUTES[concessionDe(r)] || '' }); }
     };
     var corps = h('tbody', lignes.map(function (r) {
@@ -439,6 +500,18 @@
   };
 
   /* ------------------------------ Statistiques ------------------------------ */
+  function prenomCle(x) { return String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/@.*/, '').split(/[\s._\/&,-]+/)[0] || ''; }
+  /** Ventes livrées (neuf et occasion, pas annulées, pas wholesale) dans la période et la concession choisies. */
+  Vue.prototype.livraisons = function () {
+    if (!this.ventes) return null;
+    var debut = debutPeriode(this.f.periode), fin = Date.now(), cie = AMX.CONCESSION_COMPAGNIE[this.concession] || '';
+    return this.ventes.filter(function (v) {
+      if (v.type !== 'neuf' && v.type !== 'usage') return false;
+      if (/annul|refus/.test(String(v.statut || ''))) return false;
+      if (cie && v.compagnie !== cie) return false;
+      var t = new Date(v.dateLivraison).getTime(); return !isNaN(t) && t >= debut && t <= fin;
+    });
+  };
   Vue.prototype.rendreStats = function (lignes) {
     var self = this, couts = AMX.voitCouts ? AMX.voitCouts() : true;
     var n = lignes.length, repris = lignes.filter(function (r) { return REPRIS[st(r)]; }), perdus = lignes.filter(function (r) { return st(r) === 'perdu'; });
@@ -459,8 +532,22 @@
       tuile(String(perdus.length), 'Perdus', 'Voir les pertes', 'perdu'),
       tuile(String(relancer.length), 'À relancer', 'date de relance passée', 'relancer'),
       tuile(pc(repris.length, n), 'Look-to-book', 'reprises ÷ évaluations'),
-      nosMarques.length ? tuile(pc(nos.filter(function (r) { return REPRIS[st(r)]; }).length, nos.length), 'Look-to-book nos marques', nosMarques.map(function (m) { return m.charAt(0) + m.slice(1).toLowerCase(); }).join(', ')) : null
+      nosMarques.length ? tuile(pc(nos.filter(function (r) { return REPRIS[st(r)]; }).length, nos.length), 'Look-to-book nos marques', nosMarques.map(function (m) { return m.charAt(0) + m.slice(1).toLowerCase(); }).join(', ')) : null,
+      (function () { var l = self.livraisons(); if (!l) return tuile('…', 'Évaluations par livraison', 'lecture du Livre des ventes'); return tuile(l.length ? (Math.round(n / l.length * 10) / 10).toLocaleString('fr-CA') + ' : 1' : '—', 'Évaluations par livraison', n + ' évaluations · ' + l.length + ' livraisons · visé 2 : 1', undefined, l.length && n / l.length < 1.5 ? 'attention' : ''); })(),
+      (function () { var l = lignes.filter(function (r) { var v = validite(r); return v && v.echue; }); return tuile(String(l.length), 'Valeurs échues', 'sans résultat — à rappeler', 'echue', l.length ? 'attention' : ''); })()
     ]));
+    // Par provenance du client (vAuto : le look-to-book par source dit quelle source on néglige)
+    (function () {
+      var g = {};
+      lignes.forEach(function (r) { var k = (r.suivi && r.suivi.origine) || 'Non indiquée'; var o = g[k] || (g[k] = { nom: k, n: 0, repris: 0, perdus: 0 }); o.n++; if (REPRIS[st(r)]) o.repris++; if (st(r) === 'perdu') o.perdus++; });
+      var l = Object.keys(g).map(function (k) { return g[k]; }).sort(function (a, b) { return (a.nom === 'Non indiquée') - (b.nom === 'Non indiquée') || b.n - a.n; });
+      var sans = g['Non indiquée'] ? g['Non indiquée'].n : 0;
+      self.elCorps.appendChild(h('div.carte', [h('div.carte-entete', [h('h2', 'Par provenance du client'), sans ? h('span.doux', { text: pc(sans, n) + ' sans provenance indiquée' }) : null]), h('div.carte-corps.evl-table', [h('table.tableau', [
+        h('thead', [h('tr', ['Provenance', 'Évaluations', 'Part', 'Repris', 'Look-to-book', 'Perdus'].map(function (t, i) { return h('th' + (i ? '.num' : ''), { text: t }); }))]),
+        h('tbody', l.map(function (o) { return h('tr.cliquable', { onclick: function () { if (o.nom === 'Non indiquée') return; self.f.origine = o.nom; self.vue = 'cartes'; AMX.memo.ecrire('evl_vue', 'cartes'); self.memoriser(); self.majPanneau(); self.rendreVues(); self.rafraichir(); } },
+          [h('td', [h('b', { text: o.nom })]), h('td.num', { text: String(o.n) }), h('td.num', { text: pc(o.n, n) }), h('td.num', { text: String(o.repris) }), h('td.num', [h('b', { text: pc(o.repris, o.n) })]), h('td.num', { text: String(o.perdus) })]); }))
+      ])])]));
+    })();
     // Top modèles repris / perdus
     var parModele = {};
     lignes.forEach(function (r) {
@@ -482,17 +569,37 @@
     };
     this.elCorps.appendChild(h('div.evl-deux', [tableTop('Top 5 modèles repris (reprises wholesale comprises)', 'repris', 'Qté reprise', '% repris'), tableTop('Top 5 modèles perdus', 'perdus', 'Qté perdue', '% perdu')]));
     // Par conseiller / par évaluateur
-    var parPers = function (titre, cle) {
+    var livr = this.livraisons(), livrPar = {};
+    (livr || []).forEach(function (v) { var k = prenomCle(v.conseiller); if (k) livrPar[k] = (livrPar[k] || 0) + 1; });
+    var parPers = function (titre, cle, evaluateurs) {
       var g = {};
-      lignes.forEach(function (r) { var k = cle(r) || '—'; var o = g[k] || (g[k] = { nom: k, n: 0, repris: 0, perdus: 0, attente: 0 }); o.n++; if (REPRIS[st(r)]) o.repris++; if (st(r) === 'perdu') o.perdus++; if (st(r) === 'attente' || st(r) === 'client') o.attente++; });
+      lignes.forEach(function (r) {
+        var k = cle(r) || '—', o = g[k] || (g[k] = { nom: k, n: 0, repris: 0, perdus: 0, attente: 0, ecart: 0, nEcart: 0, complet: 0, echues: 0 });
+        var su = r.suivi || {}; o.n++; if (REPRIS[st(r)]) o.repris++; if (st(r) === 'perdu') o.perdus++; if (st(r) === 'attente' || st(r) === 'client') o.attente++;
+        var vc = nombre(su.valeurClient), vi = nombre(r.prixPaye); if (vc !== null && vi !== null && vi > 0) { o.ecart += vc - vi; o.nEcart++; }
+        if (su.client && su.origine && nombre(r.km) !== null && r.version) o.complet++;
+        var va = validite(r); if (va && va.echue) o.echues++;
+      });
       var l = Object.keys(g).map(function (k) { return g[k]; }).sort(function (a, b) { return b.n - a.n; });
+      var heads = ['Nom', 'Évaluations', 'En attente', 'Valeurs échues', 'Perdus', 'Repris', '% repris'];
+      if (!evaluateurs && livr) heads = heads.concat(['Livraisons', 'Évals / livraison']);
+      if (evaluateurs) heads = heads.concat(couts ? ['Donné vs interne (moy.)', 'Fiches complètes'] : ['Fiches complètes']);
       return h('div.carte', [h('div.carte-entete', [h('h2', titre)]), h('div.carte-corps.evl-table', [h('table.tableau', [
-        h('thead', [h('tr', ['Nom', 'Évaluations', 'En attente', 'Perdus', '% perdu', 'Repris', '% repris'].map(function (t, i) { return h('th' + (i ? '.num' : ''), { text: t }); }))]),
-        h('tbody', l.map(function (o) { return h('tr', [h('td', { text: o.nom }), h('td.num', { text: String(o.n) }), h('td.num', { text: String(o.attente) }), h('td.num', { text: String(o.perdus) }), h('td.num', { text: pc(o.perdus, o.n) }), h('td.num', [h('b', { text: String(o.repris) })]), h('td.num', { text: pc(o.repris, o.n) })]); }))
+        h('thead', [h('tr', heads.map(function (t, i) { return h('th' + (i ? '.num' : ''), { text: t }); }))]),
+        h('tbody', l.map(function (o) {
+          var cells = [h('td', { text: o.nom }), h('td.num', { text: String(o.n) }), h('td.num', { text: String(o.attente) }), h('td.num' + (o.echues ? '.evl-rouge' : ''), { text: String(o.echues) }), h('td.num', { text: String(o.perdus) }), h('td.num', [h('b', { text: String(o.repris) })]), h('td.num', { text: pc(o.repris, o.n) })];
+          if (!evaluateurs && livr) { var nl = livrPar[prenomCle(o.nom)] || 0; cells.push(h('td.num', { text: String(nl) }), h('td.num', { text: nl ? (Math.round(o.n / nl * 10) / 10).toLocaleString('fr-CA') + ' : 1' : '—' })); }
+          if (evaluateurs) {
+            if (couts) { var e = o.nEcart ? o.ecart / o.nEcart : null; cells.push(h('td.num' + (e > 0 ? '.evl-rouge' : ''), { text: e === null ? '—' : (e > 0 ? '+' : '') + AMX.fmtArgent(e), title: o.nEcart + ' évaluations avec les deux valeurs' })); }
+            cells.push(h('td.num', { text: pc(o.complet, o.n), title: 'client, provenance, km et version inscrits' }));
+          }
+          return h('tr', cells);
+        }))
       ])])]);
     };
-    this.elCorps.appendChild(parPers('Par conseiller', function (r) { return r.suivi && r.suivi.conseiller; }));
-    this.elCorps.appendChild(parPers('Par évaluateur', evaluateur));
+    this.elCorps.appendChild(parPers('Par conseiller', function (r) { return r.suivi && r.suivi.conseiller; }, false));
+    this.elCorps.appendChild(parPers('Fiche des évaluateurs', evaluateur, true));
+    this.elCorps.appendChild(h('p.doux.evl-note', { text: 'Évaluations par livraison : le nombre d\'évaluations pour chaque vente livrée (neuf et occasion) de la même période — environ 2 pour 1 est un bon repère ; sous 1,5 pour 1, des clients ne sont pas évalués. « Donné vs interne » : la valeur offerte au client moins la valeur de l\'évaluateur ; en rouge quand on donne plus. Une valeur vaut ' + VALIDITE_J + ' jours.' }));
   };
 
   /* ------------------------------ Export ------------------------------ */
@@ -503,7 +610,7 @@
     var rows = lignes.map(function (r) {
       var su = r.suivi || {}, s = statut(st(r));
       var o = { 'Date': r.dateMaj ? AMX.fmtDate(r.dateMaj) : '', 'Concession': AMX.CONCESSIONS_TOUTES[concessionDe(r)] || '', 'Année': r.annee, 'Marque': r.marque, 'Modèle': r.modele, 'Version': r.version, 'KM': nombre(r.km), 'NIV': r.vin,
-        'Client': su.client || '', 'Téléphone': su.telephone || '', 'Provenance': su.origine || '', 'Type de client': su.typeClient || '', 'Conseiller': su.conseiller || '', 'Évaluateur': evaluateur(r), 'Statut': aRelancer(r) ? 'À relancer' : (s ? s[1] : ''), 'Relancer le': su.relanceLe || '' };
+        'Client': su.client || '', 'Téléphone': su.telephone || '', 'Provenance': su.origine || '', 'Type de client': su.typeClient || '', 'Conseiller': su.conseiller || '', 'Évaluateur': evaluateur(r), 'Statut': aRelancer(r) ? 'À relancer' : (s ? s[1] : ''), 'Relancer le': su.relanceLe || '', 'Validité': texteValidite(validite(r)) };
       if (couts) { o['$ Client'] = valeurClient(r); o['$ Interne'] = nombre(r.prixPaye); }
       return o;
     });
@@ -567,10 +674,15 @@
       '.evl-actions { display: flex; border-top: 1px solid var(--ligne); }',
       '.evl-act { flex: 1 1 0; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; border: 0; border-right: 1px solid var(--ligne); background: #fff; color: var(--encre); font-size: 13px; font-weight: 600; text-decoration: none; cursor: pointer; padding: 0 6px; }',
       '.evl-act:last-child { border-right: 0; } .evl-act:hover { background: var(--fond, #F5F7F9); } .evl-act svg { width: 16px; height: 16px; } .evl-act.ambre { color: var(--ambre); }',
+      '.evl-valid { margin-top: 6px; font-size: 13px; font-weight: 700; color: var(--vert-fonce, #006A32); } td .evl-valid { margin: 0; white-space: nowrap; } .evl-valid.bientot { color: var(--ambre); } .evl-valid.echue { color: var(--rouge); }',
+      '.evl-act.rouge { color: var(--rouge); } .evl-rouge { color: var(--rouge); font-weight: 700; } .evl-note { font-size: 13px; margin: 4px 0 16px; }',
+      '.evl-vues-liste { left: 0; right: auto; min-width: 260px; display: flex; flex-direction: column; gap: 6px; } .evl-vue-ligne { display: flex; gap: 6px; align-items: center; }',
+      '.evl-vue-nom { flex: 1; text-align: left; border: 0; background: var(--fond, #F5F7F9); border-radius: 8px; padding: 9px 10px; font-size: 14px; font-weight: 600; cursor: pointer; } .evl-vue-nom:hover { background: #E6F4EC; }',
+      '.evl-vue-x { border: 0; background: none; font-size: 18px; color: var(--encre-3); cursor: pointer; padding: 4px 8px; }',
       '.evl-plus { display: flex; justify-content: center; margin: 18px 0 6px; } .evl-plus:empty { display: none; }',
       '.evl-table { overflow-x: auto; } .evl-table tr.cliquable { cursor: pointer; } .evl-table tr.relancer td:first-child { box-shadow: inset 3px 0 0 var(--ambre); }',
       '.evl-c-veh { display: flex; gap: 10px; align-items: center; min-width: 220px; } .evl-c-date { white-space: nowrap; } .evl-table .mini { white-space: nowrap; } .evl-table td.num div { white-space: nowrap; }',
-      '.evl-kpis { margin-bottom: 16px; } .evl-deux { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 16px; }',
+      '.evl-kpis { margin-bottom: 16px; display: grid !important; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); } .evl-kpis .libelle { white-space: normal; overflow: visible; } .evl-kpis .sous { white-space: normal; } .evl-deux { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 16px; }',
       '.evl-top-pied { display: flex; gap: 12px; margin-top: 10px; } .evl-top-pied > div { flex: 1; background: var(--fond, #F5F7F9); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; } .evl-top-pied span { font-size: 13px; color: var(--encre-3); } .evl-top-pied b { font-size: 22px; }',
       '@media (max-width: 1100px) { .evl-grille.avec-panneau { grid-template-columns: minmax(0, 1fr); } .evl-panneau { position: static; max-height: none; order: -1; } }',
       '@media (max-width: 760px) { .evl-deux { grid-template-columns: 1fr; } .evl-vues button span:not(.evl-ic) { display: none; } .evl-cartes { grid-template-columns: 1fr; } }'
@@ -583,5 +695,5 @@
     onglets: [{ id: '', titre: 'Évaluations' }],
     monter: function (conteneur, ctx) { return new Vue(conteneur, ctx); }
   });
-  AMX.evalListe = { Vue: Vue, ONGLETS: ONGLETS };
+  AMX.evalListe = { Vue: Vue, ONGLETS: ONGLETS, css: injecterCss, photo: zonePhoto };   /* css et photo servent aussi à « Demandes en cours » (demandes-eval.js) */
 })();

@@ -1106,9 +1106,10 @@
       this.elRetour = h('div'),
       this.elCies = h('div'),
       this.elFiltres = h('div.de-filtres', [
-        this.segGroupe = h('div.segment.de-groupes'),
-        h('div.recherche', [h('span', { html: I.recherche }), this.inputQ = h('input.saisie', { type: 'search', placeholder: 'Chercher : NIV, véhicule, client, nom', oninput: function () { self.rendre(); } })])
+        h('div.recherche', [h('span', { html: I.recherche }), this.inputQ = h('input.saisie', { type: 'search', placeholder: 'Chercher : NIV, véhicule, client, nom', oninput: function () { self.rendre(); } })]),
+        this.segVue = h('div.segment.de-vues', { role: 'group', 'aria-label': 'Vue' })
       ]),
+      this.segGroupe = h('div.evl-onglets.de-groupes', { role: 'tablist', 'aria-label': 'Étape de la demande' }),
       this.elEtats = h('div.inv2-statuts.de-etats'),
       this.elPortee = h('div'),
       this.elTuiles = h('div.kpis.de-tuiles'),
@@ -1182,10 +1183,10 @@
     AMX.vider(this.elRetour);
     if (this.vue === 'tableau' || this.vue === 'stats') {
       this.elRetour.appendChild(AMX.retourSujets ? AMX.retourSujets('Retour à la liste', function () { self.vue = 'liste'; self.rendre(); }) : h('button.btn', { type: 'button', text: '‹ Retour à la liste', onclick: function () { self.vue = 'liste'; self.rendre(); } }));
-      this.segGroupe.style.display = 'none';
+      this.segGroupe.style.display = 'none'; this.segVue.style.display = 'none';
       if (this.vue === 'tableau') this.rendreTableau(d, liste, cie, q); else this.rendreStats(d, liste, cie, q);
     } else {
-      this.segGroupe.style.display = '';
+      this.segGroupe.style.display = ''; this.segVue.style.display = '';
       AMX.vider(this.elEtats); AMX.vider(this.elPortee); AMX.vider(this.elTuiles);
       this.rendreListe(d, liste, cie);
     }
@@ -1196,40 +1197,105 @@
 
   /* La liste : En cours (ce qui attend mon geste d'abord) ou Terminées */
   Vue.prototype.rendreListe = function (d, liste, cie) {
+    /* 9 déc. (Maxime : « Demandes en cours aussi ») : même disposition que « Toutes les évaluations », façon Torque — une rangée
+       d'onglets avec leur nombre (En cours, À vous, chaque étape, Terminées) et deux vues, Cartes (avec la photo) ou Liste. */
     var self = this, portail = this.portail;
+    if (AMX.evalListe && AMX.evalListe.css) AMX.evalListe.css();
     var enCoursL = liste.filter(function (x) { return !terminee(x, d, portail); });
     var finies = liste.filter(function (x) { return terminee(x, d, portail); });
+    var aMoi = [], autres = [];
+    enCoursL.forEach(function (x) { (monAction(x, d, portail) ? aMoi : autres).push(x); });
+    var ETAPES = portail ? [] : ['approbation', 'afaire', 'encours', 'aconfirmer', 'faite'];
+    var onglets = [['encours', 'En cours', enCoursL.length, ''], ['avous', 'À vous', aMoi.length, 'rouge']]
+      .concat(ETAPES.map(function (e) { return ['e_' + e, PHASES[e][0], enCoursL.filter(function (x) { return phase(x) === e; }).length, '']; }))
+      .concat([['terminees', 'Terminées', finies.length, 'vert']]);
+    if (!onglets.some(function (o) { return o[0] === self.groupe; })) this.groupe = 'encours';
     AMX.vider(this.segGroupe);
-    [['encours', 'En cours', enCoursL.length], ['terminees', 'Terminées', finies.length]].forEach(function (g) {
-      self.segGroupe.appendChild(h('button' + (self.groupe === g[0] ? '.actif' : ''), { type: 'button', 'aria-pressed': String(self.groupe === g[0]), onclick: function () { self.groupe = g[0]; self.rendre(); } }, [g[1], h('span.n', { text: String(g[2]) })]));
+    onglets.forEach(function (o) {
+      var actif = self.groupe === o[0];
+      if (!o[2] && !actif && o[0] !== 'encours' && o[0] !== 'terminees') return;
+      self.segGroupe.appendChild(h('button.evl-onglet' + (actif ? '.actif' : '') + (o[3] ? '.' + o[3] : ''), { type: 'button', role: 'tab', 'aria-selected': String(actif), onclick: function () { self.groupe = o[0]; self.rendre(); } }, [h('span', { text: o[1] }), h('b', { text: String(o[2]) })]));
     });
+    var modeVue = AMX.memo.lire('de_vue', 'cartes') === 'liste' ? 'liste' : 'cartes';
+    AMX.vider(this.segVue);
+    [['cartes', '▦ Cartes'], ['liste', '☰ Liste']].forEach(function (v) {
+      self.segVue.appendChild(h('button' + (modeVue === v[0] ? '.actif' : ''), { type: 'button', 'aria-pressed': String(modeVue === v[0]), text: v[1], onclick: function () { AMX.memo.ecrire('de_vue', v[0]); self.rendre(); } }));
+    });
+    var poser = function (arr) {
+      if (modeVue === 'liste') { arr.forEach(function (x) { self.elListe.appendChild(self.ligne(x, d)); }); return; }
+      var g = h('div.evl-cartes.de-cartes'); arr.forEach(function (x) { g.appendChild(self.carte(x, d)); }); self.elListe.appendChild(g);
+    };
     AMX.vider(this.elListe);
     if (this.groupe === 'terminees') {
       var tri = finies.slice().sort(function (a, b) { return String(b.issueLe || b.confirmeLe || b.faiteLe || b.creeLe || '').localeCompare(String(a.issueLe || a.confirmeLe || a.faiteLe || a.creeLe || '')); });
       if (!tri.length) { this.elListe.appendChild(h('p.de-vide', { text: 'Aucune évaluation terminée.' })); return; }
-      tri.slice(0, this.nTerminees).forEach(function (x) { self.elListe.appendChild(self.ligne(x, d)); });
+      poser(tri.slice(0, this.nTerminees));
       if (tri.length > this.nTerminees) this.elListe.appendChild(h('button.btn.de-plus-btn', { type: 'button', text: 'Voir ' + Math.min(60, tri.length - this.nTerminees) + ' de plus', onclick: function () { self.nTerminees += 60; self.rendre(); } }));
       return;
     }
-    var aMoi = [], autres = [];
-    enCoursL.forEach(function (x) { (monAction(x, d, portail) ? aMoi : autres).push(x); });
     var RANG = { approbation: 0, aconfirmer: 1, afaire: 2, encours: 3, faite: 4 };
     var urgence = function (a, b) {
       return ((tractionATraiter(b) ? 1 : 0) - (tractionATraiter(a) ? 1 : 0)) || ((b.infoDemandee && b.deMoi ? 1 : 0) - (a.infoDemandee && a.deMoi ? 1 : 0)) || ((RANG[a.etat] || 0) - (RANG[b.etat] || 0)) || String(a.creeLe || '').localeCompare(String(b.creeLe || ''));
     };
     aMoi.sort(urgence); autres.sort(urgence);
+    if (this.groupe === 'avous' || /^e_/.test(this.groupe)) {
+      var etape = this.groupe.slice(2);
+      var l = (this.groupe === 'avous' ? aMoi : aMoi.concat(autres).filter(function (x) { return phase(x) === etape; }));
+      if (!l.length) { this.elListe.appendChild(h('p.de-vide', { text: this.groupe === 'avous' ? 'Rien n\'attend votre geste.' : 'Aucune demande à cette étape.' })); return; }
+      poser(l); return;
+    }
     if (!aMoi.length && !autres.length) {
       this.elListe.appendChild(h('div.de-vide-grand', [h('p', { text: 'Rien en cours.' }), h('button.btn.primaire', { type: 'button', html: I.plus + '<span>Nouvelle évaluation</span>', onclick: function () { demander({ compagnie: cie }); } })]));
       return;
     }
     if (aMoi.length) {
       this.elListe.appendChild(h('h2.de-groupe', [h('span', 'À vous'), h('b', { text: String(aMoi.length) })]));
-      aMoi.forEach(function (x) { self.elListe.appendChild(self.ligne(x, d)); });
+      poser(aMoi);
     }
     if (autres.length) {
       this.elListe.appendChild(h('h2.de-groupe.doux', [h('span', aMoi.length ? 'Les autres en cours' : 'En cours'), h('b', { text: String(autres.length) })]));
-      autres.forEach(function (x) { self.elListe.appendChild(self.ligne(x, d)); });
+      poser(autres);
     }
+  };
+
+  /* Une carte (vue Cartes) : la photo, l'étape, le véhicule, le km, le NIV, le client, qui l'a demandée, la valeur et mon geste. */
+  Vue.prototype.carte = function (x, d) {
+    var self = this, R = reglages(d), ph = phase(x), c = chrono(x, R), geste = monAction(x, d, this.portail);
+    var complete = ouvrirComplete(x, this.portail);
+    var ouvrir = function () { if (complete) complete(); else ficheDemande(x, { portail: self.portail }); };
+    var photo = AMX.evalListe && AMX.evalListe.photo ? AMX.evalListe.photo({ vin: x.vin, marque: x.marque, annee: x.annee, modele: x.modele || x.vehicule }, true) : h('div.evl-photo');
+    photo.appendChild(h('span.evl-statut.' + PHASES[ph][1], { text: libellePhase(x, this.portail) }));
+    if (c) photo.appendChild(h('span.evl-tag.de-chrono-tag.' + c.ton, { text: duree(c.min) }));
+    var titre = x.vehicule || [x.annee, x.marque, x.modele].filter(Boolean).join(' ') || x.vin;
+    var valeur = null;
+    if (x.etat === 'faite' && x.montantCache) valeur = h('div.evl-valeurs', [h('div', [h('span', { text: 'Valeur' }), h('b', { text: 'Prête — voir la direction' })])]);
+    else if (x.etat === 'faite' && x.valeur) valeur = h('div.evl-valeurs', [h('div', [h('span', { text: 'Valeur confirmée' }), h('b', { text: argent(x.valeur) })]), x.issue ? h('div', [h('span', { text: 'Résultat' }), h('b', { text: ISSUES[x.issue] })]) : (x.expiree ? h('div', [h('span', { text: 'Validité' }), h('b.rouge', { text: 'échue' })]) : null)]);
+    else if (x.etat === 'aconfirmer' && x.valeurEvaluateur && !this.portail) valeur = h('div.evl-valeurs', [h('div', [h('span', { text: 'Évaluateur' }), h('b', { text: argent(x.valeurEvaluateur) })]), h('div', [h('span', { text: 'À confirmer' }), h('b', { text: 'direction' })])]);
+    var info = function (lib, val, sous) { return val ? h('div.evl-info', [h('span', { text: lib }), h('b', { text: val }), sous ? h('small', { text: sous }) : null]) : null; };
+    var badges = [];
+    if (x.source === 'traction') badges.push(h('span.badge.sans-point.' + (tractionATraiter(x) ? 'rouge' : 'bleu'), { text: 'Traction' }));
+    if (x.source === 'lien') badges.push(h('span.badge.sans-point.bleu', { text: 'Lien client' }));
+    if (x.infoDemandee) badges.push(h('span.badge.sans-point.ambre', { text: 'Question' }));
+    if (priseParAutre(x) && !this.portail && estOuverte(x)) badges.push(h('span.badge.sans-point.gris', { text: 'Prise par ' + (x.prisParNom || x.evaluateurNom || '—') }));
+    var corps = h('div.evl-carte-corps', { role: 'button', tabindex: '0', title: complete ? 'Ouvrir l\'évaluation complète' : 'Ouvrir la fiche', onclick: ouvrir, onkeydown: function (e) { if (e.key === 'Enter') ouvrir(); } }, [
+      h('div.evl-titre', [h('div', [h('div.evl-veh', { text: titre }), badges.length ? h('div.de-l-badges', badges) : null])]),
+      h('div.evl-km', { text: x.km ? AMX.fmtNombre(Number(x.km)) + ' km' : '—' }),
+      h('div.evl-niv', { text: x.vin || 'sans NIV' }),
+      h('div.evl-date', { text: 'Demandée ' + quand(x.creeLe) + (AMX.compagnieChoisie('evaluations') ? '' : ' · ' + nomCie(x.compagnie)) }),
+      h('div.evl-infos', [
+        info('Client', x.client, x.telephone || ''),
+        info('Demandée par', x.demandeParNom),
+        info('Évaluateur', x.prise ? (x.prisParNom || x.evaluateurNom) : (x.evaluateurNom ? 'proposée à ' + x.evaluateurNom : ''))
+      ]),
+      valeur,
+      AMX.ligneAvancement ? h('div.de-carte-avance', [AMX.ligneAvancement(pasDe(x), { compact: true })]) : null
+    ]);
+    var actions = h('div.evl-actions', [
+      geste ? h('button.evl-act.de-act-geste', { type: 'button', text: geste.texte, onclick: function (e) { e.stopPropagation(); geste.faire(); } })
+        : h('button.evl-act', { type: 'button', text: complete ? 'Ouvrir l\'évaluation' : 'Ouvrir', onclick: ouvrir }),
+      h('button.evl-act', { type: 'button', text: 'Résumé', onclick: function (e) { e.stopPropagation(); ficheDemande(x, { portail: self.portail }); } })
+    ]);
+    return h('article.evl-carte.de-carte-d' + (geste ? '.a-moi' : '') + (c && c.ton === 'rouge' ? '.retard' : ''), { 'data-id': x.id }, [h('div.evl-photo-lien', { onclick: ouvrir, style: { cursor: 'pointer' } }, [photo]), corps, actions]);
   };
 
   /* Une ligne : le véhicule, où elle en est, la valeur, et mon bouton s'il y en a un. Un clic ouvre la fiche. */
@@ -1422,6 +1488,11 @@
       '.de-dispo { display: inline-flex; align-items: center; border: 1px solid var(--ligne); background: var(--carte); border-radius: 999px; padding: 3px 10px; font: inherit; font-size: 13px; color: var(--encre-2); cursor: pointer; }',
       '.de-nouvelle { min-height: 44px; font-size: 15px; padding: 0 18px; }',
       '.de-sans { min-height: 44px; font-size: 15px; padding: 0 16px; }', '.de-sans[hidden] { display: none !important; }',
+      '.de-filtres { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; } .de-filtres .recherche { flex: 1 1 280px; } .de-vues { flex: 0 0 auto; }',
+      '.de-carte-d .evl-carte-corps { cursor: pointer; } .de-carte-d.a-moi { border-color: var(--vert); box-shadow: 0 0 0 2px #CDEBD8; } .de-carte-d.retard { border-color: #F3B4B4; }',
+      '.de-carte-avance { margin-top: 8px; } .de-act-geste { background: var(--vert) !important; color: #fff !important; } .de-act-geste:hover { filter: brightness(.95); }',
+      '.de-chrono-tag { left: auto; right: 10px; } .de-chrono-tag.ambre { background: var(--ambre); } .de-chrono-tag.rouge { background: var(--rouge); } .de-chrono-tag.vert { background: var(--vert); }',
+      '.de-cartes { margin-bottom: 18px; } .de-groupes { margin-top: 4px; }',
       '.de-groupes button { display: inline-flex; align-items: center; gap: 6px; } .de-groupes .n { font-weight: 700; opacity: .7; }',
       '.de-liste { gap: 8px; } .de-groupe { display: flex; gap: 8px; align-items: center; margin: 14px 0 2px; font-size: 13px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; color: var(--encre-2); }',
       '.de-groupe b { background: var(--rouge); color: #fff; border-radius: 9px; padding: 0 8px; font-size: 12px; } .de-groupe.doux b { background: var(--gris-bg, #EEF1F4); color: var(--encre-2); }',

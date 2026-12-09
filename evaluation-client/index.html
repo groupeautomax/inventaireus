@@ -474,6 +474,12 @@ let vinDecode = { vin: "", annee: "", marque: "", modele: "" };
 /* ------------------------------ Langue --------------------------------- */
 
 function detecterLangue() {
+  /* 9 déc. (suggestion S2C4FE185B3, David Tri Nguyen, VW) : le lien peut être créé « en anglais » (&lang=en) — il prime
+     sur le choix gardé dans le téléphone et sur la langue du navigateur. Le client peut toujours changer avec FR / EN. */
+  try {
+    const q = (new URLSearchParams(location.search).get("lang") || "").toLowerCase();
+    if (q === "en" || q === "fr") return q;
+  } catch (e) {}
   try {
     const g = localStorage.getItem("automaxLangue");
     if (g === "fr" || g === "en") return g;

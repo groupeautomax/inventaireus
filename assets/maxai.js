@@ -219,7 +219,7 @@
     avis: function () { return '#/relance/avis'; },
     equite: function (a) { return '#/relance/equite' + (a.compagnie ? '?cie=' + a.compagnie : ''); }
   };
-  var NOMS_ACTION = { ouvrir_page: 'Ouvrir', demande_evaluation: 'Ouvrir la demande remplie', inscrire_vente: 'Ouvrir la vente remplie', fiche_achat: 'Ouvrir la fiche d\'achat', changer_statut: 'Confirmer le changement', modifier: 'Confirmer', demande_code: 'Envoyer au développeur' };
+  var NOMS_ACTION = { ouvrir_page: 'Ouvrir', demande_evaluation: 'Ouvrir la demande remplie', inscrire_vente: 'Ouvrir la vente remplie', fiche_achat: 'Ouvrir la fiche d\'achat', changer_statut: 'Confirmer le changement', dossier_renouvellement: 'Confirmer', modifier: 'Confirmer', demande_code: 'Envoyer au développeur' };
   function executerAction(a) {
     if (a.type === 'ouvrir_page') {
       if (a.page === 'historique' && AMX.historique && AMX.historique.ouvrir) { AMX.historique.ouvrir(a.vin || a.stock || a.q || ''); return Promise.resolve(); }
@@ -242,6 +242,16 @@
         AMX.toast('Statut changé : ' + (a.statutLibelle || a.statut), 'ok');
       });
     }
+    if (a.type === 'dossier_renouvellement') {
+      var corps = { action: 'renouvellementMaj', compagnie: a.compagnie, compte: a.compte };
+      ['statut', 'levier', 'prochaineLe', 'prochaineTexte', 'commentaire', 'raison'].forEach(function (k) { if (a[k]) corps[k] = a[k]; });
+      return AMX.post(corps, { rejouer: false, secours: false, delai: 60000 }).then(function (x) {
+        if (!x || x.refuse || x.ok === false) throw new Error((x && x.erreur) || 'Refusé.');
+        if (!x.dossier) throw new Error('Le script n\'est pas à jour : déployez Renouvellement.gs.');
+        try { if (AMX.renouvellement && AMX.renouvellement.vider) AMX.renouvellement.vider(); document.dispatchEvent(new CustomEvent('amx:renouvellement')); } catch (e) {}
+        AMX.toast('Dossier de renouvellement enregistré', 'ok');
+      });
+    }
     if (a.type === 'modifier' || a.type === 'demande_code') {
       return AMX.post(Object.assign({}, a.corps), { secours: false, delai: 120000 }).then(function (x) {
         if (!x || x.refuse || x.ok === false) throw new Error((x && x.erreur) || 'Refusé.');
@@ -261,7 +271,13 @@
       c.appendChild(h('div', { style: 'font-size:13px;font-weight:700', text: 'Après : ' + a.apres }));
     }
     if (a.type === 'demande_code') c.appendChild(h('div', { style: 'font-size:13px;margin-top:6px;white-space:pre-wrap', text: a.apres }));
-    var envoi = a.type === 'changer_statut' || a.type === 'modifier' || a.type === 'demande_code';
+    if (a.type === 'dossier_renouvellement') {
+      var STR = { ouvert: 'Ouvert', attente: 'En attente', pause: 'En pause', renouvele: 'Renouvelé', perdu: 'Perdu', exclu: 'Exclu', vendu: 'Vendu', rachete: 'Racheté' };
+      var lev = AMX.renouvellement && AMX.renouvellement.LEVIERS ? AMX.renouvellement.LEVIERS : {};
+      [['Client', a.compagnie + ' · compte ' + a.compte], ['Statut', a.statut ? STR[a.statut] || a.statut : ''], ['Levier', a.levier ? lev[a.levier] || a.levier : ''], ['Prochaine tâche', [a.prochaineLe, a.prochaineTexte].filter(Boolean).join(' — ')], ['Commentaire', a.commentaire], ['Raison', a.raison]]
+        .forEach(function (p) { if (p[1]) c.appendChild(h('div', { style: 'font-size:13px', text: p[0] + ' : ' + p[1] })); });
+    }
+    var envoi = a.type === 'dossier_renouvellement' || a.type === 'changer_statut' || a.type === 'modifier' || a.type === 'demande_code';
     if (a.etat === 'fait') { c.appendChild(h('div.maxai-action-etat', { text: a.type === 'demande_code' ? '✓ Envoyée — pas encore codée' : envoi ? '✓ Fait' : '✓ Ouvert' })); return c; }
     if (a.etat === 'ignore') { c.appendChild(h('div.maxai-action-etat', { text: 'Ignoré' })); return c; }
     var ok = h('button.btn.petit.primaire', { type: 'button', text: NOMS_ACTION[a.type] || 'Confirmer' });

@@ -72,13 +72,19 @@
     return h('button.rnv-btn' + (d ? '.' + TONS[st] : '') + (retard ? '.retard' : ''), {
       type: 'button', title: titre,
       text: d ? STATUTS[st] + (d.assigneNom ? ' · ' + nomCourt(d.assigneNom) : '') + (retard ? ' ⏰' : '') : '+ Dossier',
-      onclick: function (ev) { ev.stopPropagation(); ouvrir(vue, r); }
+      onclick: function (ev) {
+        ev.stopPropagation();
+        var bt = ev.currentTarget;
+        if (bt.__rnvOuvre) return;   /* un 2e clic pendant le chargement n'ouvre pas une 2e fenêtre */
+        bt.__rnvOuvre = true; var avant = bt.textContent; bt.textContent = 'Ouverture…'; bt.disabled = true;
+        ouvrir(vue, r).then(function () { bt.__rnvOuvre = false; bt.textContent = avant; bt.disabled = false; });
+      }
     });
   }
 
   function ouvrir(vue, r) {
     var cie = vue.cie, c = r.compte;
-    Promise.all([charger(cie), AMX.equite.crm ? AMX.equite.crm(String(c.compagnie || cie || '').toUpperCase()).catch(function () { return null; }) : Promise.resolve(null)]).then(function (res) {
+    return Promise.all([charger(cie), AMX.equite.crm ? AMX.equite.crm(String(c.compagnie || cie || '').toUpperCase()).catch(function () { return null; }) : Promise.resolve(null)]).then(function (res) {
       var info = res[0], crm = res[1];
       var d = dossierDe(cie, r) || { statut: 'ouvert', propositions: [], commentaires: [] };
       var reps = (crm && crm.reps) || [];

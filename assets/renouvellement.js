@@ -27,6 +27,7 @@
       if (d && d.refuse) throw new Error(d.erreur || 'Refusé.');
       if (!d || !d.renouvellements) throw new Error('Le script n\'est pas à jour : déployez Renouvellement.gs.');
       DONNEES[k] = { d: d, le: Date.now() };
+      try { document.dispatchEvent(new CustomEvent('amx:renouvellement')); } catch (eE) {}
       return d;
     }, function (e) { PROMESSES[k] = null; throw e; });
     return PROMESSES[k];
@@ -178,6 +179,26 @@
 
   /** Pour les filtres d'Équité : le statut du dossier d'un client ('' = pas de dossier). */
   function statutDe(cie, r) { var d = dossierDe(cie, r); return d ? d.statut : ''; }
+  /* 9 déc. (étape 3) : « à faire » = dossier ouvert ou en attente dont la prochaine tâche est aujourd'hui ou passée. */
+  function aFaireDossier(d, auj) { return !!(d && d.prochaineLe && d.prochaineLe <= auj && ['ouvert', 'attente'].indexOf(d.statut) >= 0); }
+  function moi() { return String((AMX.session && AMX.session.courriel) || '').toLowerCase(); }
+  function aMoi(d) { var m = moi(); return !!(d && m && (String(d.assigne || '').toLowerCase() === m || String(d.directeur || '').toLowerCase() === m)); }
+  function correspond(cie, r, quoi) {
+    var d = dossierDe(cie, r); if (!d || ['ouvert', 'attente'].indexOf(d.statut) < 0) return false;
+    if (quoi === 'rnvRetard') return aFaireDossier(d, AMX.dateIso(new Date()));
+    if (quoi === 'rnvMoi') return aMoi(d);
+    return true;
+  }
+  /** Pour l'Accueil : les tâches de renouvellement d'aujourd'hui ou en retard ({ n, moi, retard, cies }). */
+  function aFaire(cie) {
+    var x = DONNEES[cie || '*'] || DONNEES['*']; if (!x || !x.d.dossiers) return null;
+    var auj = AMX.dateIso(new Date()), out = { n: 0, moi: 0, retard: 0, cies: {} };
+    Object.keys(x.d.dossiers).forEach(function (k) {
+      var d = x.d.dossiers[k]; if (cie && d.compagnie !== cie) return; if (!aFaireDossier(d, auj)) return;
+      out.n++; if (aMoi(d)) out.moi++; if (d.prochaineLe < auj) out.retard++; out.cies[d.compagnie] = (out.cies[d.compagnie] || 0) + 1;
+    });
+    return out;
+  }
   function retardDe(cie, r) { var d = dossierDe(cie, r); return !!(d && d.prochaineLe && d.prochaineLe < AMX.dateIso(new Date()) && ['ouvert', 'attente'].indexOf(d.statut) >= 0); }
 
   (function css() {
@@ -196,6 +217,6 @@
     document.head.appendChild(s);
   })();
 
-  AMX.renouvellement = { charger: charger, cellule: cellule, ouvrir: ouvrir, dossierDe: dossierDe, statutDe: statutDe, retardDe: retardDe, STATUTS: STATUTS, LEVIERS: LEVIERS,
+  AMX.renouvellement = { charger: charger, cellule: cellule, ouvrir: ouvrir, dossierDe: dossierDe, statutDe: statutDe, retardDe: retardDe, correspond: correspond, aFaire: aFaire, STATUTS: STATUTS, LEVIERS: LEVIERS,
     vider: function () { DONNEES = {}; PROMESSES = {}; } };
 })();

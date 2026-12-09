@@ -145,7 +145,7 @@
 
   /* ------------------------------- La vue -------------------------------- */
   var EVENEMENTS = ['amx:profil', 'amx:accueil-depart', 'amx:eblock', 'amx:openlane', 'amx:demandes', 'amx:suggestions', 'amx:service', 'amx:inventaire',
-    'amx:ventes', 'amx:rdv', 'amx:texto', 'amx:avis', 'amx:neufs', 'amx:compagnie', 'amx:achatsAuto', 'amx:contrats', 'amx:evalDemandes', 'amx:offresGmf', 'amx:recherchesVehicule', 'amx:exportUS'];   /* v131 : l'Accueil « À faire » suit aussi ces listes */
+    'amx:ventes', 'amx:rdv', 'amx:texto', 'amx:avis', 'amx:neufs', 'amx:compagnie', 'amx:achatsAuto', 'amx:contrats', 'amx:evalDemandes', 'amx:offresGmf', 'amx:recherchesVehicule', 'amx:exportUS', 'amx:renouvellement'];   /* v131 : l'Accueil « À faire » suit aussi ces listes */
   function Accueil(conteneur, ctx) {
     injecterCss();
     var self = this;
@@ -340,6 +340,7 @@
     if ((voit('demandesEval') || voit('evalPortail')) && AMX.evalDemandes) AMX.evalDemandes.charger().then(relancer, rien);   /* 27 oct. : demandes d'évaluation ; 2 nov. : portail du représentant */
     if (voitImports()) chargerImports().then(relancer, rien);
     if (voit('rechercheVehicule') && AMX.rechercheVehicule) AMX.rechercheVehicule.charger().then(relancer, rien);
+    if (AMX.renouvellement && (!AMX.voitOnglet || AMX.voitOnglet('relance', 'equite'))) AMX.renouvellement.charger(cie || '').then(relancer, rien);   /* 9 déc. : tâches de renouvellement (Équité) */
     if (voit('taux') && AMX.taux && AMX.taux.charger) AMX.taux.charger().then(relancer, rien);   /* 21 nov. : grilles des banques reçues, à confirmer (Taux Einstein) */   /* 16 nov. : nouveaux véhicules des recherches avec Einstein */
     if (voit('portefeuille') && AMX.portefeuille && AMX.portefeuille.pages) (cie ? [cie] : (AMX.codesPour ? AMX.codesPour('inventaire') : [])).forEach(function (c) { AMX.portefeuille.pages(c).then(relancer, rien); });   /* 5 nov. : réponses aux pages d'offre (toutes les concessions visibles sur « Tout le groupe ») */
   };
@@ -490,6 +491,15 @@
       if (xu && xu.n) {
         var dxu = [xu.documents ? xu.documents + ' documents à numériser' : '', xu.paps ? xu.paps + ' PAPS à demander' : '', xu.frontiere ? xu.frontiere + ' à passer la frontière' : '', xu.originaux ? xu.originaux + ' originaux à envoyer' : ''].filter(Boolean).join(' · ');
         out.push({ ton: (xu.documents || xu.paps || xu.originaux) ? 'ambre' : 'bleu', n: xu.n, titre: 'Loads d\'exportation É.-U. en cours', detail: dxu || 'en attente du PAPS', href: AMX.lien('inventaire', 'exportus'), ic: 'inventaire' });
+      }
+    }
+    // 9 déc. : tâches de renouvellement (Relance › Équité) prévues aujourd'hui ou en retard — rouge si en retard
+    if (AMX.renouvellement && (!AMX.voitOnglet || AMX.voitOnglet('relance', 'equite'))) {
+      var rv = AMX.renouvellement.aFaire(cie || '');
+      if (rv && rv.n) {
+        var cieR = cie || Object.keys(rv.cies).sort(function (a, b) { return rv.cies[b] - rv.cies[a]; })[0];
+        var dRv = [rv.moi ? rv.moi + ' à vous' : '', rv.retard ? rv.retard + ' en retard' : (rv.n - rv.retard) + ' pour aujourd\'hui'].filter(Boolean).join(' · ') + (!cie && Object.keys(rv.cies).length > 1 ? ' · ' + Object.keys(rv.cies).map(function (c) { return (COURT_CIE[c] || c) + ' ' + rv.cies[c]; }).join(', ') : '');
+        out.push({ ton: rv.retard ? 'rouge' : 'ambre', n: rv.n, titre: 'Tâches de renouvellement à faire', detail: dRv, href: AMX.lien('relance', 'equite', { cie: cieR, quoi: 'rnvRetard' }), ic: 'relance' });
       }
     }
     // 16 nov. : offres des acheteurs du portail sur les véhicules GM Financial (PortailGmf.gs), à traiter — ambre

@@ -31,6 +31,7 @@
     /* 9 nov. : lien d'un courriel ou d'un texto au représentant (?cie=HYUNDAI&compte=…) : cette concession, ce client. */
     var pr = (ctx && ctx.params) || {};
     this.compteDemande = pr.compte ? String(pr.compte) : '';
+    this.quoiDemande = /^(rnv|rnvRetard|rnvMoi)$/.test(String(pr.quoi || '')) ? String(pr.quoi) : '';   /* 9 déc. : lien du courriel du matin et de l'Accueil (dossiers de renouvellement) */
     if (pr.cie && (!codes.length || codes.indexOf(String(pr.cie).toUpperCase()) >= 0)) this.cie = String(pr.cie).toUpperCase();
     this.vue = null;
     this.construire();
@@ -102,7 +103,7 @@
     this.rendreEntete();
     if (this.vue && this.vue.demonter) { try { this.vue.demonter(); } catch (e) {} }
     AMX.vider(this.elCorps);
-    this.vue = AMX.equite.monter(this.elCorps, this.cie, { boutonSync: this.btnSync, compte: this.compteDemande });
-    this.compteDemande = '';
+    this.vue = AMX.equite.monter(this.elCorps, this.cie, { boutonSync: this.btnSync, compte: this.compteDemande, quoi: this.quoiDemande });
+    this.compteDemande = ''; this.quoiDemande = '';
   };
 })();

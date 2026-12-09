@@ -1298,6 +1298,7 @@
     /* Un client envoyé au CRM n'est pas forcément une cible : avec ce filtre (ou un représentant), on part de tous les clients. */
     if (this.filtres.crm === 'envoyes' || (this.filtres.rep && this.filtres.rep !== '__sans')) this.filtres.quoi = 'tous';
     /* 9 nov. : le lien du courriel ou du texto au représentant (#/relance/equite?cie=HYUNDAI&compte=…) ouvre la liste sur ce client. */
+    if (this.ctx.quoi) { this.filtres.quoi = this.ctx.quoi; this.filtres.crm = ''; this.filtres.rep = ''; }
     if (this.ctx.compte) { this.filtres.q = String(this.ctx.compte); this.filtres.quoi = 'tous'; this.filtres.crm = ''; this.filtres.rep = ''; }
     this.ia = null;   /* filtres rendus par Einstein AI : { question, resume, conditions, tri, sens } */
     this.lignes = []; this.lecture = null;
@@ -1468,6 +1469,8 @@
       if (quoi === 'promotion' && !(r.promotions && r.promotions.length)) return false;
       if (quoi === 'interet' && !r.sauver) return false;
       if (quoi === 'anticipee' && !r.anticipee) return false;
+      /* 9 déc. : dossiers de renouvellement (renouvellement.js) — ouverts, en retard, les miens. */
+      if ((quoi === 'rnv' || quoi === 'rnvRetard' || quoi === 'rnvMoi') && !(AMX.renouvellement && AMX.renouvellement.correspond(cieV, r, quoi))) return false;
       var fcrm = sauf === 'crm' ? '' : f.crm, cr = (fcrm || f.rep) ? crmDe(cieV, c.compte) : null;
       if (fcrm === 'envoyes' && !(cr && cr.crmLe)) return false;
       if (fcrm === 'pasEnvoyes' && cr && cr.crmLe) return false;
@@ -1768,6 +1771,10 @@
         return carte(l.length ? 'vert' : 'gris', 'Location anticipée', l.length, l.length ? 'fin dans 3 à 7 mois · ' + nNeg + ' en équité négative, reprise par Hyundai' : 'aucune location dans la fenêtre de Hyundai', 'anticipee');
       })() : null,
       carte('violet', 'En suivi', n(function (r) { return r.compte.suivi; }), 'contactés, rendez-vous, vendus', 'suivi'),
+      AMX.renouvellement ? (function () {
+        var R = AMX.renouvellement, nO = n(function (r) { return R.correspond(self.cie, r, 'rnv'); }), nR = n(function (r) { return R.correspond(self.cie, r, 'rnvRetard'); }), nM = n(function (r) { return R.correspond(self.cie, r, 'rnvMoi'); });
+        return carte(nR ? 'rouge' : (nO ? 'bleu' : 'gris'), 'Renouvellement', nO, nR ? nR + ' tâche' + (nR > 1 ? 's' : '') + ' en retard ou aujourd\'hui' + (nM ? ' · ' + nM + ' à vous' : '') : (nO ? 'dossiers ouverts ou en attente' + (nM ? ' · ' + nM + ' à vous' : '') : 'aucun dossier ouvert'), nR ? 'rnvRetard' : 'rnv');
+      })() : null,
       (CRM[this.cie] && CRM[this.cie].donnees) ? (function () {
         /* 8 nov. : la tuile allume le filtre « Envoyés au CRM », gardé sur l'appareil, qui se combine avec les autres tuiles. */
         var base2 = self.visibles('crm'), nC = base2.filter(function (r) { var x = crmDe(self.cie, r.compte.compte); return !!(x && x.crmLe); }).length, act = self.filtres.crm === 'envoyes';

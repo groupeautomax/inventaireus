@@ -45,6 +45,8 @@
     '.exu-carte.choisie .coche { background: var(--vert-fonce); border-color: var(--vert-fonce); }',
     '.exu-carte .nbph { position: absolute; top: 10px; right: 10px; background: rgba(0,0,0,.6); color: #fff; font-size: 12px; font-weight: 700; border-radius: 999px; padding: 2px 8px; }',
     '.exu-carte .tx { padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 3px; } .exu-carte .tx b { font-size: 15px; } .exu-carte .tx .s { color: var(--encre-3); font-size: 12.5px; }',
+    '.exu-etq { margin-top: 4px; font-size: 13px; font-weight: 700; color: var(--bleu); text-decoration: underline; cursor: pointer; }',
+    '.exu-etq.ok { color: var(--vert-fonce); text-decoration: none; } .exu-etq.sans { color: var(--ambre); text-decoration: none; } .exu-etq.lit { color: var(--encre-3); text-decoration: none; cursor: progress; }',
     '.exu-carte .tx .mono, .exu-mono { font-family: var(--mono); font-size: 12px; }',
     '.exu-barre-bas { position: sticky; bottom: 0; z-index: 5; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; background: var(--carte); border: 1px solid var(--ligne); border-radius: 14px; padding: 12px 80px 12px 14px; box-shadow: 0 -4px 18px rgba(0,0,0,.08); margin-top: -76px; }',
     '.exu-barre-bas .n { font-weight: 800; font-size: 16px; margin-right: auto; }',
@@ -131,6 +133,7 @@
     if (i >= 0) cache.rep.loads[i] = l; else cache.rep.loads.unshift(l);
     document.dispatchEvent(new CustomEvent('amx:exportUS'));
   }
+  var ETQ_EN_COURS = {};
   function post(corps, opts) {
     return AMX.post(corps, Object.assign({ delai: 120000, secours: false }, opts || {})).then(function (r) {
       if (r && r.vehicules && !r.load && !r.apercu) throw new Error('Le script n\'est pas à jour (ExportationUS.gs) : il faut le déployer.');
@@ -380,6 +383,27 @@
     var self = this, choisie = !!this.choix[x.vin];
     var ph = h('div.ph', [h('span.sans', { text: 'Pas de photo' })]);
     var nbph = h('span.nbph'); nbph.hidden = true;
+    /* 9 déc. (Maxime : « les photos ne sont pas lues, le poids et la date ne sont pas écrits ») : l'étiquette de la porte se lit
+       dès la carte — toute seule quand on coche le véhicule, ou par « Lire l'étiquette ». */
+    var etq = h('span.exu-etq', { role: 'button', tabindex: '0' });
+    var majEtq = function () {
+      var e = x.etiquette, lit = ETQ_EN_COURS[x.vin];
+      etq.className = 'exu-etq' + (lit ? ' lit' : (e && e.trouve ? ' ok' : (e ? ' sans' : '')));
+      etq.textContent = lit ? 'Lecture de l\'étiquette…' : (e && e.trouve ? 'GVWR ' + (e.gvwr ? nb(e.gvwr) + ' lb' : '—') + ' · fabriqué ' + (e.manuDate || '—') + '  ↻' : (e ? 'Étiquette pas trouvée — photographiez la porte  ↻' : 'Lire l\'étiquette (poids et date)'));
+      etq.title = e && e.note ? e.note : 'Einstein AI lit le GVWR et la date de fabrication sur la photo de l\'étiquette de la porte.';
+    };
+    var lire = function (forcer) {
+      if (ETQ_EN_COURS[x.vin] || (!forcer && x.etiquette)) return;
+      ETQ_EN_COURS[x.vin] = true; majEtq();
+      post({ action: 'exuEtiquette', vin: x.vin }, { delai: 240000 }).then(function (r) {
+        delete ETQ_EN_COURS[x.vin];
+        if (r && r.etiquette) { x.etiquette = r.etiquette; if (self.choix[x.vin]) self.choix[x.vin].etiquette = r.etiquette; }
+        majEtq(); if (r && r.message && forcer) AMX.toast(r.message, r.etiquette && r.etiquette.trouve ? 'ok' : 'attention');
+      }).catch(function (err) { delete ETQ_EN_COURS[x.vin]; majEtq(); AMX.toast('Étiquette : ' + ((err && err.message) || err), 'erreur'); });
+    };
+    etq.addEventListener('click', function (e) { e.stopPropagation(); lire(true); });
+    etq.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); lire(true); } });
+    majEtq();
     var carte = h('button.exu-carte' + (choisie ? '.choisie' : '') + (x.load ? '.prise' : ''), { type: 'button', 'aria-pressed': choisie ? 'true' : 'false', title: x.load ? 'Déjà dans la load ' + x.load : '' }, [
       ph, h('span.coche', { text: choisie ? '✓' : '' }), nbph,
       h('div.tx', [
@@ -392,7 +416,8 @@
           x.enregistrement === 'oui-mauvais' ? h('span.exu-puce.rouge', { text: 'Enregistrement au mauvais nom' }) : (/^oui/.test(x.enregistrement || '') ? h('span.exu-puce.ok', { text: 'Enregistrement reçu' }) : h('span.exu-puce.ambre', { text: 'Enregistrement à recevoir' })),
           x.docsAttente ? h('span.exu-puce.ok', { text: (x.docsAttente.reg ? (x.docsAttente.bos ? 'REG et contrat reçus' : 'REG reçu') : 'Contrat reçu') + ' par courriel', title: 'Reçu à l\'adresse des numérisations : il s\'attache tout seul quand le véhicule entre dans une load.' }) : null,
           x.load ? h('span.exu-puce', { text: 'Dans ' + x.load }) : null
-        ])
+        ]),
+        etq
       ])
     ]);
     /* La photo : la même que partout (site de la concession, sinon l'app). */
@@ -408,6 +433,7 @@
       if (self.choix[x.vin]) delete self.choix[x.vin]; else self.choix[x.vin] = x;
       var on = !!self.choix[x.vin];
       carte.classList.toggle('choisie', on); carte.setAttribute('aria-pressed', on ? 'true' : 'false'); carte.querySelector('.coche').textContent = on ? '✓' : '';
+      if (on && !x.etiquette) lire(false);
       self.rendreBas();
     });
     return carte;

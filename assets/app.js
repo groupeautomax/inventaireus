@@ -1353,7 +1353,8 @@
            « Actions » de la page (cachee : pas de barre de vues). */
         vues: [
           { id: 'portail', titre: 'Évaluations', de: 'evalPortail', onglet: '', visible: function () { return AMX.representantEval(); } },
-          { id: 'demandes', titre: 'Évaluations', de: 'demandesEval', onglet: '' },
+          { id: 'liste', titre: 'Toutes les évaluations', de: 'evalListe', onglet: '' },   /* 9 déc. : la liste façon Torque (evaluations-liste.js) */
+          { id: 'demandes', titre: 'Demandes en cours', de: 'demandesEval', onglet: '' },
           { id: 'evaluation', titre: 'Évaluer un véhicule', cachee: true, visible: function () { return AMX.voitEvaluations(); } },
           { id: 'evaluations', titre: 'Registre', cachee: true, visible: function () { return AMX.voitEvaluations(); } },
           { id: 'torque', titre: 'Archive Torque', cachee: true, visible: function () { return AMX.voitEvaluations(); } }

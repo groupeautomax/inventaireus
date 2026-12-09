@@ -59,6 +59,98 @@
     };
   }
 
+  /* 9 déc. — Maxime : « est-ce que le système fait le comparable de racheter une location vs le nombre de paiements restant à
+     absorber, pour avoir le meilleur scénario ? ». Deux scénarios, sur les chiffres qu'Équité a déjà (valeur OpenLane, dette du
+     jour, paiement, échéance) : SORTIR MAINTENANT (l'équité d'aujourd'hui part dans la transaction) ou FINIR LE CONTRAT (les
+     paiements qui restent, puis l'équité à l'échéance). La valeur baisse d'environ 1,5 % par mois (dépréciation mesurée sur nos
+     évaluations et l'encan, Marché par région, 17 nov.). Une estimation pour orienter la discussion, jamais une offre au client. */
+  var DEP_MOIS = 0.015;
+  function scenarioDe(r) {
+    var c = r.compte || {}, V = r.valeur, B = r.solde, n = r.dette && r.dette.n, P = r.paiement;
+    if (V === null || V === undefined || B === null || B === undefined || !n || !P) return { verdict: 'inconnu', raison: V === null || V === undefined ? 'pas encore de valeur OpenLane' : 'dette, échéance ou paiement inconnu' };
+    var E0 = V - B, Vn = V * Math.pow(1 - DEP_MOIS, n), reste = Math.round(n * P), o = { E0: Math.round(E0), n: n, paiement: P, reste: reste, Vn: Math.round(Vn), location: !!r.location };
+    if (r.anticipeeZero) { o.verdict = 'maintenant'; o.titre = 'Sortir maintenant'; o.pourquoi = 'Location anticipée de Hyundai : Hyundai reprend le véhicule et absorbe l\'équité négative.'; return o; }
+    if (r.location) {
+      var R = r.soldeEcheance !== null && r.soldeEcheance !== undefined ? r.soldeEcheance : nombreR(c.residuel);
+      if (R === null) return { verdict: 'inconnu', raison: 'valeur résiduelle inconnue' };
+      o.Eech = Math.round(Vn - R);
+      var garde = Math.max(o.Eech, 0);   /* une location se rend : une équité négative à l'échéance n'est pas payée (hors km et usure) */
+      o.gain = Math.round(garde - E0);
+      if (E0 >= 0 && E0 >= garde - 500) { o.verdict = 'maintenant'; o.titre = 'Sortir maintenant'; o.pourquoi = 'Il a déjà ' + fmt$(E0) + ' d\'équité ; attendre l\'échéance ne lui rapporte pas plus (environ ' + fmt$(garde) + ').'; }
+      else if (E0 < 0 && o.gain > 0) { o.verdict = 'attendre'; o.titre = 'Finir la location (' + n + ' mois)'; o.pourquoi = 'Sortir maintenant coûte ' + fmt$(-E0) + ' (équité négative ajoutée au nouveau contrat). En finissant ses ' + n + ' paiements (' + fmt$(reste) + ' en tout), il rend le véhicule' + (o.Eech > 0 ? ' avec environ ' + fmt$(o.Eech) + ' d\'équité' : ' sans rien devoir (hors km et usure)') + '.'; }
+      else { o.verdict = 'maintenant'; o.titre = 'Sortir maintenant'; o.pourquoi = 'Attendre ne lui rapporte rien de plus : son équité baisse avec la valeur du véhicule.'; }
+      if (E0 < 0 && o.verdict === 'attendre') { var k = moisVersZero(r, V, B, P, n, true, R); if (k) { o.k = k; o.pourquoi += ' Son équité devrait redevenir nulle dans environ ' + k + ' mois : un bon moment pour le rappeler.'; } }
+      return o;
+    }
+    /* Financement : la dette baisse à chaque paiement, la valeur aussi. On cherche le mois où l'équité redevient positive. */
+    if (E0 >= 0) { o.verdict = 'maintenant'; o.titre = 'Sortir maintenant'; o.pourquoi = 'Il a ' + fmt$(E0) + ' d\'équité aujourd\'hui ; elle sert de comptant sur le nouveau véhicule.'; return o; }
+    var k2 = moisVersZero(r, V, B, P, n, false);
+    o.k = k2;
+    if (k2 && k2 < n) { o.verdict = 'attendre'; o.titre = 'Attendre environ ' + k2 + ' mois'; o.pourquoi = 'Sortir maintenant coûte ' + fmt$(-E0) + '. Avec ses paiements, sa dette baisse plus vite que la valeur : son équité devrait redevenir nulle dans environ ' + k2 + ' mois.'; }
+    else { o.verdict = 'echeance'; o.titre = 'Attendre la fin du financement'; o.pourquoi = 'Sortir maintenant coûte ' + fmt$(-E0) + ' et la dette ne rattrape pas la valeur avant la fin (' + n + ' mois, ' + fmt$(reste) + ' de paiements).'; }
+    return o;
+  }
+  function nombreR(x) { var v = parseFloat(String(x === null || x === undefined ? '' : x).replace(/[^0-9.\-]/g, '')); return isNaN(v) ? null : v; }
+  /** Premier mois où valeur projetée − dette ≥ 0 (dette amortie au taux du contrat ; location : résiduel + paiements qui restent). */
+  function moisVersZero(r, V, B, P, n, loc, R) {
+    var t = r.dette && r.dette.taux, i = t && t > 0 && t < 40 ? t / 1200 : 0;
+    for (var k = 1; k <= Math.min(n, 96); k++) {
+      var Vk = V * Math.pow(1 - DEP_MOIS, k), Bk;
+      if (loc) Bk = R + (B - R) * (n - k) / n;
+      else Bk = i ? B * Math.pow(1 + i, k) - P * (Math.pow(1 + i, k) - 1) / i : B - k * P;
+      if (Vk - Math.max(Bk, 0) >= 0) return k;
+    }
+    return null;
+  }
+  function blocScenario(r) {
+    var o = scenarioDe(r), b = h('div.rnv-scen' + (o.verdict ? '.' + o.verdict : ''));
+    b.appendChild(h('h4', { text: 'Sortir maintenant ou finir le contrat ?' }));
+    if (o.verdict === 'inconnu') { b.appendChild(h('p.sous', { text: 'Pas de comparaison : ' + o.raison + '.' })); return b; }
+    b.appendChild(h('div.rnv-scen-v', { text: o.titre }));
+    b.appendChild(h('p', { text: o.pourquoi }));
+    var t = h('table.rnv-scen-t', [h('tbody', [
+      h('tr', [h('th', { text: '' }), h('th', { text: 'Maintenant' }), h('th', { text: o.location ? 'À l\'échéance (' + o.n + ' mois)' : 'Dans ' + o.n + ' mois (fin)' })]),
+      h('tr', [h('td', { text: 'Valeur du véhicule' }), h('td', { text: fmt$(r.valeur) }), h('td', { text: '≈ ' + fmt$(o.Vn) })]),
+      h('tr', [h('td', { text: 'Dette' }), h('td', { text: fmt$(r.solde) }), h('td', { text: o.location ? fmt$(r.soldeEcheance) + ' (résiduel)' : '0 $' })]),
+      h('tr', [h('td', { text: 'Équité' }), h('td', { text: fmt$(o.E0) }), h('td', { text: o.location ? fmt$(o.Eech) + (o.Eech < 0 ? ' (il rend le véhicule)' : '') : '≈ ' + fmt$(o.Vn) })]),
+      h('tr', [h('td', { text: 'Paiements à faire d\'ici là' }), h('td', { text: '—' }), h('td', { text: o.n + ' × ' + fmt$(o.paiement) + ' = ' + fmt$(o.reste) })])
+    ])]);
+    b.appendChild(t);
+    b.appendChild(h('p.sous', { text: 'Estimation : valeur qui baisse d\'environ 1,5 % par mois, sans les frais de km et d\'usure. Pour orienter la discussion, pas pour le client.' }));
+    return b;
+  }
+
+  /* 9 déc. — Maxime : « est-ce qu'on peut voir les chiffres de vente originaux ? ». La vente de ce NIV au Livre des ventes
+     (?venteVin=, montants selon les droits de la personne), la plus proche de la date du contrat (6 mois au plus). */
+  function blocVenteOrigine(r) {
+    var c = r.compte || {}, vin = String(c.vin || '').toUpperCase(), b = h('div.rnv-vente', [h('h4', { text: 'Vente d\'origine (Livre des ventes)' })]);
+    var corps = h('p.sous', { text: vin.length >= 8 ? 'Lecture du Livre des ventes…' : 'NIV inconnu : pas de vente à retrouver.' }); b.appendChild(corps);
+    if (vin.length < 8) return b;
+    AMX.get({ venteVin: vin }, { essais: 2, delai: 60000, discret: true }).then(function (d) {
+      var ref = String(c.dateContrat || '').slice(0, 10), refMs = ref ? Date.parse(ref) : NaN;
+      var l = ((d && d.ventes) || []).filter(function (v) { return v.statut !== 'annulee' && v.type !== 'wholesale'; })
+        .map(function (v) { return { v: v, ecart: isNaN(refMs) ? 0 : Math.abs(Date.parse(String(v.dateVente || v.dateLivraison || '').slice(0, 10)) - refMs) }; })
+        .filter(function (x) { return isNaN(refMs) || x.ecart <= 183 * 864e5; })
+        .sort(function (a, b) { return a.ecart - b.ecart; });
+      AMX.vider(b); b.appendChild(h('h4', { text: 'Vente d\'origine (Livre des ventes)' }));
+      if (!l.length) { b.appendChild(h('p.sous', { text: 'Pas trouvée au Livre des ventes (le livre commence en 2023 chez BMW, en 2026 chez VW et Hyundai), ou vendue par une autre concession.' })); return; }
+      var v = l[0].v, ligne = function (lib, val) { if (val === null || val === undefined || val === '') return; b.appendChild(h('div.rnv-vl', [h('span', { text: lib }), h('strong', { text: val })])); };
+      var m = function (x) { return x === null || x === undefined || x === '' ? '' : fmt$(x); };
+      ligne('Vendue le', v.dateVente ? AMX.fmtDate(v.dateVente) : ''); ligne('Livrée le', v.dateLivraison ? AMX.fmtDate(v.dateLivraison) : '');
+      ligne('Véhicule', [v.annee, v.marque, v.modele, v.version].filter(Boolean).join(' ') + (v.stock ? ' · # ' + v.stock : ''));
+      ligne('Représentant', v.conseiller); ligne('Directeur commercial', v.directeur); ligne('Mode de paiement', v.paiement);
+      if (v.montantsMasques) b.appendChild(h('p.sous', { text: 'Montants réservés à la direction.' }));
+      else {
+        ligne('Prix de vente', m(v.prixVente));
+        var fr = v.profitReel !== null && v.profitReel !== undefined && v.profitReel !== '' ? v.profitReel : v.profitPrevu, fi = v.profitFIReel !== null && v.profitFIReel !== undefined && v.profitFIReel !== '' ? v.profitFIReel : v.profitFIPrevu;
+        ligne('Profit front' + (fr === v.profitReel ? ' (comptable)' : ' (estimé)'), m(fr)); ligne('Profit F&I' + (fi === v.profitFIReel ? ' (comptable)' : ' (estimé)'), m(fi));
+      }
+      if (v.echangeModele || v.echangeValeur) ligne('Échange', [v.echangeModele, v.montantsMasques ? '' : m(v.echangeValeur)].filter(Boolean).join(' · '));
+      if (v.id) b.appendChild(h('a.btn.petit.fantome', { href: AMX.lien('vente', 'ventes', { id: v.id }), text: 'Ouvrir la vente ' + v.id }));
+    }, function (e) { corps.textContent = 'Livre des ventes illisible : ' + AMX.erreurTexte(e); });
+    return b;
+  }
+
   /** La cellule de la rangée d'Équité : bouton du dossier + statut. */
   function cellule(vue, r) {
     var cie = vue.cie;
@@ -148,6 +240,8 @@
 
       var champ = function (lib, el) { return h('label.champ', [h('span', { text: lib }), el]); };
       corps.appendChild(h('p.sous', { text: [AMX.equite && c ? [c.annee, c.marque, c.modele].filter(Boolean).join(' ') : '', c.echeance ? 'échéance ' + AMX.fmtDate(c.echeance) : '', r.equite !== null && r.equite !== undefined ? 'équité ' + fmt$(r.equite) : ''].filter(Boolean).join(' · ') }));
+      corps.appendChild(blocScenario(r));
+      corps.appendChild(blocVenteOrigine(r));
       corps.appendChild(h('div.rnv-grille', [champ('Statut', selSt), champ('Levier retenu', selL), champ('Représentant', selA), champ('Directeur de renouvellement', selD), champ('Prochaine tâche le', dateT), champ('Quoi faire', texteT)]));
       corps.appendChild(raison);
       corps.appendChild(champ('Commentaire', comm));
@@ -212,11 +306,14 @@
       '.rnv-case { display: flex; gap: 8px; align-items: center; margin: 8px 0; } .rnv h4 { margin: 14px 0 6px; font-size: 15px; }',
       '.rnv-prop { border: 1px solid var(--ligne, #dde); border-radius: 10px; padding: 8px 10px; margin-bottom: 8px; } .rnv-prop.retenue { border-color: #008840; background: #F3FBF6; }',
       '.rnv-prop-t { display: flex; gap: 8px; align-items: center; justify-content: space-between; } .rnv-prop-b { display: flex; gap: 6px; margin-top: 6px; } .puce.rnv-ret { background: #008840; color: #fff; }',
+      '.rnv-scen { border: 1px solid var(--ligne, #dde); border-radius: 10px; padding: 10px 12px; margin: 10px 0; } .rnv-scen.maintenant { border-color: #008840; background: #F3FBF6; } .rnv-scen.attendre, .rnv-scen.echeance { border-color: #E0A030; background: #FFF9EC; } .rnv-scen h4 { margin: 0 0 4px; } .rnv-scen-v { font-size: 18px; font-weight: 700; margin-bottom: 4px; } .rnv-scen p { margin: 4px 0; font-size: 14px; }',
+      '.rnv-scen-t { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 6px; } .rnv-scen-t th, .rnv-scen-t td { padding: 4px 6px; border-bottom: 1px solid var(--ligne, #eef); text-align: right; } .rnv-scen-t th:first-child, .rnv-scen-t td:first-child { text-align: left; }',
+      '.rnv-vente { margin: 10px 0; } .rnv-vl { display: flex; justify-content: space-between; gap: 10px; padding: 3px 0; border-bottom: 1px solid var(--ligne, #eef); font-size: 14px; } .rnv-vente .btn { margin-top: 6px; }',
       '.rnv-comms { max-height: 180px; overflow: auto; font-size: 13px; } .rnv-comm { padding: 4px 0; border-bottom: 1px solid var(--ligne, #eef); }'
     ].join('\n');
     document.head.appendChild(s);
   })();
 
-  AMX.renouvellement = { charger: charger, cellule: cellule, ouvrir: ouvrir, dossierDe: dossierDe, statutDe: statutDe, retardDe: retardDe, correspond: correspond, aFaire: aFaire, STATUTS: STATUTS, LEVIERS: LEVIERS,
+  AMX.renouvellement = { charger: charger, cellule: cellule, ouvrir: ouvrir, dossierDe: dossierDe, statutDe: statutDe, retardDe: retardDe, correspond: correspond, aFaire: aFaire, scenarioDe: scenarioDe, STATUTS: STATUTS, LEVIERS: LEVIERS,
     vider: function () { DONNEES = {}; PROMESSES = {}; } };
 })();

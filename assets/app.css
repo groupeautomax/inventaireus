@@ -921,6 +921,8 @@ html.ui2 .cie-globale .fleche svg { width: 13px; height: 13px; transform: rotate
 .cie-point.toutes { background: linear-gradient(135deg, var(--vert), var(--bleu)); }
 html.ui2 .choix-cie.suit-site { display: none; }
 html.ui2 .barre-cies:has(> .choix-cie.suit-site):not(:has(> .extra)) { display: none; }
+html.ui2 .choix-cie.suit-haut { display: none; }
+html.ui2 .barre-cies:has(> .choix-cie.suit-haut):not(:has(> .extra)) { display: none; }
 /* Téléphone : la concession reste dans la barre du haut, réduite à sa pastille (la liste native s'ouvre d'un toucher). */
 @media (max-width: 640px) {
   html.ui2 .cie-globale { width: 40px; height: 40px; padding: 0; justify-content: center; }
@@ -1283,3 +1285,15 @@ html.ui2 .agencement:not(.sans-rail).avec-panneau { grid-template-columns: minma
   html[data-texte="tgrand"] #vue, html[data-texte="tgrand"] .voile > .modale { zoom: 1.2; }
   html[data-texte="tgrand"] .voile > .modale { max-height: calc((100vh - 40px) / 1.2); }
 }
+
+/* 9 déc. : une seule rangée de navigation en haut d'une page — « ‹ Tuile », la page (menu des pages voisines), puis ses vues */
+.page-nav { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 6px 18px; max-width: 1600px; margin: 0 auto -6px; padding: 12px 16px 0; border-bottom: 1px solid var(--ligne); }
+.page-nav[hidden] { display: none; }
+.page-nav .hub-fil { margin: 0; padding: 0 0 7px; max-width: none; flex-wrap: nowrap; }
+.page-nav .hub-fil .menu-actions-bouton { font-size: 14px; font-weight: 700; color: var(--vert-fonce); }
+.page-nav .vues-page { margin: 0; padding: 0; max-width: none; }
+.page-nav .vues-page-rang { border-bottom: 0; }
+.page-nav .hub-fil[hidden] + .vues-page { margin-left: -4px; }
+.pg-coche { display: inline-block; width: 16px; color: var(--vert-fonce); font-weight: 700; }
+@media (max-width: 640px) { .page-nav { padding: 10px 10px 0; gap: 4px 10px; } }
+@media print { .page-nav { display: none; } }

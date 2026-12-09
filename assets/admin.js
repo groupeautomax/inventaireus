@@ -483,6 +483,8 @@
     this.ongletsInfo = null;      // { cles, roles } du serveur, ou { erreur }
     this.ongletsBrouillons = {};  // courriel (minuscule) → { 'tuile/onglet': bool } en cours d'édition
     this.filtres = { recherche: '', groupe: '', concession: '' };
+    var selfH = this;
+    document.addEventListener('amx:compagnie', function () { if (selfH.elConcession && selfH.elConcession.isConnected && selfH.rendreSegment) { selfH.rendreSegment(); selfH.rendreListe(); } });
     this.vue = lireLocal('amx_admin_vue', 'liste') === 'tableau' ? 'tableau' : 'liste';
     this.tri = { cle: 'nom', sens: 1 };
     this.lignes = {};             // courriel (minuscule) → élément .ligne ou <tr>
@@ -1595,7 +1597,12 @@
     // Concession : seulement pour un compte du groupe (un admin de concession ne voit que la sienne).
     var groupe = !this.moiInfo || !this.moiInfo.concession || this.moiInfo.concession === TOUTES;
     AMX.vider(this.elConcession);
-    this.elConcession.classList.toggle('cache', !groupe);
+    /* 9 déc. : la concession choisie en haut du site décide ; le choix de la page ne paraît qu'avec « Toutes les concessions » en haut. */
+    var duHaut = AMX.compagnieChoisie ? AMX.compagnieChoisie('inventaire') : '';
+    if (duHaut && this.filtres.concession !== TOUTES) this.filtres.concession = duHaut;
+    else if (!duHaut && this.filtresHaut) this.filtres.concession = '';
+    this.filtresHaut = !!duHaut;
+    this.elConcession.classList.toggle('cache', !groupe || !!duHaut);
     if (groupe) {
       var codes = (this.moiInfo && this.moiInfo.toutes) || Object.keys(AMX.COMPAGNIES_TOUTES);
       this.elConcession.appendChild(h('option', { value: '', text: 'Toutes les concessions', selected: !this.filtres.concession }));

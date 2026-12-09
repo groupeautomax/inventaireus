@@ -1670,11 +1670,16 @@
     var soeurs = parent && parent.enfants ? parent.enfants() : [];
     if (soeurs.length < 2) { fil.hidden = true; return; }   /* seule page offerte : pas de choix à refaire */
     fil.hidden = false;
-    fil.appendChild(h('a.hub-retour', { href: AMX.lien(t.id, parent.id), title: 'Revenir aux choix : ' + parent.titre }, [h('span', { html: ICONES.chevron }), h('span', { text: parent.titre })]));
-    fil.appendChild(h('div.hub-soeurs', soeurs.map(function (e) {
-      return h('a' + (e.id === o.id ? '.actif' : ''), { href: AMX.lien(t.id, e.id), 'aria-current': e.id === o.id ? 'page' : null, text: e.titre });
-    })));
+    fil.appendChild(h('a.hub-retour', { href: AMX.lien(t.id, parent.id), title: 'Revenir aux grosses tuiles : ' + parent.titre }, [h('span', { html: ICONES.chevron }), h('span', { text: parent.titre })]));
+    /* 9 déc. (Maxime : « est-ce qu'on a besoin de voir les sous-menus en haut ? ») : plus de longue rangée d'onglets ;
+       la page où l'on est, et un menu pour passer à une page voisine sans revenir aux tuiles. */
+    fil.appendChild(AMX.menuActions(soeurs.map(function (e) {
+      var ici = e.id === o.id;
+      return { texte: e.titre, icone: '<span class="pg-coche">' + (ici ? '✓' : '') + '</span>', action: function () { if (!ici) location.hash = AMX.lien(t.id, e.id); } };
+    }), { texte: o.titre, titre: 'Changer de page dans ' + parent.titre }));
+    this.majNav();
   };
+  Tuile.prototype.majNav = function () { if (this.navEl) this.navEl.hidden = (!this.fil || this.fil.hidden) && (!this.vuesEl || this.vuesEl.hidden); };
   /* 19 nov. : les vues d'une page (Liste · Commandes vendues · Exclues · Refusées · Récapitulatif) sont DANS la page, sous le
      fil, en onglets bien visibles — avant, elles étaient au bout de la sous-barre du haut, loin de la page, et deux directeurs
      ne les ont jamais vues. Les paramètres de l'adresse sont gardés d'une vue à l'autre, comme avant. */
@@ -1684,7 +1689,7 @@
     o = this.vuesDe; vue = this.vueIci; params = this.vuesParams || {};
     AMX.vider(z);
     var t = this.def, vis = o && o.vues ? vuesVisibles(o) : [];
-    if (vis.length < 2) { z.hidden = true; return; }
+    if (vis.length < 2) { z.hidden = true; this.majNav(); return; }
     z.hidden = false; z.setAttribute('aria-label', 'Vues de ' + o.titre);
     var rang = h('div.vues-page-rang', { role: 'tablist' });
     vis.forEach(function (v) {
@@ -1695,6 +1700,7 @@
         [h('span', { text: v.titre }), (c !== '' && c !== null && c !== undefined) ? h('span.compteur', { text: String(c) }) : null]));
     });
     z.appendChild(rang);
+    this.majNav();
   };
   Tuile.prototype.monterEnfant = function (ctx) {
     var r = this.resoudre(ctx);
@@ -1702,9 +1708,9 @@
     AMX.vider(this.conteneur);
     this.cle = r.cle;
     this.fil = h('nav.hub-fil', { 'aria-label': 'Pages de ' + (r.onglet.parent || this.def.titre) });
-    this.conteneur.appendChild(this.fil);
     this.vuesEl = h('nav.vues-page');
-    this.conteneur.appendChild(this.vuesEl);
+    this.navEl = h('div.page-nav', [this.fil, this.vuesEl]);   /* 9 déc. : retour, page et vues sur une seule rangée */
+    this.conteneur.appendChild(this.navEl);
     var corps = h('div.tuile-corps');
     this.conteneur.appendChild(corps);
     this.dessinerFil(r.onglet);
@@ -2563,6 +2569,9 @@
     var sansVues = !sb.querySelector('.outils');
     sb.classList.toggle('sans-vues', sansVues);
     if (AMX.ui2() && sansVues && bureauUi2()) document.documentElement.style.setProperty('--sous-h', '0px');
+    /* 9 déc. : sur téléphone aussi, une tuile n'a plus sa rangée d'onglets en haut — la barre du bas mène aux grosses tuiles,
+       et chaque page a « ‹ Tuile » et son menu de pages voisines. */
+    else if (AMX.ui2() && sansVues && sec.tuile) { sb.style.display = 'none'; document.documentElement.style.setProperty('--sous-h', '0px'); }
     majCote();
   }
 
@@ -3065,7 +3074,11 @@
     var codes = AMX.codesPour(opts.domaine), valeur = opts.valeur || '';
     if (codes.length < 2) return null;
     var suit = !opts.vertical && opts.garder !== false && !opts.sansToutes;   /* v131 : suit le choix du site → en ui2, la barre du haut suffit */
-    var liste = h('div.choix-cie' + (opts.vertical ? '' : '.rangee') + (suit ? '.suit-site' : ''), { role: 'radiogroup', 'aria-label': 'Concession' });
+    /* 9 déc. (Maxime : « si en haut je suis dans une concession, je ne devrais pas avoir encore le choix plus bas ») : une page
+       qui exige UNE concession (sansToutes) cache aussi sa rangée quand la concession du haut est déjà celle-là ; avec
+       « Toutes les concessions » en haut, la rangée reste : la page en a besoin d'une. */
+    var duHaut = !suit && !opts.vertical && opts.sansToutes && opts.garder !== false && valeur && AMX.compagnieChoisie && AMX.compagnieChoisie(opts.domaine) === valeur;
+    var liste = h('div.choix-cie' + (opts.vertical ? '' : '.rangee') + (suit ? '.suit-site' : '') + (duHaut ? '.suit-haut' : ''), { role: 'radiogroup', 'aria-label': 'Concession' });
     (opts.sansToutes ? [] : [['', 'Toutes les concessions']]).concat(codes.map(function (c) { return [c, AMX.COMPAGNIES_TOUTES[c] || c]; })).forEach(function (l) {   /* sansToutes (21 oct.) : pages par concession seulement (Relance › Équité) */
       var actif = valeur === l[0], n = opts.compte ? opts.compte(l[0]) : null, sous = opts.sous ? opts.sous(l[0]) : null;
       liste.appendChild(h('button.choix' + (actif ? '.actif' : '') + (l[0] ? '.' + (AMX.COULEUR_COMPAGNIE[l[0]] || 'gris') : '.toutes') + (sous ? '.avec-sous' : ''), {

@@ -37,7 +37,15 @@
 
   function envoyer(r, champs) {
     var c = r.compte;
-    return AMX.post(Object.assign({ action: 'renouvellementMaj', compagnie: c.compagnie, compte: c.compte, vin: c.vin || '' }, champs), { rejouer: false }).then(function (rep) {
+    var corps = Object.assign({ action: 'renouvellementMaj', compagnie: c.compagnie, compte: c.compte, vin: c.vin || '' }, champs);
+    /* 9 déc. : « Serveur occupé » (verrou pris) = rien d'écrit → on réessaie, 3 fois au plus. */
+    function essai(n) {
+      return AMX.post(corps, { rejouer: false }).then(function (rep) {
+        if (rep && rep.reessayer && n < 3) return new Promise(function (ok) { setTimeout(ok, 2500); }).then(function () { return essai(n + 1); });
+        return rep;
+      });
+    }
+    return essai(1).then(function (rep) {
       AMX.verifier(rep, 'Dossier non enregistré');
       if (!rep.dossier) throw new Error('Le script n\'est pas à jour : déployez Renouvellement.gs.');
       poser(String(c.compagnie || '').toUpperCase(), rep.dossier);
@@ -256,14 +264,16 @@
       AMX.modale({
         titre: 'Renouvellement — ' + ([c.prenom, c.nom].filter(Boolean).join(' ') || c.compte), corps: corps, large: true, classe: 'rnv-voile',
         boutons: [
-          { texte: nouveau ? 'Ouvrir le dossier' : 'Enregistrer', classe: 'btn primaire', action: function () {
+          { texte: nouveau ? 'Ouvrir le dossier' : 'Enregistrer', classe: 'btn primaire', action: function (fermer, btn) {
             var champs = { statut: selSt.value, levier: selL.value, prochaineLe: dateT.value, prochaineTexte: texteT.value, raison: raison.value };
             if (info.peutDiriger) { champs.assigne = selA.value; champs.directeur = selD.value; }
             if (comm.value.trim()) champs.commentaire = comm.value.trim();
             if (caseC.checked) champs.contact = true;
             if ((champs.statut === 'perdu' || champs.statut === 'exclu') && !raison.value.trim()) { AMX.toast('Donnez la raison.', 'erreur'); return false; }
-            envoyer(r, champs).then(function () { AMX.toast('Dossier enregistré.', 'ok'); vue.planifierRendu && vue.planifierRendu(0); }).catch(function (e) { AMX.toast(AMX.erreurTexte(e), 'erreur'); });
-            return true;
+            /* 9 déc. : la fenêtre reste ouverte tant que ce n'est pas enregistré (avant : fermée tout de suite, l'erreur passait inaperçue). */
+            if (btn) { btn.disabled = true; btn.textContent = 'Enregistrement…'; }
+            return envoyer(r, champs).then(function () { AMX.toast('Dossier enregistré.', 'ok'); vue.planifierRendu && vue.planifierRendu(0); return true; })
+              .catch(function (e) { AMX.toast('Dossier NON enregistré — ' + AMX.erreurTexte(e), 'erreur'); if (btn) { btn.disabled = false; btn.textContent = nouveau ? 'Ouvrir le dossier' : 'Enregistrer'; } return false; });
           } },
           { texte: 'Fermer', action: function () { return true; } }
         ]

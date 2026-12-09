@@ -1797,7 +1797,7 @@
     if (prix !== null) {
       var pos = c ? c.marchePct : null;
       // (8 oct., soir — Maxime) le % du marché et le rang en gros, avant tout le reste.
-      if (c && pos !== null) {
+      if (c && pos !== null && this.pays !== 'us') {   /* 9 déc. : jamais un prix canadien ÷ un marché en $ US */
         var ton = pos <= 0.97 ? 'pos' : (pos <= 1.03 ? 'moyen' : 'neg');
         var lecture = pos <= 0.97 ? 'sous le marché : se vend vite' : (pos <= 1.03 ? 'dans le marché' : 'au-dessus du marché : plus long à vendre');
         this.elDetailResume.appendChild(h('div.eval-marche-bandeau.' + ton, { title: texteMarche(c) }, [
@@ -1808,8 +1808,16 @@
       }
     }
     if (this.ficheSource) this.elDetailResume.appendChild(h('p.eval-note', [h('span', { text: 'Repris de la fiche d\'achat (' + this.ficheSource + '). ' }), h('a.petit', { href: AMX.lien('achat', '', { vin: this.vinCourant }), text: 'Corriger' })]));
-    this.elCibles.appendChild(h('div.eval-cibles-titre', { text: c && c.standard ? 'Prix du marché (à votre km)' : 'Prix du marché' }));
-    if (c && c.standard) {
+    /* 9 déc. : marché américain affiché = prix en $ US. Avant, ils s'affichaient en « $ » comme des prix canadiens, l'« Achat max. »
+       mêlait $ US et $ CA, et « Prendre » posait un prix américain comme prix de détail canadien. */
+    var us = this.pays === 'us';
+    this.elCibles.appendChild(h('div.eval-cibles-titre', { text: (us ? 'Prix du marché É.-U. ($ US)' : 'Prix du marché') + (c && c.standard ? ' (à votre km)' : '') }));
+    if (c && c.standard && us) {
+      var cibleUs = function (nom, v, cls) { return h('div.eval-cible.' + cls, [h('div.l', { text: nom }), h('div.v.num', { text: v !== null && v !== undefined ? AMX.fmtNombre(v) + ' $ US' : '—' })]); };
+      this.elCibles.appendChild(h('div.eval-cibles', [cibleUs('Agressif', c.agressif, 'agressif'), cibleUs('Standard', c.standard, 'standard'), cibleUs('Conservateur', c.conservateur, 'conservateur')]));
+      this.elCibles.appendChild(h('p.eval-note', [h('span', { text: 'Prix américains, pour comparer. Le prix d\'achat et la marge se calculent sur le marché canadien : ' }),
+        h('button.btn.petit', { type: 'button', text: 'Voir le marché canadien', onclick: function () { if (self.ouvrirTuile) self.ouvrirTuile('ca', { forcer: true }); } })]));
+    } else if (c && c.standard) {
       var cible = function (nom, v, cls) {
         var maxAchat = (v !== null && marge !== null) ? v - recon - marge - frais : null;
         var margeSi = (v !== null && paye !== null) ? v - paye - recon : null;
@@ -1835,7 +1843,7 @@
     var veh = [this.elAnnee.value, this.elMarque.value, this.elModele.value, this.elVersion.value].filter(Boolean).join(' ');
     var km = nombre(this.elKm.value), paye = nombre(this.elPaye.value), recon = nombre(this.elRecon.value), marge = nombre(this.elMarge.value), prix = nombre(this.elPrix.value);
     var a = this.analyses[this.pays], c = (a && a.ok) ? this.calculs(a) : null;
-    var pos = c ? c.marchePct : null;
+    var pos = c && this.pays !== 'us' ? c.marchePct : null;   /* 9 déc. : pas de % d'un prix canadien sur un marché en $ US */
     function item(l, v, cls) { return h('div.item' + (cls ? '.' + cls : ''), [h('div.l', { text: l }), h('div.v.num', { text: v })]); }
     this.elSommaire.appendChild(h('div.veh', [h('div.nom', { text: veh || 'Aucun véhicule' }), h('div.sous', { text: [this.vinCourant || '', km !== null ? fmtKm(km) : ''].filter(Boolean).join(' · ') })]));
     // (8 oct., soir — Maxime) le % du marché et le rang sont la donnée la plus importante : grande tuile, en premier.

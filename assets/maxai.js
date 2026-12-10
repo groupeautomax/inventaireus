@@ -219,7 +219,7 @@
     avis: function () { return '#/relance/avis'; },
     equite: function (a) { return '#/relance/equite' + (a.compagnie ? '?cie=' + a.compagnie : ''); }
   };
-  var NOMS_ACTION = { ouvrir_page: 'Ouvrir', demande_evaluation: 'Ouvrir la demande remplie', inscrire_vente: 'Ouvrir la vente remplie', fiche_achat: 'Ouvrir la fiche d\'achat', changer_statut: 'Confirmer le changement', dossier_renouvellement: 'Confirmer', modifier: 'Confirmer', demande_code: 'Envoyer au développeur' };
+  var NOMS_ACTION = { relire_openlane: 'Lancer la relecture', ouvrir_page: 'Ouvrir', demande_evaluation: 'Ouvrir la demande remplie', inscrire_vente: 'Ouvrir la vente remplie', fiche_achat: 'Ouvrir la fiche d\'achat', changer_statut: 'Confirmer le changement', dossier_renouvellement: 'Confirmer', modifier: 'Confirmer', demande_code: 'Envoyer au développeur' };
   function executerAction(a) {
     if (a.type === 'ouvrir_page') {
       if (a.page === 'historique' && AMX.historique && AMX.historique.ouvrir) { AMX.historique.ouvrir(a.vin || a.stock || a.q || ''); return Promise.resolve(); }
@@ -227,6 +227,10 @@
       location.hash = f(a); return Promise.resolve();
     }
     if (a.type === 'fiche_achat') { location.hash = PAGES.fiche_achat(a); return Promise.resolve(); }
+    if (a.type === 'relire_openlane') {
+      if (!AMX.evalOpenlane || !AMX.evalOpenlane.relire) return Promise.reject(new Error('Rechargez le site pour avoir la relecture OpenLane.'));
+      return AMX.evalOpenlane.relire(a).then(function (n) { a.lancees = n; AMX.toast(n ? 'Relecture OpenLane lancée : ' + n + ' évaluation' + (n > 1 ? 's' : '') + ' (bande en bas à gauche).' : 'Aucune évaluation à relire pour ces dates.', n ? 'ok' : 'attention'); });
+    }
     if (a.type === 'demande_evaluation') {
       if (!AMX.evalDemandes || !AMX.evalDemandes.demander) return Promise.reject(new Error('Page des évaluations pas chargée.'));
       AMX.evalDemandes.demander({ compagnie: a.compagnie, vin: a.vin, km: a.km, client: a.client, note: a.note }); return Promise.resolve();
@@ -277,8 +281,9 @@
       [['Client', a.compagnie + ' · compte ' + a.compte], ['Statut', a.statut ? STR[a.statut] || a.statut : ''], ['Levier', a.levier ? lev[a.levier] || a.levier : ''], ['Prochaine tâche', [a.prochaineLe, a.prochaineTexte].filter(Boolean).join(' — ')], ['Commentaire', a.commentaire], ['Raison', a.raison]]
         .forEach(function (p) { if (p[1]) c.appendChild(h('div', { style: 'font-size:13px', text: p[0] + ' : ' + p[1] })); });
     }
-    var envoi = a.type === 'dossier_renouvellement' || a.type === 'changer_statut' || a.type === 'modifier' || a.type === 'demande_code';
-    if (a.etat === 'fait') { c.appendChild(h('div.maxai-action-etat', { text: a.type === 'demande_code' ? '✓ Envoyée — pas encore codée' : envoi ? '✓ Fait' : '✓ Ouvert' })); return c; }
+    var envoi = a.type === 'relire_openlane' || a.type === 'dossier_renouvellement' || a.type === 'changer_statut' || a.type === 'modifier' || a.type === 'demande_code';
+    if (a.etat === 'erreur') c.appendChild(h('div.maxai-action-etat', { text: 'Pas fait : ' + (a.erreur || 'erreur'), style: 'color:#B42318' }));
+    if (a.etat === 'fait') { c.appendChild(h('div.maxai-action-etat', { text: a.type === 'demande_code' ? '✓ Envoyée — pas encore codée' : a.type === 'relire_openlane' ? '✓ Relecture lancée' + (a.lancees !== undefined ? ' (' + a.lancees + ')' : '') : a.auto ? '✓ Fait par Einstein' : envoi ? '✓ Fait' : '✓ Ouvert' })); return c; }
     if (a.etat === 'ignore') { c.appendChild(h('div.maxai-action-etat', { text: 'Ignoré' })); return c; }
     var ok = h('button.btn.petit.primaire', { type: 'button', text: NOMS_ACTION[a.type] || 'Confirmer' });
     var non = h('button.btn.petit.fantome', { type: 'button', text: 'Ignorer', onclick: function () { a.etat = 'ignore'; garder(); rendre(); } });
@@ -347,6 +352,14 @@
       etat.messages.push({ role: 'assistant', content: r.texte, outils: Array.isArray(r.outils) ? r.outils.slice(0, 6) : undefined,
         actions: Array.isArray(r.actions) ? r.actions.slice(0, 3).map(function (a) { return Object.assign({ etat: '' }, a); }) : undefined, memoire: r.memoire || undefined });
       if (typeof r.reste === 'number') etat.reste = r.reste;
+      /* 10 déc. (Maxime : « qu'il puisse faire des modifications lui-même ») : une action marquée auto par le serveur (Maxime
+         seulement : modification demandée explicitement, relecture OpenLane) part tout de suite, avec la session de la personne. */
+      var msgA = etat.messages[etat.messages.length - 1];
+      (msgA.actions || []).forEach(function (a) {
+        if (!a.auto) return;
+        executerAction(a).then(function () { a.etat = 'fait'; garder(); rendre(); })
+          .catch(function (e) { a.etat = 'erreur'; a.erreur = AMX.erreurTexte(e); garder(); rendre(); });
+      });
     }).catch(function (e) {
       etat.messages.push({ role: 'assistant', content: AMX.erreurTexte(e), erreur: true });
     }).then(function () { etat.enCours = false; garder(); rendre(); });

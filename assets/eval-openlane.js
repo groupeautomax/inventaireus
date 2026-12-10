@@ -16,6 +16,37 @@
   'use strict';
   var h = AMX.h;
   var SEUIL_PCT = 5;
+  /* 10 déc. (Maxime : « une colonne prévisibilité de prix dans 60 jours ; va chercher les % de variation du marché mensuel
+     sur internet ») : variation mensuelle des valeurs de gros au Canada publiée par Canadian Black Book (somme des semaines du
+     mois). Sources : canadianautodealer.ca (« Used vehicle prices fall faster in Canada », « Wholesale value declines ease as
+     November closes »), autoremarketing.com (« Decline in wholesale vehicle values narrows to close November »).
+     Semaines de nov. 2026 : −0,36 · −0,54 · −0,61 · −0,36 % → ≈ −1,9 %. À compléter chaque mois (clé AAAA-MM). */
+  var MARCHE_WEB = { '2026-11': { pct: -1.9, source: 'Canadian Black Book, valeurs de gros, novembre 2026' } };
+  /** Le mois du marché le plus récent (45 jours au plus). */
+  function marcheWeb() {
+    var cles = Object.keys(MARCHE_WEB).sort(), k = cles[cles.length - 1]; if (!k) return null;
+    var fin = new Date(Number(k.slice(0, 4)), Number(k.slice(5, 7)), 0).getTime();
+    return Date.now() - fin <= 45 * 86400000 ? MARCHE_WEB[k] : null;
+  }
+  /** Prévision de la valeur OpenLane dans N jours (30, 60, 90) : 1er mois = variation du marché publiée (CBB), mois suivants =
+      notre modèle (dépréciation du genre + saison, Marché par région). Sans l'un, l'autre fait tous les mois.
+      écart = notre valeur − valeur prévue (ce qu'on aurait donné de trop ou de moins à ce moment-là). */
+  var HORIZONS = [30, 60, 90];
+  function prevision(x, jours) {
+    if (x.olv === null || !(x.olv > 0)) return null;
+    var mr = AMX.marcheRegion, d = mr && mr.enCache && mr.enCache(), seg = null;
+    if (d && mr.projeter) { var fam = mr.famille(x.r.marque, x.r.modele); seg = mr.segment(fam); }
+    var web = marcheWeb(), t30 = new Date(Date.now() + 30 * 86400000), f, texte;
+    var webTxt = web ? 'marché ' + web.pct.toFixed(1).replace('.', ',') + ' % par mois (' + web.source + ')' : '';
+    var reste = seg && jours > 30 ? mr.projeter(seg, 1, jours - 30, t30) : null, tout = seg ? mr.projeter(seg, 1, jours) : null;
+    if (web && jours <= 30) { f = 1 + web.pct / 100; texte = webTxt; }
+    else if (web && reste) { f = (1 + web.pct / 100) * reste.valeur; texte = webTxt + ' pour le 1er mois, puis ' + ((reste.valeur - 1) * 100).toFixed(1).replace('.', ',') + ' % (genre et saison)'; }
+    else if (tout) { f = tout.valeur; texte = 'genre et saison (Marché par région)'; }
+    else if (web) { f = Math.pow(1 + web.pct / 100, jours / 30); texte = webTxt; }
+    else return null;
+    var v = Math.round(x.olv * f), ecart = x.val > 0 ? x.val - v : null;
+    return { valeur: v, pct: (f - 1) * 100, ecart: ecart, ecartPct: ecart === null ? null : ecart / v * 100, texte: texte };
+  }
   var KM_LOIN = 40000;   // 10 déc. : sans prévision, des ventes à plus de 40 000 km (et 60 %) du km de l'évaluation ne comparent pas
   var PERIODES = [['30', '30 derniers jours'], ['90', '90 derniers jours'], ['180', '6 derniers mois'], ['annee', 'Cette année'], ['tout', 'Toutes les dates'], ['dates', 'Choisir les dates…']];
   var BASES = [['interne', 'Valeur de l\'évaluateur'], ['client', 'Valeur offerte au client']];
@@ -133,6 +164,7 @@
       if (d && d.ok && Array.isArray(d.evaluations)) { self.torque = d.evaluations.filter(function (t) { return nombre(t.valeurInterne); }).map(deTorque); self.rendre(); }
     }).catch(function () {});
     /* Achats à l'encan (achats entrés automatiquement) et demandes d'évaluation : pour séparer détail et wholesale. */
+    var pMr = AMX.marcheRegion ? AMX.marcheRegion.charger().then(function () { self.rendre(); }).catch(function () {}) : Promise.resolve();
     var pGenre = Promise.all([
       AMX.get({ achatsAuto: 1 }, { secours: false }).catch(function () { return null; }),
       AMX.get({ evalDemandes: 1 }, { secours: false }).catch(function () { return null; })
@@ -142,7 +174,7 @@
       ((res[1] && res[1].demandes) || []).forEach(function (d) { if (d && d.vin) ctx.demandes[String(d.vin).toUpperCase()] = 1; });
       self.ctxGenre = ctx; self.rendre();
     });
-    return Promise.all([pEv, pOl, pTq, pGenre]).then(function () { self.rendre(); if (manuel) AMX.toast('Comparaison à jour', 'ok'); })
+    return Promise.all([pEv, pOl, pTq, pGenre, pMr]).then(function () { self.rendre(); if (manuel) AMX.toast('Comparaison à jour', 'ok'); })
       .catch(function (e) { self.erreur = AMX.erreurTexte(e); self.rendre(); });
   };
 
@@ -317,6 +349,9 @@
         h('td.num', { text: argent(x.interne) }),
         h('td.num', { text: argent(x.client) }),
         h('td.num', olCell),
+        HORIZONS.map(function (n) { var p = prevision(x, n); if (!p) return h('td.num', [h('span.doux', { text: '—' })]);
+          var t = 'OpenLane prévu dans ' + n + ' jours : ' + argent(p.valeur) + ' (' + pct(p.pct) + ', ' + p.texte + ')' + (p.ecart === null ? '' : '. Écart avec notre valeur : ' + signe(p.ecart) + ' (' + pct(p.ecartPct) + ')');
+          return h('td.num.evo-ecart.' + (p.ecartPct === null ? 'neutre' : p.ecartPct > SEUIL_PCT ? 'rouge' : p.ecartPct < -SEUIL_PCT ? 'vert' : 'neutre'), { title: t }, p.ecart === null ? [h('div', { text: argent(p.valeur) })] : [h('div', { text: signe(p.ecart) }), h('div.mini', { text: argent(p.valeur) })]); }),
         h('td.num.evo-ecart.' + (ton(x) || 'neutre'), x.ecart === null ? [h('span.doux', { text: '—' })] : [h('div', { text: signe(x.ecart) }), h('div.mini', { text: pct(x.pct) })])
       ]);
       tr.addEventListener('click', function () {
@@ -328,11 +363,11 @@
     var lb = this.f.base === 'client' ? 'client' : 'évaluateur';
     this.elCorps.appendChild(h('div.carte.evo-liste', [
       h('div.evo-defile', [h('table.evo-table.evo-grande', [h('thead', [h('tr', [h('th', { text: 'Date' }), h('th', { text: 'Véhicule' }), h('th', { text: 'Évaluateur · client' }),
-        h('th.num', { text: 'Évaluateur' }), h('th.num', { text: 'Offert au client' }), h('th.num', { text: 'OpenLane' }), h('th.num', { text: 'Écart (' + lb + ')' })])]), tb])]),
+        h('th.num', { text: 'Évaluateur' }), h('th.num', { text: 'Offert au client' }), h('th.num', { text: 'OpenLane' }), HORIZONS.map(function (n) { return h('th.num', { text: 'Écart à ' + n + ' j', title: 'Notre valeur moins la valeur OpenLane prévue dans ' + n + ' jours (la valeur prévue est sous l\'écart)' }); }), h('th.num', { text: 'Écart (' + lb + ')' })])]), tb])]),
       liste.length > max ? h('p.doux', { text: 'Les ' + max + ' premières sur ' + liste.length + ' — exportez pour tout voir.' }) : null,
       !liste.length ? h('div.vide', { text: 'Aucune évaluation pour ces filtres.' }) : null
     ]));
-    this.elCorps.appendChild(h('p.doux.evo-note', { text: 'OpenLane = la prévision d\'OpenLane calculée pour le km de l\'évaluation ; sans prévision, la moyenne des ventes à l\'encan du même modèle (90 jours, même version si possible) ramenée au km, sans dépasser ± 20 % ni sortir des ventes vues. Une évaluation au-dessus d\'OpenLane de plus de ' + SEUIL_PCT + ' % est en rouge : on a donné plus que ce que le véhicule vaut au gros. Une seule ligne par NIV : la plus récente, ScanAutomax ou Torque (valeur interne de Torque = valeur de l\'évaluateur).' }));
+    this.elCorps.appendChild(h('p.doux.evo-note', { text: 'OpenLane = la prévision d\'OpenLane calculée pour le km de l\'évaluation ; sans prévision, la moyenne des ventes à l\'encan du même modèle (90 jours, même version si possible) ramenée au km, sans dépasser ± 20 % ni sortir des ventes vues. Une évaluation au-dessus d\'OpenLane de plus de ' + SEUIL_PCT + ' % est en rouge : on a donné plus que ce que le véhicule vaut au gros. Écart à 30, 60 et 90 jours = notre valeur moins la valeur OpenLane prévue à ce moment-là (en petit) : variation des valeurs de gros publiée par Canadian Black Book pour le premier mois, puis la dépréciation du genre et la saison tirées de nos évaluations et des ventes à l\'encan (Marché par région) pour les mois suivants. Une seule ligne par NIV : la plus récente, ScanAutomax ou Torque (valeur interne de Torque = valeur de l\'évaluateur).' }));
   };
   function moisTexte(k) { var m = /^(\d{4})-(\d{2})$/.exec(k); if (!m) return k || '—'; return ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'][Number(m[2]) - 1] + ' ' + m[1]; }
 
@@ -424,7 +459,7 @@
       var r = x.r;
       return { 'Date': r.dateMaj ? AMX.fmtDate(r.dateMaj) : '', 'Source': r.source === 'torque' ? 'Torque' : 'ScanAutomax', 'Genre': genreDe(r, self.ctxGenre) === 'wholesale' ? 'Wholesale' : 'Détail', 'Concession': AMX.CONCESSIONS_TOUTES[concessionDe(r)] || '', 'NIV': x.vin, 'Année': r.annee, 'Marque': r.marque, 'Modèle': r.modele, 'Version': r.version, 'KM': nombre(r.km),
         'Évaluateur': evaluateur(r), 'Client': (r.suivi && r.suivi.client) || '', 'Statut': st(r), 'Valeur de l\'évaluateur': x.interne, 'Valeur offerte au client': x.client,
-        'OpenLane (au km)': x.olv, 'Source OpenLane': x.olSource, 'Km évaluation': nombre(x.r.km), 'Km moyen des ventes': x.ol ? nombre(x.ol.kmMoy) : null, 'Ventes OpenLane': x.nVentes, 'Écart $': x.ecart === null ? null : Math.round(x.ecart), 'Écart %': x.pct === null ? null : Math.round(x.pct * 10) / 10 };
+        'OpenLane (au km)': x.olv, 'Source OpenLane': x.olSource, 'Km évaluation': nombre(x.r.km), 'Km moyen des ventes': x.ol ? nombre(x.ol.kmMoy) : null, 'Ventes OpenLane': x.nVentes, 'OpenLane dans 30 j': (prevision(x, 30) || {}).valeur, 'Écart à 30 j': (prevision(x, 30) || {}).ecart, 'OpenLane dans 60 j': (prevision(x, 60) || {}).valeur, 'Écart à 60 j': (prevision(x, 60) || {}).ecart, 'OpenLane dans 90 j': (prevision(x, 90) || {}).valeur, 'Écart à 90 j': (prevision(x, 90) || {}).ecart, 'Écart $': x.ecart === null ? null : Math.round(x.ecart), 'Écart %': x.pct === null ? null : Math.round(x.pct * 10) / 10 };
     });
     var wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'Comparaison OpenLane');
@@ -453,6 +488,7 @@
       '.evo-groupes { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 12px; margin: 0 0 16px; } .evo-groupe h3 { margin: 0 0 8px; font-size: 16px; }',
       '.evo-table { width: 100%; border-collapse: collapse; font-size: 14px; } .evo-table th { text-align: left; font-size: 13px; color: var(--encre-3); font-weight: 600; padding: 6px 8px; border-bottom: 1px solid var(--ligne); }',
       '.evo-table td { padding: 7px 8px; border-bottom: 1px solid var(--ligne); vertical-align: top; } .evo-table .num { text-align: right; white-space: nowrap; } .evo-table .mini { font-size: 12px; color: var(--encre-3); }',
+      '.evo-baisse { color: var(--rouge); } .evo-hausse { color: var(--vert-fonce, #006A32); }',
       '.evo-table td.rouge, .evo-ecart.rouge { color: var(--rouge); font-weight: 700; } .evo-table td.vert, .evo-ecart.vert { color: var(--vert-fonce, #006A32); font-weight: 700; }',
       '.evo-defile { overflow-x: auto; } .evo-grande td:first-child { white-space: nowrap; } .evo-grande { min-width: 860px; } .evo-ligne { cursor: pointer; } .evo-ligne:hover td { background: var(--fond); }',
       '.evo-ligne.rouge td:first-child { box-shadow: inset 3px 0 0 var(--rouge); } .evo-note { font-size: 13px; margin-top: 10px; }'

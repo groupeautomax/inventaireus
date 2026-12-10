@@ -931,5 +931,8 @@
 
   AMX.marcheRegion = { charger: charger, copie: copie, enCache: function () { return cache.d; }, famille: function (m, mo) { return famille(cache.d, m, mo); },
     segment: function (f) { return segment(cache.d, f); }, pourVehicule: function (v) { return pourVehicule(cache.d, v); }, pourVehiculeAvec: pourVehicule,
-    bloc: function (c, v, o) { injecterCss(); return bloc(c, v, o); }, fiche: function (c, v, o) { injecterCss(); return ficheVehicule(c, v, o); }, tuile: tuile, mds: mdsLire, vider: function () { cache.d = null; cache.quand = 0; cache.copieLe = 0; } };
+    bloc: function (c, v, o) { injecterCss(); return bloc(c, v, o); }, fiche: function (c, v, o) { injecterCss(); return ficheVehicule(c, v, o); }, tuile: tuile, mds: mdsLire,
+    /* 10 déc. : prévision d'une valeur dans « jours » jours (dépréciation du genre + saison), pour la comparaison OpenLane. */
+    projeter: function (seg, valeur, jours, depuis) { return projeter(cache.d, seg, valeur, jours, depuis); },
+    vider: function () { cache.d = null; cache.quand = 0; cache.copieLe = 0; } };
 })();

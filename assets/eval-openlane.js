@@ -1,0 +1,315 @@
+/* =========================================================================
+   Inventaire › Évaluations › Comparaison OpenLane (10 décembre 2026)
+
+   Maxime : « un rapport de toutes mes évaluations comparées avec OpenLane pour voir les variations ».
+
+   Pour chaque évaluation du registre (GET ?evaluations=1, la même lecture que « Toutes les évaluations ») :
+     - valeur de l'évaluateur (prix d'achat interne, prixPaye) et valeur offerte au client (suivi.valeurClient) ;
+     - OpenLane = moyenne des ventes comparables du NIV, ramenée au km de l'évaluation (AMX.openlane.ajuste, 0,10 $ / km),
+       sinon la moyenne telle quelle ;
+     - écart = valeur comparée − OpenLane (en $ et en %). Au-dessus d'OpenLane de plus de SEUIL_PCT = en rouge.
+   Chiffres sur la liste filtrée ; tableaux par évaluateur, par concession et par mois ; liste triée ; export Excel.
+   « Lire OpenLane (n) » lit en direct (session OpenLane du site) les NIV jamais lus, 3 à la fois.
+   Montants : seulement pour qui voit les coûts (AMX.voitCouts). Rien d'écrit, sauf la lecture OpenLane.
+   ========================================================================= */
+(function () {
+  'use strict';
+  var h = AMX.h;
+  var SEUIL_PCT = 5;
+  var PERIODES = [['30', '30 derniers jours'], ['90', '90 derniers jours'], ['180', '6 derniers mois'], ['annee', 'Cette année'], ['tout', 'Toutes les dates']];
+  var BASES = [['interne', 'Valeur de l\'évaluateur'], ['client', 'Valeur offerte au client']];
+  var ETATS = [['', 'Tous les statuts'], ['repris', 'Repris'], ['perdu', 'Perdus'], ['cours', 'En cours']];
+  var REPRIS = { repris: 1, reprisWholesale: 1, wholesale: 1, depot: 1, inventaire: 1 };
+  var TRIS = [['ecart', 'Plus au-dessus d\'OpenLane'], ['ecartBas', 'Plus sous OpenLane'], ['date', 'Date (récente)']];
+
+  function nombre(v) { if (v === null || v === undefined || v === '') return null; var n = Number(String(v).replace(/[^\d.,-]/g, '').replace(',', '.')); return isNaN(n) ? null : n; }
+  function argent(n) { return n === null || n === undefined ? '—' : AMX.fmtArgent(Math.round(n)); }
+  function signe(n) { return n === null ? '—' : (n < 0 ? '−' : '+') + AMX.fmtArgent(Math.abs(Math.round(n))); }
+  function pct(n) { return n === null ? '—' : (n < 0 ? '−' : '+') + Math.abs(n).toFixed(1).replace('.', ',') + ' %'; }
+  function concessionDe(r) { return (r.concession && AMX.CONCESSIONS_TOUTES[r.concession]) ? r.concession : 'stemarie'; }
+  function nomPersonne(x) { x = String(x || ''); if (x.indexOf('@') < 0) return x; return x.split('@')[0].replace(/[._-]+/g, ' ').replace(/\b\w/g, function (c) { return c.toUpperCase(); }); }
+  function evaluateur(r) { return nomPersonne(r.enregistrePar || r.par || '') || '(inconnu)'; }
+  function vehicule(r) { return [r.annee, r.marque, r.modele].filter(Boolean).join(' ') || r.vin || 'Véhicule'; }
+  function st(r) { return (r.suivi && r.suivi.statut) || ''; }
+  function debut(p) { var d = new Date(); d.setHours(0, 0, 0, 0); if (p === 'tout') return 0; if (p === 'annee') return new Date(d.getFullYear(), 0, 1).getTime(); return d.getTime() - (Number(p) - 1) * 86400000; }
+  function vinOk(v) { return /^[A-HJ-NPR-Z0-9]{17}$/.test(String(v || '').toUpperCase()); }
+
+  /** La ligne calculée d'une évaluation. */
+  function calcul(r, base) {
+    var vin = String(r.vin || '').toUpperCase();
+    var ol = AMX.openlane && AMX.openlane.valeur(vin);
+    var olv = null, olSource = '';
+    if (ol && ol.luLe) {
+      var aj = AMX.openlane.ajuste(ol, nombre(r.km));
+      if (aj !== null) { olv = aj; olSource = 'moyenne au km'; }
+      else if (nombre(ol.prixMoy) !== null) { olv = nombre(ol.prixMoy); olSource = 'moyenne'; }
+    }
+    var interne = nombre(r.prixPaye), client = r.suivi ? nombre(r.suivi.valeurClient) : null;
+    var val = base === 'client' ? client : interne;
+    var ecart = (val !== null && olv !== null && olv > 0) ? val - olv : null;
+    return { r: r, vin: vin, ol: ol, olv: olv, olSource: olSource, nVentes: ol ? nombre(ol.nVentes) : null, interne: interne, client: client, val: val, ecart: ecart,
+      pct: ecart === null ? null : ecart / olv * 100, lu: !!(ol && ol.luLe), sansVentes: !!(ol && ol.luLe && olv === null) };
+  }
+  function ton(x) { return x.pct === null ? '' : (x.pct > SEUIL_PCT ? 'rouge' : (x.pct < -SEUIL_PCT ? 'vert' : 'neutre')); }
+
+  function Vue(conteneur) {
+    var self = this;
+    injecterCss();
+    this.liste = null; this.erreur = ''; this.lecture = null; this.recherche = '';
+    this.f = { periode: AMX.memo.lire('evo_periode', '90'), base: AMX.memo.lire('evo_base', 'interne'), etat: '', evaluateur: '', quoi: '' };
+    this.tri = AMX.memo.lire('evo_tri', 'ecart');
+    this.concession = AMX.COMPAGNIE_CONCESSION[AMX.compagnieChoisie('evaluations')] || '';
+    this.el = h('div.page.evo-page');
+    this.elTete = h('div.entete-page'); this.elCies = h('div'); this.elFiltres = h('div.evo-filtres'); this.elPortee = h('div');
+    this.elCorps = h('div');
+    this.el.appendChild(this.elTete); this.el.appendChild(this.elCies); this.el.appendChild(this.elFiltres); this.el.appendChild(this.elPortee); this.el.appendChild(this.elCorps);
+    conteneur.appendChild(this.el);
+    this.construireTete(); this.construireFiltres();
+    this.surCompagnie = function () { self.concession = AMX.COMPAGNIE_CONCESSION[AMX.compagnieChoisie('evaluations')] || ''; self.rendre(); };
+    this.surOl = function () { self.rendre(); };
+    document.addEventListener('amx:compagnie', this.surCompagnie);
+    document.addEventListener('amx:openlane', this.surOl);
+    this.rendre();
+    this.charger();
+  }
+  Vue.prototype.demonter = function () { document.removeEventListener('amx:compagnie', this.surCompagnie); document.removeEventListener('amx:openlane', this.surOl); if (this.lecture) this.lecture.arret = true; };
+
+  Vue.prototype.charger = function (manuel) {
+    var self = this;
+    if (!this.liste && AMX.cacheLocal && AMX.cacheLocal.lireGz) AMX.cacheLocal.lireGz('evaluations', 7 * 86400000).then(function (o) { if (!self.liste && o && o.donnees && Array.isArray(o.donnees.evaluations)) { self.liste = o.donnees.evaluations; self.rendre(); } }).catch(function () {});
+    var pEv = AMX.get({ evaluations: 1 }, { copie: 'evaluations', secours: false }).then(function (d) {
+      if (d && d.refuse) throw new Error(d.erreur || 'Accès refusé.');
+      if (!d || !d.ok) throw new Error((d && d.erreur) || 'Réponse inattendue du serveur');
+      self.liste = d.evaluations || []; self.erreur = '';
+    });
+    var pOl = AMX.openlane ? AMX.openlane.charger(!!manuel).catch(function () {}) : Promise.resolve();
+    return Promise.all([pEv, pOl]).then(function () { self.rendre(); if (manuel) AMX.toast('Comparaison à jour', 'ok'); })
+      .catch(function (e) { self.erreur = AMX.erreurTexte(e); self.rendre(); });
+  };
+
+  Vue.prototype.construireTete = function () {
+    var self = this;
+    this.btnLire = h('button.btn.primaire', { type: 'button', text: 'Lire OpenLane', onclick: function () { self.lireOpenlane(); } });
+    var menu = AMX.menuActions([
+      { texte: 'Rafraîchir', action: function () { self.charger(true); } },
+      { texte: 'Exporter Excel', action: function () { self.exporter(); } },
+      { texte: 'Toutes les évaluations', action: function () { AMX.aller('inventaire', 'evaluations', { vue: 'liste' }); } }
+    ]);
+    this.elSous = h('p.doux.evo-sous');
+    this.elTete.appendChild(h('div', [h('h1', { text: 'Comparaison OpenLane' }), this.elSous]));
+    this.elTete.appendChild(h('div.actions', [menu, this.btnLire]));
+  };
+
+  Vue.prototype.construireFiltres = function () {
+    var self = this;
+    function sel(options, valeur, change) { var s = h('select.saisie'); options.forEach(function (o) { s.appendChild(h('option', { value: o[0], text: o[1] })); }); s.value = valeur; s.addEventListener('change', function () { change(s.value); self.rendre(); }); return s; }
+    this.inRech = h('input.saisie', { type: 'search', placeholder: 'NIV, modèle, client, évaluateur…' });
+    this.inRech.addEventListener('input', function () { self.recherche = self.inRech.value; clearTimeout(self.tRech); self.tRech = setTimeout(function () { self.rendre(); }, 200); });
+    this.selEval = h('select.saisie'); this.selEval.addEventListener('change', function () { self.f.evaluateur = self.selEval.value; self.rendre(); });
+    this.elFiltres.appendChild(this.inRech);
+    this.elFiltres.appendChild(sel(PERIODES, this.f.periode, function (v) { self.f.periode = v; AMX.memo.ecrire('evo_periode', v); }));
+    this.elFiltres.appendChild(sel(BASES, this.f.base, function (v) { self.f.base = v; AMX.memo.ecrire('evo_base', v); }));
+    this.elFiltres.appendChild(sel(ETATS, this.f.etat, function (v) { self.f.etat = v; }));
+    this.elFiltres.appendChild(this.selEval);
+    this.elFiltres.appendChild(sel(TRIS, this.tri, function (v) { self.tri = v; AMX.memo.ecrire('evo_tri', v); }));
+  };
+
+  Vue.prototype.garde = function (x, sauf) {
+    var r = x.r, f = this.f;
+    if (this.concession && concessionDe(r) !== this.concession) return false;
+    var t = new Date(r.dateMaj).getTime(); if (!isNaN(t) && t < debut(f.periode)) return false;
+    if (r.statut === 'auto' && !(r.suivi && r.suivi.client)) return false;   /* une analyse automatique sans client n'est pas une évaluation */
+    var s = st(r);
+    if (f.etat === 'repris' && !REPRIS[s]) return false;
+    if (f.etat === 'perdu' && s !== 'perdu') return false;
+    if (f.etat === 'cours' && (REPRIS[s] || s === 'perdu')) return false;
+    if (sauf !== 'evaluateur' && f.evaluateur && evaluateur(r) !== f.evaluateur) return false;
+    if (sauf !== 'quoi' && f.quoi) {
+      if (f.quoi === 'compare' && x.ecart === null) return false;
+      if (f.quoi === 'dessus' && !(x.pct !== null && x.pct > SEUIL_PCT)) return false;
+      if (f.quoi === 'dessous' && !(x.pct !== null && x.pct < -SEUIL_PCT)) return false;
+      if (f.quoi === 'aLire' && (x.lu || !vinOk(x.vin))) return false;
+      if (f.quoi === 'sansVal' && !(x.lu && x.val === null)) return false;
+    }
+    if (this.recherche && !AMX.correspond([r.vin, vehicule(r), r.version, r.suivi && r.suivi.client, r.suivi && r.suivi.conseiller, evaluateur(r)], this.recherche)) return false;
+    return true;
+  };
+
+  Vue.prototype.lignes = function () {
+    var base = this.f.base, vus = {}, out = [];
+    /* Le registre a une ligne par NIV et par évaluation ; on garde la plus récente par NIV. */
+    (this.liste || []).slice().sort(function (a, b) { return String(b.dateMaj).localeCompare(String(a.dateMaj)); }).forEach(function (r) {
+      var v = String(r.vin || '').toUpperCase(); if (!v || vus[v]) return; vus[v] = 1; out.push(calcul(r, base));
+    });
+    return out;
+  };
+
+  Vue.prototype.rendre = function () {
+    var self = this, voit = AMX.voitCouts ? AMX.voitCouts() : true;
+    AMX.barreConcessions(this.elCies, { domaine: 'evaluations', valeur: AMX.CONCESSION_COMPAGNIE[this.concession] || '', onchange: function (c) { AMX.choisirCompagnie(c); } });
+    this.elCorps.innerHTML = '';
+    if (!voit) { this.elCorps.appendChild(h('div.vide', { text: 'Cette comparaison montre des montants : elle est réservée aux comptes qui voient les coûts.' })); return; }
+    if (this.erreur && !this.liste) { this.elCorps.appendChild(h('div.vide', { text: 'Impossible de charger les évaluations — ' + this.erreur })); return; }
+    if (!this.liste) { this.elCorps.appendChild(AMX.chargeur ? AMX.chargeur('Lecture des évaluations') : h('p', { text: 'Lecture…' })); return; }
+
+    var toutes = this.lignes();
+    /* Évaluateurs (comptés avec les autres filtres) */
+    var cEval = {}; toutes.forEach(function (x) { if (self.garde(x, 'evaluateur')) { var e = evaluateur(x.r); cEval[e] = (cEval[e] || 0) + 1; } });
+    this.selEval.innerHTML = ''; this.selEval.appendChild(h('option', { value: '', text: 'Tous les évaluateurs' }));
+    Object.keys(cEval).sort().forEach(function (e) { self.selEval.appendChild(h('option', { value: e, text: e + ' (' + cEval[e] + ')' })); });
+    this.selEval.value = cEval[this.f.evaluateur] ? this.f.evaluateur : ''; if (!this.selEval.value) this.f.evaluateur = '';
+
+    var avant = toutes.filter(function (x) { return self.garde(x, 'quoi'); });
+    var liste = avant.filter(function (x) { return self.garde(x); });
+    var comp = avant.filter(function (x) { return x.ecart !== null; });
+    var aLire = avant.filter(function (x) { return !x.lu && vinOk(x.vin); });
+    this.aLire = aLire;
+    this.btnLire.textContent = this.lecture ? 'Arrêter la lecture' : 'Lire OpenLane (' + aLire.length + ')';
+    this.btnLire.disabled = !this.lecture && !aLire.length;
+    var lbBase = this.f.base === 'client' ? 'valeur offerte au client' : 'valeur de l\'évaluateur';
+    this.elSous.textContent = 'Votre ' + lbBase + ' comparée à la moyenne des ventes OpenLane du même NIV, ramenée au km de l\'évaluation.';
+
+    var noms = { '': 'Toutes', compare: 'Comparées', dessus: 'Au-dessus d\'OpenLane', dessous: 'Sous OpenLane', aLire: 'OpenLane à lire', sansVal: 'Sans valeur' };
+    AMX.porteeChiffres(this.elPortee, { n: liste.length, unite: ['évaluation', 'évaluations'], contexte: (PERIODES.filter(function (p) { return p[0] === self.f.periode; })[0] || [])[1],
+      filtres: [this.f.quoi ? noms[this.f.quoi] : '', this.f.evaluateur, this.recherche ? '« ' + this.recherche + ' »' : ''].filter(Boolean),
+      effacer: function () { self.f.quoi = ''; self.f.evaluateur = ''; self.recherche = ''; self.inRech.value = ''; self.rendre(); } });
+
+    /* Tuiles (cliquables = filtre) */
+    var dessus = comp.filter(function (x) { return x.pct > SEUIL_PCT; }), dessous = comp.filter(function (x) { return x.pct < -SEUIL_PCT; });
+    var somme = comp.reduce(function (s, x) { return s + x.ecart; }, 0), sommeOl = comp.reduce(function (s, x) { return s + x.olv; }, 0);
+    var moyPct = sommeOl ? somme / sommeOl * 100 : null;
+    function tuile(quoi, titre, valeur, sous, t) {
+      var corps = [h('div.evo-t-titre', { text: titre }), h('div.evo-t-v', { text: valeur }), h('div.evo-t-sous', { text: sous })];
+      if (quoi === null) return h('div.evo-tuile.fixe' + (t ? '.' + t : ''), corps);
+      var b = h('button.evo-tuile' + (t ? '.' + t : '') + (self.f.quoi === quoi ? '.actif' : ''), { type: 'button' }, corps);
+      b.addEventListener('click', function () { self.f.quoi = self.f.quoi === quoi ? '' : quoi; self.rendre(); });
+      return b;
+    }
+    this.elCorps.appendChild(h('div.evo-tuiles', [
+      tuile('compare', 'Comparées à OpenLane', String(comp.length), 'sur ' + avant.length + ' évaluations', ''),
+      tuile(null, 'Écart moyen', moyPct === null ? '—' : pct(moyPct), comp.length ? 'moyenne ' + signe(somme / comp.length) + ' par véhicule' : 'aucune comparaison', moyPct === null ? '' : (moyPct > SEUIL_PCT ? 'rouge' : (moyPct < -SEUIL_PCT ? 'vert' : ''))),
+      tuile('dessus', 'Au-dessus d\'OpenLane', String(dessus.length), 'plus de ' + SEUIL_PCT + ' % au-dessus', dessus.length ? 'rouge' : ''),
+      tuile('dessous', 'Sous OpenLane', String(dessous.length), 'plus de ' + SEUIL_PCT + ' % en dessous', 'vert'),
+      tuile('aLire', 'OpenLane à lire', String(aLire.length), 'jamais lus chez OpenLane', aLire.length ? 'ambre' : '')
+    ]));
+
+    /* Tableaux de variations */
+    function groupe(titre, cle) {
+      var g = {};
+      liste.forEach(function (x) { if (x.ecart === null) return; var k = cle(x); var o = g[k] = g[k] || { n: 0, e: 0, ol: 0, dessus: 0 }; o.n++; o.e += x.ecart; o.ol += x.olv; if (x.pct > SEUIL_PCT) o.dessus++; });
+      var cles = Object.keys(g); if (!cles.length) return null;
+      cles.sort(function (a, b) { return titre === 'Par mois' ? b.localeCompare(a) : g[b].n - g[a].n; });
+      var tb = h('tbody');
+      cles.forEach(function (k) {
+        var o = g[k], p = o.ol ? o.e / o.ol * 100 : null;
+        tb.appendChild(h('tr', [h('td', { text: titre === 'Par mois' ? moisTexte(k) : k }), h('td.num', { text: String(o.n) }), h('td.num', { text: signe(o.e / o.n) }),
+          h('td.num.' + (p > SEUIL_PCT ? 'rouge' : (p < -SEUIL_PCT ? 'vert' : 'neutre')), { text: pct(p) }), h('td.num', { text: o.dessus ? String(o.dessus) : '—' })]));
+      });
+      return h('div.carte.evo-groupe', [h('h3', { text: titre }), h('table.evo-table', [h('thead', [h('tr', [h('th', { text: '' }), h('th.num', { text: 'Comparées' }), h('th.num', { text: 'Écart moyen' }), h('th.num', { text: 'Écart %' }), h('th.num', { text: 'Au-dessus' })])]), tb])]);
+    }
+    var grp = [groupe('Par évaluateur', function (x) { return evaluateur(x.r); }),
+      this.concession ? null : groupe('Par concession', function (x) { return AMX.CONCESSIONS_TOUTES[concessionDe(x.r)] || concessionDe(x.r); }),
+      groupe('Par mois', function (x) { return String(x.r.dateMaj || '').slice(0, 7); })].filter(Boolean);
+    if (grp.length) this.elCorps.appendChild(h('div.evo-groupes', grp));
+
+    /* Liste */
+    var tri = this.tri;
+    liste.sort(function (a, b) {
+      if (tri === 'date') return String(b.r.dateMaj).localeCompare(String(a.r.dateMaj));
+      var pa = a.pct === null ? (tri === 'ecart' ? -1e9 : 1e9) : a.pct, pb = b.pct === null ? (tri === 'ecart' ? -1e9 : 1e9) : b.pct;
+      return tri === 'ecart' ? pb - pa : pa - pb;
+    });
+    var tb = h('tbody'), max = 400;
+    liste.slice(0, max).forEach(function (x) {
+      var r = x.r, s = (AMX.evalListes && AMX.evalListes.statuts || []).filter(function (z) { return z[0] === st(r); })[0];
+      var olCell = x.olv !== null ? [h('div', { text: argent(x.olv) }), h('div.mini', { text: (x.nVentes || 0) + ' ventes · ' + x.olSource })]
+        : [h('span.doux', { text: x.sansVentes ? 'aucune vente comparable' : (vinOk(x.vin) ? 'pas encore lu' : 'NIV incomplet') })];
+      var tr = h('tr.evo-ligne.' + (ton(x) || 'aucun'), { title: 'Ouvrir l\'évaluation' }, [
+        h('td', { text: r.dateMaj ? AMX.fmtDate(r.dateMaj) : '' }),
+        h('td', [h('b', { text: vehicule(r) }), h('div.mini', { text: [r.version, r.km ? Math.round(nombre(r.km)).toLocaleString('fr-CA') + ' km' : '', x.vin].filter(Boolean).join(' · ') })]),
+        h('td', [h('div', { text: evaluateur(r) }), h('div.mini', { text: [r.suivi && r.suivi.client, s ? s[1] : ''].filter(Boolean).join(' · ') })]),
+        h('td.num', { text: argent(x.interne) }),
+        h('td.num', { text: argent(x.client) }),
+        h('td.num', olCell),
+        h('td.num.evo-ecart.' + (ton(x) || 'neutre'), x.ecart === null ? [h('span.doux', { text: '—' })] : [h('div', { text: signe(x.ecart) }), h('div.mini', { text: pct(x.pct) })])
+      ]);
+      tr.addEventListener('click', function () { AMX.aller('inventaire', 'evaluations', { vue: 'evaluation', vin: x.vin, lecture: 1 }); });
+      tb.appendChild(tr);
+    });
+    var lb = this.f.base === 'client' ? 'client' : 'évaluateur';
+    this.elCorps.appendChild(h('div.carte.evo-liste', [
+      h('div.evo-defile', [h('table.evo-table.evo-grande', [h('thead', [h('tr', [h('th', { text: 'Date' }), h('th', { text: 'Véhicule' }), h('th', { text: 'Évaluateur · client' }),
+        h('th.num', { text: 'Évaluateur' }), h('th.num', { text: 'Offert au client' }), h('th.num', { text: 'OpenLane' }), h('th.num', { text: 'Écart (' + lb + ')' })])]), tb])]),
+      liste.length > max ? h('p.doux', { text: 'Les ' + max + ' premières sur ' + liste.length + ' — exportez pour tout voir.' }) : null,
+      !liste.length ? h('div.vide', { text: 'Aucune évaluation pour ces filtres.' }) : null
+    ]));
+    this.elCorps.appendChild(h('p.doux.evo-note', { text: 'OpenLane = moyenne des ventes à l\'encan du même modèle (90 jours, même version si possible), ramenée au km de l\'évaluation à 0,10 $ du km. Une évaluation au-dessus d\'OpenLane de plus de ' + SEUIL_PCT + ' % est en rouge : on a donné plus que ce que le véhicule vaut au gros. Une seule ligne par NIV : la plus récente.' }));
+  };
+  function moisTexte(k) { var m = /^(\d{4})-(\d{2})$/.exec(k); if (!m) return k || '—'; return ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'][Number(m[2]) - 1] + ' ' + m[1]; }
+
+  /* Lecture en direct des NIV jamais lus (session OpenLane du site), 3 à la fois ; un 2e clic arrête. */
+  Vue.prototype.lireOpenlane = function () {
+    var self = this;
+    if (this.lecture) { this.lecture.arret = true; return; }
+    var file = (this.aLire || []).map(function (x) { return { vin: x.vin, km: nombre(x.r.km), cie: AMX.CONCESSION_COMPAGNIE[concessionDe(x.r)] || '' }; });
+    if (!file.length) return;
+    var L = this.lecture = { arret: false, lus: 0, avec: 0, erreurs: 0, total: file.length };
+    this.rendre();
+    function suivant() {
+      if (L.arret || !file.length) return Promise.resolve();
+      var x = file.shift();
+      return AMX.openlane.direct(x.vin, x.km, { source: 'evaluation', compagnie: x.cie }).then(function (r) {
+        if (r && r.nonConnecte) { L.arret = true; L.nonConnecte = true; return; }
+        L.lus++; if (r && r.ok && r.valeur && (r.valeur.prixMoy || r.valeur.prevision)) L.avec++;
+        self.btnLire.textContent = 'Arrêter la lecture (' + L.lus + ' / ' + L.total + ')';
+      }, function () { L.erreurs++; }).then(suivant);
+    }
+    Promise.all([suivant(), suivant(), suivant()]).then(function () {
+      self.lecture = null;
+      if (L.nonConnecte) AMX.toast('OpenLane n\'est pas connecté au site : ouvrez OpenLane (Outils › Import › Valeurs OpenLane) puis recommencez.', 'erreur', 8000);
+      else AMX.toast(L.lus + ' NIV lus chez OpenLane — ' + L.avec + ' avec des ventes comparables' + (L.erreurs ? ' · ' + L.erreurs + ' en erreur' : ''), 'ok');
+      self.rendre();
+    });
+  };
+
+  Vue.prototype.exporter = function () {
+    if (typeof XLSX === 'undefined') { AMX.toast('La bibliothèque Excel n\'est pas encore chargée. Réessayez.', 'erreur'); return; }
+    var self = this, liste = this.lignes().filter(function (x) { return self.garde(x); });
+    var rows = liste.map(function (x) {
+      var r = x.r;
+      return { 'Date': r.dateMaj ? AMX.fmtDate(r.dateMaj) : '', 'Concession': AMX.CONCESSIONS_TOUTES[concessionDe(r)] || '', 'NIV': x.vin, 'Année': r.annee, 'Marque': r.marque, 'Modèle': r.modele, 'Version': r.version, 'KM': nombre(r.km),
+        'Évaluateur': evaluateur(r), 'Client': (r.suivi && r.suivi.client) || '', 'Statut': st(r), 'Valeur de l\'évaluateur': x.interne, 'Valeur offerte au client': x.client,
+        'OpenLane (moyenne au km)': x.olv, 'Ventes OpenLane': x.nVentes, 'Écart $': x.ecart === null ? null : Math.round(x.ecart), 'Écart %': x.pct === null ? null : Math.round(x.pct * 10) / 10 };
+    });
+    var wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'Comparaison OpenLane');
+    XLSX.writeFile(wb, 'evaluations-openlane-' + new Date().toISOString().slice(0, 10) + '.xlsx');
+    AMX.toast('Export Excel — ' + rows.length + ' lignes', 'ok');
+  };
+
+  function injecterCss() {
+    if (document.getElementById('css-evo')) return;
+    document.head.appendChild(h('style#css-evo', { text: [
+      '.evo-sous { margin: 2px 0 0; font-size: 14px; }',
+      '.evo-filtres { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 10px; } .evo-filtres .saisie { width: auto; min-width: 170px; } .evo-filtres input.saisie { flex: 1 1 240px; }',
+      '.evo-tuiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin: 0 0 16px; }',
+      '.evo-tuile { text-align: left; background: var(--blanc, #fff); border: 1px solid var(--ligne); border-radius: 12px; padding: 14px 16px; cursor: pointer; font: inherit; color: var(--encre); }',
+      '.evo-tuile:hover { border-color: var(--encre-4); } .evo-tuile.fixe { cursor: default; } .evo-tuile.fixe:hover { border-color: var(--ligne); } .evo-tuile.actif { outline: 2px solid var(--vert); outline-offset: -1px; }',
+      '.evo-t-titre { font-size: 14px; font-weight: 600; color: var(--encre-3); } .evo-t-v { font-size: 30px; font-weight: 700; margin: 4px 0 2px; } .evo-t-sous { font-size: 13px; color: var(--encre-3); }',
+      '.evo-tuile.rouge .evo-t-v { color: var(--rouge); } .evo-tuile.vert .evo-t-v { color: var(--vert-fonce, #006A32); } .evo-tuile.ambre .evo-t-v { color: var(--ambre); }',
+      '.evo-groupes { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 12px; margin: 0 0 16px; } .evo-groupe h3 { margin: 0 0 8px; font-size: 16px; }',
+      '.evo-table { width: 100%; border-collapse: collapse; font-size: 14px; } .evo-table th { text-align: left; font-size: 13px; color: var(--encre-3); font-weight: 600; padding: 6px 8px; border-bottom: 1px solid var(--ligne); }',
+      '.evo-table td { padding: 7px 8px; border-bottom: 1px solid var(--ligne); vertical-align: top; } .evo-table .num { text-align: right; white-space: nowrap; } .evo-table .mini { font-size: 12px; color: var(--encre-3); }',
+      '.evo-table td.rouge, .evo-ecart.rouge { color: var(--rouge); font-weight: 700; } .evo-table td.vert, .evo-ecart.vert { color: var(--vert-fonce, #006A32); font-weight: 700; }',
+      '.evo-defile { overflow-x: auto; } .evo-grande td:first-child { white-space: nowrap; } .evo-grande { min-width: 860px; } .evo-ligne { cursor: pointer; } .evo-ligne:hover td { background: var(--fond); }',
+      '.evo-ligne.rouge td:first-child { box-shadow: inset 3px 0 0 var(--rouge); } .evo-note { font-size: 13px; margin-top: 10px; }'
+    ].join('\n') }));
+  }
+
+  AMX.section('evalOpenlane', {
+    titre: 'Comparaison OpenLane', icone: 'outils', ordre: 23,
+    visible: function () { return (AMX.perm('consulter') || AMX.estAdmin()) && (!AMX.voitEvaluations || AMX.voitEvaluations()); },
+    onglets: [{ id: '', titre: 'Comparaison OpenLane' }],
+    monter: function (conteneur) { return new Vue(conteneur); }
+  });
+})();

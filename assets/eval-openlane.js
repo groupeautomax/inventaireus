@@ -103,12 +103,14 @@
     this.construireTete(); this.construireFiltres();
     this.surCompagnie = function () { self.concession = AMX.COMPAGNIE_CONCESSION[AMX.compagnieChoisie('evaluations')] || ''; self.rendre(); };
     this.surOl = function () { self.rendre(); };
+    this.surTache = function (e) { if (e.detail && e.detail.cle === 'evalOpenlane') self.rendre(); };
+    document.addEventListener('amx:tache', this.surTache);
     document.addEventListener('amx:compagnie', this.surCompagnie);
     document.addEventListener('amx:openlane', this.surOl);
     this.rendre();
     this.charger();
   }
-  Vue.prototype.demonter = function () { document.removeEventListener('amx:compagnie', this.surCompagnie); document.removeEventListener('amx:openlane', this.surOl); if (this.lecture) this.lecture.arret = true; };
+  Vue.prototype.demonter = function () { document.removeEventListener('amx:compagnie', this.surCompagnie); document.removeEventListener('amx:openlane', this.surOl); document.removeEventListener('amx:tache', this.surTache); };
 
   Vue.prototype.charger = function (manuel) {
     var self = this;
@@ -219,8 +221,9 @@
     var comp = avant.filter(function (x) { return x.ecart !== null; });
     var aLire = avant.filter(function (x) { return !x.lu && vinOk(x.vin); });
     this.aLire = aLire;
-    this.btnLire.textContent = this.lecture ? 'Arrêter la lecture' : 'Lire OpenLane (' + aLire.length + ')';
-    this.btnLire.disabled = !this.lecture && !aLire.length;
+    var tl = AMX.taches.get('evalOpenlane');
+    this.btnLire.textContent = tl ? 'Arrêter la lecture (' + tl.faits + ' / ' + tl.total + ')' : 'Lire OpenLane (' + aLire.length + ')';
+    this.btnLire.disabled = !tl && !aLire.length;
     var lbBase = this.f.base === 'client' ? 'valeur offerte au client' : 'valeur de l\'évaluateur';
     this.elSous.textContent = 'Votre ' + lbBase + ' comparée à la valeur OpenLane au km de l\'évaluation.';
 
@@ -307,28 +310,31 @@
 
   /* Lecture en direct des NIV jamais lus (session OpenLane du site), 3 à la fois ; un 2e clic arrête. */
   Vue.prototype.lireOpenlane = function () {
-    var self = this;
-    if (this.lecture) { this.lecture.arret = true; return; }
+    var t = AMX.taches.get('evalOpenlane');
+    if (t) { AMX.taches.arreter('evalOpenlane'); return; }
     var file = (this.aLire || []).map(function (x) { return { vin: x.vin, km: nombre(x.r.km), cie: AMX.CONCESSION_COMPAGNIE[concessionDe(x.r)] || '' }; });
     if (!file.length) return;
-    var L = this.lecture = { arret: false, lus: 0, avec: 0, erreurs: 0, total: file.length };
+    lireEnFond(file);
     this.rendre();
+  };
+  /* 10 déc. : la lecture vit hors de la page (AMX.taches) — elle continue quand on change de page. */
+  function lireEnFond(file) {
+    var t = AMX.taches.lancer('evalOpenlane', { titre: 'Comparaison OpenLane — lecture des valeurs', total: file.length, page: '#/inventaire/evaluations?vue=openlane' });
+    if (!t) return;
+    var avec = 0, erreurs = 0, nonConnecte = false;
     function suivant() {
-      if (L.arret || !file.length) return Promise.resolve();
+      if (t.arret || !file.length) return Promise.resolve();
       var x = file.shift();
       return AMX.openlane.direct(x.vin, x.km, { source: 'evaluation', compagnie: x.cie }).then(function (r) {
-        if (r && r.nonConnecte) { L.arret = true; L.nonConnecte = true; return; }
-        L.lus++; if (r && r.ok && r.valeur && (r.valeur.prixMoy || r.valeur.prevision)) L.avec++;
-        self.btnLire.textContent = 'Arrêter la lecture (' + L.lus + ' / ' + L.total + ')';
-      }, function () { L.erreurs++; }).then(suivant);
+        if (r && r.nonConnecte) { t.arret = true; nonConnecte = true; return; }
+        if (r && r.ok && r.valeur && (r.valeur.prixMoy || r.valeur.prevision)) avec++;
+      }, function () { erreurs++; }).then(function () { t.faits++; t.detail = avec + ' avec des ventes'; AMX.taches.maj(t); return suivant(); });
     }
     Promise.all([suivant(), suivant(), suivant()]).then(function () {
-      self.lecture = null;
-      if (L.nonConnecte) AMX.toast('OpenLane n\'est pas connecté au site : ouvrez OpenLane (Outils › Import › Valeurs OpenLane) puis recommencez.', 'erreur', 8000);
-      else AMX.toast(L.lus + ' NIV lus chez OpenLane — ' + L.avec + ' avec des ventes comparables' + (L.erreurs ? ' · ' + L.erreurs + ' en erreur' : ''), 'ok');
-      self.rendre();
+      if (nonConnecte) AMX.taches.finir(t, 'OpenLane n\'est pas connecté au site : ouvrez OpenLane (Outils › Import › Valeurs OpenLane) puis recommencez.', 'erreur');
+      else AMX.taches.finir(t, 'Comparaison OpenLane : ' + t.faits + ' NIV lus — ' + avec + ' avec des ventes comparables' + (erreurs ? ' · ' + erreurs + ' en erreur' : ''), 'ok');
     });
-  };
+  }
 
   Vue.prototype.exporter = function () {
     if (typeof XLSX === 'undefined') { AMX.toast('La bibliothèque Excel n\'est pas encore chargée. Réessayez.', 'erreur'); return; }

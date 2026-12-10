@@ -199,15 +199,21 @@
   /** 16 oct. : relit en direct (openlaneRelire, lots de 12) les NIV à relire — km de la fiche d'achat posé après la lecture (import D2C), demandes — puis recharge. */
   ValeursOpenlane.prototype.relire = function () {
     var self = this, btn = this.btnRelire, total = 0, prev = 0, tours = 0;
-    if (this.relecture) return; this.relecture = true;
+    if (AMX.taches.get('olRelire')) { AMX.taches.arreter('olRelire'); return; }
+    /* 10 déc. : la relecture continue quand on change de page (AMX.taches). */
+    var t = AMX.taches.lancer('olRelire', { titre: 'Valeurs OpenLane — relecture', total: 0, page: '#/outils/openlane' });
+    if (!t) return;
+    this.relecture = true;
     if (btn) { btn.classList.add('occupe'); btn.disabled = true; }
-    var fin = function (msg, type) { self.relecture = false; if (btn) { btn.classList.remove('occupe'); btn.disabled = false; } AMX.toast(msg, type || 'ok', 7000); self.charger(true); };
+    var fin = function (msg, type) { self.relecture = false; if (btn) { btn.classList.remove('occupe'); btn.disabled = false; } AMX.taches.finir(t, msg, type || 'ok'); self.charger(true); };
     var tour = function () {
       tours++;
       return AMX.post({ action: 'openlaneRelire', max: 12 }, { delai: 150000 }).then(function (r) {
         if (!r || r.refuse || (r.ok === false && !r.nonConnecte && !total)) { fin((r && r.erreur) || 'Relecture refusée', 'erreur'); return; }
         total += (r && r.lus) || 0; prev += (r && r.avecPrevision) || 0;
         if (r && r.nonConnecte) { fin((total ? total + ' NIV relus, puis ' : '') + (r.erreur || 'OpenLane n\'est plus connecté au site.'), 'attention'); return; }
+        t.faits = total; t.total = total + ((r && r.restants) || 0); t.detail = prev + ' avec prévision'; AMX.taches.maj(t);
+        if (t.arret) { fin(total + ' NIV relus — arrêté.', 'attention'); return; }
         if (btn) btn.textContent = 'Relecture… ' + total + ' lu' + (total > 1 ? 's' : '') + (r.restants ? ', ' + r.restants + ' restant' + (r.restants > 1 ? 's' : '') : '');
         if (r && r.ok && r.restants > 0 && r.lus > 0 && tours < 15) return tour();
         fin(total ? total + ' NIV relu' + (total > 1 ? 's' : '') + ' sur OpenLane — ' + prev + ' avec prévision' + (r && r.restants ? ' (' + r.restants + ' restant' + (r.restants > 1 ? 's' : '') + ')' : '') : 'Rien à relire.', total ? 'ok' : 'attention');

@@ -163,11 +163,13 @@
     };
     document.addEventListener('amx:compagnie', this.surCie);
     // Pastilles CARFAX arrivées : le compte du bouton et, si le filtre CARFAX est choisi, la liste.
+    this.surTache = function (e) { if (!e.detail || e.detail.cle !== 'occSync' || self.syncEnCours) return; if (e.detail.fini) self.charger(true, true); else if (self.donnees) self.majSync(self.filtrer('vue')); };
+    document.addEventListener('amx:tache', this.surTache);
     this.surCfx = AMX.debounce(function () { if (!self.donnees) return; if (self.f.cfx) self.rafraichirListeSeule(); else self.majSync(self.filtrer('vue')); }, 800);
     document.addEventListener('amx:cfxPastilles', this.surCfx);
   }
   Opportunites.prototype.filtresDefaut = function () { return { q: '', marque: '', statut: '', source: '', province: '', cote: '', prixMax: 0, kmMax: 0, anneeMin: 0, distMax: 0, us: '', cfx: '', groupe: groupeMemo(), vue: vueMemo(), modeles: modelesMemo(), tri: AMX.memo.lire('occ_tri', 'score') }; };
-  Opportunites.prototype.demonter = function () { this.generation++; document.removeEventListener('amx:compagnie', this.surCie); document.removeEventListener('amx:cfxPastilles', this.surCfx); if (this.vueMarche && this.vueMarche.demonter) this.vueMarche.demonter(); };
+  Opportunites.prototype.demonter = function () { this.detruitOcc = true; document.removeEventListener('amx:tache', this.surTache); this.generation++; document.removeEventListener('amx:compagnie', this.surCie); document.removeEventListener('amx:cfxPastilles', this.surCfx); if (this.vueMarche && this.vueMarche.demonter) this.vueMarche.demonter(); };
   Opportunites.prototype.naviguer = function (ctx) {
     var p = (ctx && ctx.params) || {};
     // Anciennes adresses (avant le 26 oct.) : « Prix du marché » mène à l'Analyse occasion, « Concurrents » à la page elle-même.
@@ -1145,6 +1147,9 @@
   }
   Opportunites.prototype.majSync = function (liste) {
     if (this.syncEnCours) return;
+    var tEnCours = AMX.taches.get('occSync');
+    if (tEnCours && this.btnSync) { this.btnSync.disabled = false; this.btnSync.classList.add('occupe'); this.btnSync.innerHTML = I.rafraichir + '<span>OpenLane… ' + AMX.fmtNombre(tEnCours.faits) + ' / ' + AMX.fmtNombre(tEnCours.total) + '</span><b>Arrêter</b>'; return; }
+    if (this.btnSync) this.btnSync.classList.remove('occupe');
     var l = (liste || []).filter(aSynchroniser);
     // Les plus utiles d'abord : sans valeur, puis les ventes qui finissent bientôt, puis les plus vieilles valeurs.
     l.sort(function (x, y) {
@@ -1166,7 +1171,7 @@
   };
   Opportunites.prototype.synchroniser = function () {
     var self = this, d = this.donnees, vins = (this.listeSync || []).slice(), total = vins.length, faits = 0, avec = 0, sans = 0;
-    if (this.syncEnCours) { this.syncArret = true; this.btnSync.innerHTML = I.rafraichir + '<span>Arrêt après ce lot…</span>'; return; }
+    if (AMX.taches.get('occSync')) { AMX.taches.arreter('occSync'); this.btnSync.innerHTML = I.rafraichir + '<span>Arrêt après ce lot…</span>'; return; }
     var aCfx = (this.listeSyncCfx || []).slice();
     if (aCfx.length && cfx()) {
       cfx().demander(aCfx);
@@ -1175,15 +1180,18 @@
     if (!total || !d) return;
     var b = this.btnSync, parVin = {};
     (d.occasions || []).forEach(function (o) { parVin[o.vin] = o; });
+    /* 10 déc. : la synchronisation continue quand on change de page (AMX.taches, bande en bas à gauche). */
+    var t = AMX.taches.lancer('occSync', { titre: 'Opportunités d\'achat — valeurs OpenLane', total: total, page: '#/outils/opportunites' });
+    if (!t) return;
     this.syncEnCours = true; this.syncArret = false; b.classList.add('occupe'); b.disabled = false;
     b.title = 'Cliquez pour arrêter';
-    var texte = function () { if (!self.syncArret) b.innerHTML = I.rafraichir + '<span>OpenLane… ' + AMX.fmtNombre(faits) + ' / ' + AMX.fmtNombre(total) + '</span><b>Arrêter</b>'; };
+    var texte = function () { t.faits = faits; t.detail = avec + ' avec une prévision'; AMX.taches.maj(t); if (!t.arret) b.innerHTML = I.rafraichir + '<span>OpenLane… ' + AMX.fmtNombre(faits) + ' / ' + AMX.fmtNombre(total) + '</span><b>Arrêter</b>'; };
     var bilan = function () { return AMX.fmtNombre(faits) + ' valeur' + (faits > 1 ? 's' : '') + ' lue' + (faits > 1 ? 's' : '') + ' chez OpenLane : ' + AMX.fmtNombre(avec) + ' avec une prévision' + (sans ? ', ' + AMX.fmtNombre(sans) + ' sans prévision' : '') + '.'; };
-    var fin = function (msg, type) { self.syncEnCours = false; self.syncArret = false; b.classList.remove('occupe'); if (msg) AMX.toast(msg, type || 'ok', 9000); self.charger(true, true); };
+    var fin = function (msg, type) { self.syncEnCours = false; self.syncArret = false; b.classList.remove('occupe'); AMX.taches.finir(t, msg, type); if (!self.detruitOcc) self.charger(true, true); };
     texte();
     var suite = function (reste) {
       if (!reste.length) { fin(bilan()); return; }
-      if (self.syncArret) { fin(bilan() + ' Arrêté : ' + AMX.fmtNombre(reste.length) + ' restent à lire.', 'attention'); return; }
+      if (t.arret) { fin(bilan() + ' Arrêté : ' + AMX.fmtNombre(reste.length) + ' restent à lire.', 'attention'); return; }
       var lot = reste.slice(0, 40);
       AMX.post({ action: 'occasionOpenlane', vins: lot }, { delai: 300000, secours: false }).then(function (r) {
         if (r && r.refuse) { fin(r.erreur || 'Refusé', 'erreur'); return; }
@@ -1192,7 +1200,7 @@
         Object.keys(r.resultats || {}).forEach(function (v) { var o = parVin[v], x = r.resultats[v]; if (o) Object.keys(x).forEach(function (c) { o[c] = x[c]; }); });
         faits += r.lus || 0; avec += r.avecPrevision || 0; sans += r.sansPrevision || 0;
         if (r.ok === false) { fin((faits ? bilan() + ' ' : '') + (r.erreur || 'OpenLane a refusé la lecture.'), 'attention'); return; }
-        texte(); self.rafraichirListeSeule();
+        texte(); if (!self.detruitOcc) self.rafraichirListeSeule();
         var restants = (r.restants || []).filter(function (v) { return lot.indexOf(v) >= 0; });
         if (!r.lus && restants.length) { fin(bilan() + ' OpenLane est lent : recliquez pour lire le reste.', 'attention'); return; }
         suite(restants.concat(reste.slice(lot.length)));

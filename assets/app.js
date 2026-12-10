@@ -331,6 +331,66 @@
   /* ------------------------------ Toasts ------------------------------- */
   /* annuler (2 nov., facultatif) = { texte: 'Annuler', action: function () {} } : un bouton dans le toast, qui le ferme et
      appelle action (par ex. remettre ce qu'on vient de retirer). */
+  /* 10 déc. (Maxime : « quand je synchronise quelque chose dans le site, ça doit continuer même si je change de page ») :
+     AMX.taches — une synchronisation enregistrée ici continue quand on change de page ; une petite bande en bas à gauche
+     dit où elle en est (« 12 / 91 ») avec « Arrêter ». Seul fermer ou recharger l'onglet l'arrête (le navigateur le dit).
+       var t = AMX.taches.lancer('cle', { titre, total, page: '#/…' })  ->  null si une tâche de cette clé tourne déjà
+       t.faits++ ; AMX.taches.maj(t)  ·  if (t.arret) …  ·  AMX.taches.finir(t, 'message', 'ok')
+     Événement « amx:tache » { cle, fini } à chaque changement. */
+  (function () {
+    var T = {}, el = null;
+    function bande() {
+      if (!el) {
+        el = document.createElement('div'); el.id = 'amx-taches';
+        el.setAttribute('style', 'position:fixed;left:14px;bottom:14px;z-index:9000;display:flex;flex-direction:column;gap:6px;max-width:min(440px,calc(100vw - 28px));');
+        document.body.appendChild(el);
+      }
+      return el;
+    }
+    function dessiner() {
+      var b = bande(); b.innerHTML = '';
+      b.style.bottom = window.innerWidth <= 860 ? '78px' : '14px';
+      Object.keys(T).forEach(function (k) {
+        var t = T[k]; if (t.fini) return;
+        var pct = t.total ? Math.min(100, Math.round(t.faits / t.total * 100)) : null;
+        var l = document.createElement('div');
+        l.setAttribute('style', 'background:#141A1F;color:#fff;border-radius:10px;padding:9px 12px;box-shadow:0 6px 20px rgba(0,0,0,.22);font:13px/1.35 -apple-system,Segoe UI,Roboto,sans-serif;display:flex;gap:10px;align-items:center;');
+        var txt = document.createElement('div'); txt.style.flex = '1';
+        var titre = document.createElement(t.page ? 'a' : 'b'); titre.textContent = t.titre; titre.setAttribute('style', 'color:#fff;font-weight:600;text-decoration:none;');
+        if (t.page) { titre.href = t.page; titre.title = 'Retourner à la page'; }
+        var sous = document.createElement('div'); sous.setAttribute('style', 'opacity:.8;font-size:12px;');
+        sous.textContent = t.arret ? 'Arrêt après ce qui est en cours…' : ((t.total ? AMX.fmtNombre(t.faits) + ' / ' + AMX.fmtNombre(t.total) : AMX.fmtNombre(t.faits) + ' fait' + (t.faits > 1 ? 's' : '')) + (t.detail ? ' · ' + t.detail : '') + ' — continue si vous changez de page');
+        var barre = document.createElement('div'); barre.setAttribute('style', 'height:3px;background:rgba(255,255,255,.18);border-radius:2px;margin-top:5px;overflow:hidden;');
+        var plein = document.createElement('i'); plein.setAttribute('style', 'display:block;height:100%;background:#2FB06B;width:' + (pct === null ? 30 : pct) + '%;'); barre.appendChild(plein);
+        txt.appendChild(titre); txt.appendChild(sous); txt.appendChild(barre);
+        var stop = document.createElement('button'); stop.type = 'button'; stop.textContent = 'Arrêter'; stop.disabled = !!t.arret;
+        stop.setAttribute('style', 'background:rgba(255,255,255,.16);border:0;color:#fff;border-radius:6px;padding:5px 10px;cursor:pointer;font:inherit;');
+        stop.onclick = function () { AMX.taches.arreter(k); };
+        l.appendChild(txt); l.appendChild(stop); b.appendChild(l);
+      });
+    }
+    function annoncer(cle, fini) { try { document.dispatchEvent(new CustomEvent('amx:tache', { detail: { cle: cle, fini: !!fini } })); } catch (e) {} }
+    var minuterie = null;
+    AMX.taches = {
+      lancer: function (cle, o) {
+        if (T[cle] && !T[cle].fini) return null;
+        o = o || {};
+        var t = T[cle] = { cle: cle, titre: o.titre || 'Synchronisation', total: o.total || 0, faits: 0, detail: '', page: o.page || '', arret: false, fini: false, debut: Date.now() };
+        dessiner(); annoncer(cle); return t;
+      },
+      maj: function (t) { if (!t || t.fini) return; clearTimeout(minuterie); minuterie = setTimeout(dessiner, 120); annoncer(t.cle); },
+      finir: function (t, msg, type) {
+        if (!t || t.fini) return; t.fini = true; delete T[t.cle]; dessiner(); annoncer(t.cle, true);
+        if (msg) AMX.toast(msg, type || 'ok', 9000);
+      },
+      arreter: function (cle) { var t = T[cle]; if (!t || t.fini) return; t.arret = true; if (t.surArret) try { t.surArret(); } catch (e) {} dessiner(); annoncer(cle); },
+      get: function (cle) { var t = T[cle]; return t && !t.fini ? t : null; },
+      enCours: function () { return Object.keys(T).filter(function (k) { return !T[k].fini; }).length; },
+      toutArreter: function () { Object.keys(T).forEach(function (k) { AMX.taches.arreter(k); }); }
+    };
+    window.addEventListener('beforeunload', function (e) { if (AMX.taches.enCours()) { e.preventDefault(); e.returnValue = ''; return ''; } });
+  })();
+
   AMX.toast = function (texte, type, duree, annuler) {
     var zone = document.getElementById('toasts');
     if (!zone) { zone = h('div#toasts'); document.body.appendChild(zone); }
@@ -1142,6 +1202,7 @@
   }
 
   AMX.deconnecter = function (message) {
+    try { if (AMX.taches) AMX.taches.toutArreter(); } catch (e0) {}
     [CLE.mail, CLE.nom, CLE.role, CLE.jeton, CLE.perms, CLE.expire, CLE.tel, CLE.textos, 'pg_unlocked_v1', 'pg_unlocked_scan_v1'].forEach(effacer);
     try { if (AMX.inventaire) AMX.inventaire.vider(); if (AMX.service && AMX.service.vider) AMX.service.vider(); AMX.cacheLocal.oublier('eblock'); } catch (e) {}
     try { if (AMX.recherche && AMX.recherche.vider) AMX.recherche.vider(); if (AMX.maxai && AMX.maxai.vider) AMX.maxai.vider(); if (AMX.evaluations && AMX.evaluations.vider) AMX.evaluations.vider(); if (AMX.evalDemandes && AMX.evalDemandes.vider) AMX.evalDemandes.vider(); if (AMX.evaluationPrecharger && AMX.evaluationPrecharger.vider) AMX.evaluationPrecharger.vider(); if (AMX.achatsAuto) { AMX.achatsAuto.vider(); if (AMX.achatsAuto.contrats) AMX.achatsAuto.contrats.vider(); } if (AMX.photosD2c) AMX.photosD2c.vider(); if (AMX.lmb) AMX.lmb.vider(); if (AMX.courtoisie) AMX.courtoisie.vider(); if (AMX.exportUS) AMX.exportUS.vider(); if (AMX.portefeuille) AMX.portefeuille.vider(); if (AMX.campagnesRelance) AMX.campagnesRelance.vider(); if (AMX.equite && AMX.equite.vider) AMX.equite.vider(); if (AMX.rh) AMX.rh.vider(); if (AMX.employes) AMX.employes.vider(); if (AMX.sst) AMX.sst.vider(); if (AMX.embauches) AMX.embauches.vider(); } catch (e2) {}   // 22 oct. : recherche et discussion Einstein AI ; 26 oct. : registre des évaluations de l'Accueil

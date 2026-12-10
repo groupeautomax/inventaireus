@@ -503,6 +503,12 @@
   function lireTout() {
     if (LECTURE.en) return;
     LECTURE.en = true; LECTURE.arret = false; LECTURE.lus = 0; LECTURE.erreurs = [];
+    /* 10 déc. : aussi dans la bande commune des synchronisations (AMX.taches). */
+    var tk = AMX.taches ? AMX.taches.lancer('tauxGrilles', { titre: 'Taux Einstein — lecture des grilles reçues', total: 0, page: '#/vente/taux' }) : null;
+    if (tk) tk.surArret = function () { LECTURE.arret = true; };
+    var finTk = function () { if (tk) AMX.taches.finir(tk); };
+    var vieuxAnnoncer = annoncerLecture;
+    annoncerLecture = function () { if (tk) { tk.faits = LECTURE.lus; tk.total = LECTURE.lus + (LECTURE.reste || 0); if (!LECTURE.en) finTk(); else AMX.taches.maj(tk); } vieuxAnnoncer(); };
     annoncerLecture();
     (function suivant() {
       if (LECTURE.arret) { LECTURE.en = false; annoncerLecture(); return; }

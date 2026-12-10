@@ -670,12 +670,13 @@
     this.surCie = function () { var c = AMX.compagnieChoisie('inventaire'); if (c && c !== self.cie && !self.detruit) { self.cie = c; self.charger(); } };
     document.addEventListener('amx:compagnie', this.surCie);
     this.surOl = function () { if (!self.detruit && self.rep) self.planifier(); };
+    document.addEventListener('amx:tache', this.surOl);
     document.addEventListener('amx:openlane', this.surOl);
     document.addEventListener('amx:pagesOffre', this.surOl);
     if (AMX.openlane && AMX.openlane.charger) AMX.openlane.charger().then(this.surOl).catch(function () {});
     this.charger();
   }
-  VuePortefeuille.prototype.demonter = function () { this.detruit = true; this.arreterSync = true; document.removeEventListener('amx:compagnie', this.surCie); document.removeEventListener('amx:openlane', this.surOl); document.removeEventListener('amx:pagesOffre', this.surOl); };
+  VuePortefeuille.prototype.demonter = function () { this.detruit = true; this.arreterSync = true; document.removeEventListener('amx:compagnie', this.surCie); document.removeEventListener('amx:openlane', this.surOl); document.removeEventListener('amx:pagesOffre', this.surOl); document.removeEventListener('amx:tache', this.surOl); };
   VuePortefeuille.prototype.naviguer = function (ctx) { var p = (ctx && ctx.params) || {}, chg = false; if (p.segment !== undefined) { this.f.segment = p.segment; chg = true; } if (p.page !== undefined) { this.f.page = p.page; chg = true; } if (chg) { this.vue = 'clients'; this.rafraichir(); } };
   VuePortefeuille.prototype.planifier = function () { var self = this; clearTimeout(this.minuterie); this.minuterie = setTimeout(function () { if (!self.detruit) self.rafraichir(); }, 250); };
 
@@ -845,31 +846,32 @@
   VuePortefeuille.prototype.rendreSync = function (liste) {
     var self = this; AMX.vider(this.elSync);
     var sans = liste.filter(function (a) { return a.valeur === undefined && a.v.vin && a.v.etat === 'actif'; });
-    if (this.sync && this.sync.enCours) {
-      this.elSync.appendChild(document.createTextNode('Lecture des valeurs OpenLane : ' + this.sync.faits + ' sur ' + this.sync.total + '… '));
-      this.elSync.appendChild(h('button.lien', { type: 'button', text: 'Arrêter', onclick: function () { self.arreterSync = true; } }));
+    var tp = AMX.taches.get('ptfOpenlane');
+    if (tp) {
+      this.elSync.appendChild(document.createTextNode('Lecture des valeurs OpenLane : ' + tp.faits + ' sur ' + tp.total + '… '));
+      this.elSync.appendChild(h('button.lien', { type: 'button', text: 'Arrêter', onclick: function () { AMX.taches.arreter('ptfOpenlane'); } }));
       return;
     }
     if (!sans.length || !this.peutLireOpenlane()) return;
     this.elSync.appendChild(document.createTextNode(AMX.fmtNombre(sans.length) + ' véhicules de cette liste sans valeur. '));
     this.elSync.appendChild(h('button.btn.petit', { type: 'button', text: 'Lire les valeurs OpenLane (' + Math.min(60, sans.length) + ')', onclick: function () { self.lireValeurs(sans.slice(0, 60)); } }));
   };
+  /* 10 déc. : la lecture vit hors de la page (AMX.taches) — elle continue quand on change de page. */
   VuePortefeuille.prototype.lireValeurs = function (liste) {
-    var self = this, i = 0, actifs = 0; this.arreterSync = false;
-    this.sync = { enCours: true, faits: 0, total: liste.length };
+    var self = this, i = 0, actifs = 0, cie = this.cie;
+    var t = AMX.taches.lancer('ptfOpenlane', { titre: 'Portefeuille clients — valeurs OpenLane', total: liste.length, page: '#/relance/portefeuille' });
+    if (!t) return Promise.resolve();
     return new Promise(function (fin) {
       function suivant() {
-        if (self.detruit) return fin();
-        if ((self.arreterSync || i >= liste.length) && !actifs) { self.sync.enCours = false; self.planifier(); return fin(); }
-        while (actifs < 3 && i < liste.length && !self.arreterSync) {
+        if ((t.arret || i >= liste.length) && !actifs) { AMX.taches.finir(t, 'Portefeuille : ' + t.faits + ' valeurs OpenLane lues.', 'ok'); return fin(); }
+        while (actifs < 3 && i < liste.length && !t.arret) {
           var a = liste[i++]; actifs++;
-          AMX.openlane.direct(a.v.vin, a.km || '', { source: 'portefeuille', compagnie: self.cie }).catch(function () {}).then(function (r) {
-            actifs--; self.sync.faits++;
-            if (r && r.nonConnecte) self.arreterSync = true;
-            self.planifier(); suivant();
+          AMX.openlane.direct(a.v.vin, a.km || '', { source: 'portefeuille', compagnie: cie }).catch(function () {}).then(function (r) {
+            actifs--; t.faits++; AMX.taches.maj(t);
+            if (r && r.nonConnecte) t.arret = true;
+            suivant();
           });
         }
-        self.rendreSync(self.filtrees());
       }
       suivant();
     });

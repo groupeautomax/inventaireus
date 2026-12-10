@@ -1861,8 +1861,12 @@
     if (!aLire.length) { this.majSync(); return; }
     var s = SYNCS[cie] = { cie: cie, total: aLire.length, faits: 0, valorises: 0, sansResultat: 0, erreurs: 0, enCours: true, arret: false, message: '', debut: Date.now() };
     var i = 0, actifs = 0, PAR = 3;
+    /* 10 déc. : aussi dans la bande commune des synchronisations (AMX.taches) ; « Arrêter » de la bande arrête celle-ci. */
+    var tk = AMX.taches ? AMX.taches.lancer('equite:' + cie, { titre: 'Équité — ' + nomCie(cie) + ' — valeurs OpenLane', total: aLire.length, page: '#/relance/equite' }) : null;
+    if (tk) tk.surArret = function () { s.arret = true; syncAnnoncer(cie, false); };
     var fin = function () {
       if (!s.enCours) return; s.enCours = false; s.finLe = Date.now(); syncAnnoncer(cie, true);
+      if (tk) AMX.taches.finir(tk);
       /* sur une autre page : un mot quand c'est fini */
       if (!document.querySelector('.eq-sync') && !s.arret) AMX.toast('Synchronisation OpenLane terminée — ' + nomCie(cie) + ' : ' + AMX.fmtNombre(s.valorises) + ' valorisée' + (s.valorises > 1 ? 's' : '') + ' sur ' + AMX.fmtNombre(s.total) + '.', 'ok', 6000);
     };
@@ -1884,6 +1888,7 @@
         if (s.erreurs >= 5) s.arret = true;
       }).then(function () {
         actifs--; s.faits++;
+        if (tk) { tk.faits = s.faits; tk.detail = s.valorises + ' valorisées'; if (s.arret) tk.arret = true; AMX.taches.maj(tk); }
         syncAnnoncer(cie, false);
         suivant();
       });

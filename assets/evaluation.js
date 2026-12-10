@@ -27,6 +27,7 @@
    déjà enregistrées sont conservés tels quels dans la sauvegarde.
    ========================================================================= */
 (function () {
+  var TAUX_KM_DEFAUT = 0.03;   /* $ par km pour ramener une annonce au km du véhicule (10 déc. : était 0,10) */
   'use strict';
   var h = AMX.h, I = AMX.icones;
 
@@ -969,7 +970,9 @@
     var cCarburant = h('div.champ', [h('label', { 'for': 'e-carburant', text: 'Carburant' }), this.elCarburant]);
     var cMotricite = h('div.champ', [h('label', { 'for': 'e-motricite', text: 'Motricité' }), this.elMotricite]);
     this.elCabineChamp = h('div.champ', [h('label', { 'for': 'e-cabine', text: 'Cabine' }), this.elCabine]);
-    this.elTaux = h('input#e-taux-km', { type: 'number', step: '0.01', value: '0.10', inputmode: 'decimal', 'aria-label': 'Ajustement des comparables, en $ par km' });
+    /* 10 déc. (S4D0D9F4D78, Louis : comparé à Torque sur 8 Hyundai) : 0,10 $/km ramenait trop les annonces au km — un véhicule de peu de km
+       sortait 2 000 à 3 000 $ trop haut, un véhicule de beaucoup de km trop bas. À 0,03 $/km on retombe sur Torque à quelques centaines de $. */
+    this.elTaux = h('input#e-taux-km', { type: 'number', step: '0.01', value: String(TAUX_KM_DEFAUT), inputmode: 'decimal', 'aria-label': 'Ajustement des comparables, en $ par km' });
     var concessionsEval = AMX.concessionsPour('evaluations');   // portée du domaine « évaluations » (accès supplémentaires compris)
     this.elConcession = h('select#e-concession', Object.keys(concessionsEval).map(function (k) {
       return h('option', { value: k, selected: k === 'stemarie' ? true : undefined, text: concessionsEval[k] });
@@ -3007,7 +3010,7 @@
         var te = r.tendanceEncan;
         if (te) {
           var val = (te.valeur !== undefined && te.valeur !== null) ? te.valeur : te.mediane, km = nombre(v.km);
-          if (val && km && te.kmRef) val += (te.kmRef - km) * 0.10;
+          if (val && km && te.kmRef) val += (te.kmRef - km) * (nombre(this.elTaux.value) || TAUX_KM_DEFAUT);
           if (val) { out.encan = Math.round(val / 100) * 100; out.encanTexte = (te.n ? te.n + ' ventes d\'encan' : 'encan') + (te.pente30 ? ', ' + pctSigne(te.pente30, true) + ' par 30 j' : ''); }
         }
       }
@@ -3728,7 +3731,8 @@
     if (data.modeleMarche) this.modeleMarcheChoisi = String(data.modeleMarche);
     this.majCabine();
     if (data.km) this.elKm.value = data.km;
-    if (data.tauxKm) this.elTaux.value = data.tauxKm;
+    /* 0,10 = l'ancien défaut gardé avec les évaluations d'avant le 10 déc. : on prend le nouveau. */
+    if (data.tauxKm && Number(String(data.tauxKm).replace(',', '.')) !== 0.1) this.elTaux.value = data.tauxKm; else this.elTaux.value = String(TAUX_KM_DEFAUT);
     if (data.prixVente) this.elPrix.value = data.prixVente;
     if (data.prixPaye) this.elPaye.value = data.prixPaye;
     if (data.prixAchat) this.elAchat.value = data.prixAchat;
@@ -3937,7 +3941,9 @@
       else if (!self.elPrix.value.trim()) self.recalculerDetail('couts');
       self.rendreSommaire();
       self.chargerRappels();
-      if (r && r.trim && self.pays !== 'us') { self.listesCle = ''; self.majListes(); }   /* 5 déc. : versions canadiennes (S27F880FA79) */
+      /* 5 déc. : versions canadiennes (S27F880FA79). 10 déc. : plus demandées d'office après le décodage (un appel au serveur principal
+         et à MarketCheck à chaque évaluation) — elles viennent quand on ouvre la case Modèle ou Version. */
+      if (r && r.trim && self.pays !== 'us') self.listesCle = '';
       if (!r && !self.parametresPrets()) AMX.toast('Décodage indisponible pour ce NIV — remplissez marque, modèle et année à la main.', 'attention');
       else if (r) self.etat('Véhicule décodé : ' + [self.elAnnee.value, self.elMarque.value, self.elModele.value, self.elVersion.value].filter(Boolean).join(' ') + (f['f-km'] ? ' · ' + AMX.fmtNombre(parseInt(self.elKm.value, 10)) + ' km (fiche d\'achat)' : '') + '.');
       self.oublierAnalyses();

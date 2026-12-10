@@ -53,6 +53,44 @@
     var f = p.valeur, v = Math.round(x.olv * f), ecart = x.val > 0 ? x.val - v : null;
     return { valeur: v, pct: (f - 1) * 100, ecart: ecart, ecartPct: ecart === null ? null : ecart / v * 100, texte: 'saison seulement (' + (seg || 'tous les genres') + ', nos données), sans usure' };
   }
+  /** Fenêtre « Variation des prix et sources » : la saison de chaque genre aux fins de mois des colonnes, la variation d'un
+      mois à l'autre, et d'où viennent les données. */
+  var NOMS_SEG = { 'vus-souscompact': 'VUS sous-compact', 'vus-compact': 'VUS compact', 'vus-intermediaire': 'VUS intermédiaire', 'vus-grand': 'VUS grand', 'camion-pleine': 'Pick-up pleine grandeur', 'camion-lourd': 'Pick-up lourd (HD)', 'camion-intermediaire': 'Pick-up intermédiaire', berline: 'Berline', electrique: 'Électrique', fourgonnette: 'Fourgonnette', sport: 'Sport', autre: 'Autre' };
+  function resumeSaison() {
+    var mr = AMX.marcheRegion, d = mr && mr.enCache && mr.enCache(), sa = d && d.saisons;
+    if (!sa || !mr.saisonSeule) { AMX.toast('Les données de saison ne sont pas encore lues. Réessayez dans un instant.', 'attention'); if (mr) mr.charger().catch(function () {}); return; }
+    function p1(n) { return (n > 0 ? '+' : n < 0 ? '−' : '') + Math.abs(n).toFixed(1).replace('.', ',') + ' %'; }
+    function cls(n) { return n > 0.05 ? '.evo-hausse' : n < -0.05 ? '.evo-baisse' : ''; }
+    var segs = [['tous', 'Tous les genres', sa.tous]].concat(Object.keys(sa.seg || {}).map(function (k) { return [k, NOMS_SEG[k] || k, sa.seg[k]]; }));
+    // 1) à la fin de chaque mois des colonnes, par rapport à aujourd'hui
+    var t1 = h('tbody');
+    segs.forEach(function (g) {
+      var vals = HORIZONS.map(function (m) { var p = mr.saisonSeule(g[0] === 'tous' ? '__tous__' : g[0], 1, m.jours); return p ? (p.valeur - 1) * 100 : null; });
+      t1.appendChild(h('tr', [h('td', { text: g[1] })].concat(vals.map(function (v) { return h('td.num' + (v === null ? '' : cls(v)), { text: v === null ? '—' : p1(v) }); }))));
+    });
+    // 2) d'un mois au suivant (saison seule), 12 mois
+    var t2 = h('tbody');
+    segs.forEach(function (g) {
+      var pc = g[2].pct || [];
+      t2.appendChild(h('tr', [h('td', { text: g[1] })].concat(pc.map(function (v, i) { var dv = v - (pc[(i + 11) % 12] || 0); return h('td.num' + cls(dv), { text: p1(dv) }); }))));
+    });
+    var src = sa.sources || {}, n = function (x) { return AMX.fmtNombre ? AMX.fmtNombre(x || 0) : String(x || 0); };
+    var tete1 = h('thead', [h('tr', [h('th', { text: 'Genre' })].concat(HORIZONS.map(function (m) { return h('th.num', { text: 'Fin ' + m.nom.toLowerCase() }); })))]);
+    var tete2 = h('thead', [h('tr', [h('th', { text: 'Genre' })].concat((sa.mois || []).map(function (m) { return h('th.num', { text: m }); })))]);
+    AMX.modale({ titre: 'Variation des prix et sources', large: true, corps: h('div.evo-saison', [
+      h('p', { text: 'Les colonnes des mois montrent la valeur OpenLane d\'aujourd\'hui, déplacée selon la saison seulement : aucune usure, aucune variation publiée. Un + veut dire que les prix de gros sont plus hauts à ce moment-là qu\'aujourd\'hui.' }),
+      h('h3', { text: 'À la fin de chaque mois, par rapport à aujourd\'hui' }), h('div.evo-defile', [h('table.evo-table', [tete1, t1])]),
+      h('h3', { text: 'D\'un mois au suivant (toute l\'année)' }), h('div.evo-defile', [h('table.evo-table.evo-saison-12', [tete2, t2])]),
+      h('h3', { text: 'Sources' }),
+      h('ul', [
+        h('li', { text: n(src.torque) + ' évaluations de l\'archive Torque (valeur interne), sept. 2024 à nov. 2026' }),
+        h('li', { text: n(src.scan) + ' évaluations enregistrées dans ScanAutomax (prix d\'achat)' }),
+        h('li', { text: n(src.encan) + ' ventes à l\'encan OpenLane (prix au km)' }),
+        h('li', { text: 'Calcul : pour chaque modèle-année, l\'écart de chaque valeur avec la tendance du modèle est rangé par mois de l\'année, puis lissé et ramené à la moyenne (Inventaire › Évaluations › Marché par région, « Les saisons »). ' + n(sa.cohortes) + ' modèles-années, ' + n(sa.valeurs) + ' valeurs.' })
+      ]),
+      h('p.doux', { text: 'Janvier et décembre reposent sur moins d\'évaluations que l\'automne : ce sont les mois les moins sûrs.' })
+    ]), boutons: [{ texte: 'Fermer', classe: 'primaire' }] });
+  }
   var KM_LOIN = 40000;   // 10 déc. : sans prévision, des ventes à plus de 40 000 km (et 60 %) du km de l'évaluation ne comparent pas
   var PERIODES = [['30', '30 derniers jours'], ['90', '90 derniers jours'], ['180', '6 derniers mois'], ['annee', 'Cette année'], ['tout', 'Toutes les dates'], ['dates', 'Choisir les dates…']];
   var BASES = [['interne', 'Valeur de l\'évaluateur'], ['client', 'Valeur offerte au client']];
@@ -368,7 +406,7 @@
     });
     var lb = this.f.base === 'client' ? 'client' : 'évaluateur';
     this.elCorps.appendChild(h('div.carte.evo-liste', [
-      h('div.evo-defile', [h('table.evo-table.evo-grande', [h('thead', [h('tr', [h('th', { text: 'Date' }), h('th', { text: 'Véhicule' }), h('th', { text: 'Évaluateur · client' }),
+      h('div.evo-defile', [h('table.evo-table.evo-grande', [h('thead', [h('tr.evo-tete-mois', [h('th', { colSpan: 6 }), h('th.evo-lien-mois', { colSpan: HORIZONS.length }, [h('a', { href: '#', text: 'Variation des prix et sources ›', onclick: function (e) { e.preventDefault(); resumeSaison(); } })]), h('th')]), h('tr', [h('th', { text: 'Date' }), h('th', { text: 'Véhicule' }), h('th', { text: 'Évaluateur · client' }),
         h('th.num', { text: 'Évaluateur' }), h('th.num', { text: 'Offert au client' }), h('th.num', { text: 'OpenLane' }), HORIZONS.map(function (m) { return h('th.num', { text: m.nom, title: 'Notre valeur moins la valeur OpenLane prévue à la fin de ' + m.nom.toLowerCase() + ' ' + m.annee + ', saison seulement, sans usure (la valeur prévue est sous l\'écart)' }); }), h('th.num', { text: 'Écart (' + lb + ')' })])]), tb])]),
       liste.length > max ? h('p.doux', { text: 'Les ' + max + ' premières sur ' + liste.length + ' — exportez pour tout voir.' }) : null,
       !liste.length ? h('div.vide', { text: 'Aucune évaluation pour ces filtres.' }) : null
@@ -496,6 +534,7 @@
       '.evo-groupes { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 12px; margin: 0 0 16px; } .evo-groupe h3 { margin: 0 0 8px; font-size: 16px; }',
       '.evo-table { width: 100%; border-collapse: collapse; font-size: 14px; } .evo-table th { text-align: left; font-size: 13px; color: var(--encre-3); font-weight: 600; padding: 6px 8px; border-bottom: 1px solid var(--ligne); }',
       '.evo-table td { padding: 7px 8px; border-bottom: 1px solid var(--ligne); vertical-align: top; } .evo-table .num { text-align: right; white-space: nowrap; } .evo-table .mini { font-size: 12px; color: var(--encre-3); }',
+      '.evo-tete-mois th { border-bottom: 0; padding-bottom: 0; } .evo-lien-mois { text-align: center; } .evo-lien-mois a { font-weight: 600; } .evo-saison h3 { margin: 16px 0 6px; } .evo-saison-12 td, .evo-saison-12 th { padding: 4px 6px; }',
       '.evo-baisse { color: var(--rouge); } .evo-hausse { color: var(--vert-fonce, #006A32); }',
       '.evo-table td.rouge, .evo-ecart.rouge { color: var(--rouge); font-weight: 700; } .evo-table td.vert, .evo-ecart.vert { color: var(--vert-fonce, #006A32); font-weight: 700; }',
       '.evo-defile { overflow-x: auto; } .evo-grande td:first-child { white-space: nowrap; } .evo-grande { min-width: 860px; } .evo-ligne { cursor: pointer; } .evo-ligne:hover td { background: var(--fond); }',

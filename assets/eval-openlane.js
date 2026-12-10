@@ -455,20 +455,25 @@
     var du = h('input.saisie', { type: 'date', value: (this.f.periode === 'dates' && this.f.du) || (an + '-01-01') });
     var au = h('input.saisie', { type: 'date', value: (this.f.periode === 'dates' && this.f.au) || auj });
     var seul = h('input', { type: 'checkbox', checked: true });
+    var reprise = h('input', { type: 'checkbox', checked: true }), nRepris = 0;
+    function luRecent(vin) { var o = AMX.openlane && AMX.openlane.valeur(vin); var t = o && o.luLe ? new Date(o.luLe).getTime() : 0; return t && Date.now() - t < REPRISE_MS; }
     function jamais() { return (self.aLire || []).map(function (x) { return { vin: x.vin, km: nombre(x.r.km), cie: AMX.CONCESSION_COMPAGNIE[concessionDe(x.r)] || '' }; }); }
     function parDates() {
+      nRepris = 0;
       var d0 = du.value ? new Date(du.value + 'T00:00:00').getTime() : 0, d1 = au.value ? new Date(au.value + 'T23:59:59').getTime() : Date.now();
       return (self.lignes ? self.lignes() : []).filter(function (x) {
         if (!vinOk(x.vin) || !self.garde(x, 'periode')) return false;
         var t = new Date(x.r.dateMaj).getTime(); if (isNaN(t) || t < d0 || t > d1) return false;
         if (seul.checked && x.olSource === 'prévision au km') return false;
+        if (reprise.checked && luRecent(x.vin)) { nRepris++; return false; }
         return true;
       }).map(function (x) { return { vin: x.vin, km: nombre(x.r.km), cie: AMX.CONCESSION_COMPAGNIE[concessionDe(x.r)] || '', forcer: true }; });
     }
     var carteJ = h('button.evo-choix', { type: 'button' }), carteD = h('button.evo-choix', { type: 'button' });
     var zoneDates = h('div.evo-choix-dates', [
       h('div', { style: { display: 'flex', gap: '12px', flexWrap: 'wrap' } }, [h('label.champ', [h('span', { text: 'Évaluées du' }), du]), h('label.champ', [h('span', { text: 'au' }), au])]),
-      h('label.case', [seul, h('span', { text: 'Sauter celles qui ont déjà la prévision OpenLane à leur km' })])
+      h('label.case', [seul, h('span', { text: 'Sauter celles qui ont déjà la prévision OpenLane à leur km' })]),
+      h('label.case', [reprise, h('span', { text: 'Reprendre où j\'étais : sauter celles déjà lues depuis 24 h (chaque véhicule est gardé dès qu\'il est lu)' })])
     ]);
     var info = h('p.evo-choix-total');
     var m;
@@ -481,13 +486,14 @@
       carteJ.disabled = !nJ;
       zoneDates.style.display = mode === 'dates' ? '' : 'none';
       var n = mode === 'jamais' ? nJ : nD;
-      info.textContent = n ? n + ' évaluation' + (n > 1 ? 's' : '') + ' seront lues chez OpenLane, 3 à la fois. Vous pouvez changer de page ou de concession et lancer une autre lecture : chacune continue (bande en bas à gauche).' : 'Aucune évaluation à lire avec ces choix.';
+      var dejaTxt = mode === 'dates' && nRepris ? ' ' + nRepris + ' déjà lue' + (nRepris > 1 ? 's' : '') + ' depuis 24 h, sautée' + (nRepris > 1 ? 's' : '') + '.' : '';
+      info.textContent = (n ? n + ' évaluation' + (n > 1 ? 's' : '') + ' seront lues chez OpenLane, 3 à la fois. Vous pouvez changer de page ou de concession et lancer une autre lecture : chacune continue (bande en bas à gauche).' : 'Aucune évaluation à lire avec ces choix.') + dejaTxt;
       var pieds = document.querySelectorAll('.modale-pied'), b = pieds.length ? pieds[pieds.length - 1].querySelector('.primaire') : null;
       if (b) { b.disabled = !n; b.textContent = n ? 'Lire ' + n + ' évaluation' + (n > 1 ? 's' : '') : 'Rien à lire'; }
     }
     carteJ.onclick = function () { mode = 'jamais'; maj(); };
     carteD.onclick = function () { mode = 'dates'; maj(); };
-    [du, au, seul].forEach(function (e) { e.addEventListener('change', maj); });
+    [du, au, seul, reprise].forEach(function (e) { e.addEventListener('change', maj); });
     m = AMX.modale({ titre: 'Lire les valeurs OpenLane — ' + nomConc(self.concession), corps: h('div.evo-choix-corps', [
       h('p.doux', { text: 'Que voulez-vous lire ? Les filtres de la page (concession, détail / wholesale, statut, évaluateur) s\'appliquent.' }),
       h('div.evo-choix-rang', [carteJ, carteD]), zoneDates, info]),
@@ -503,6 +509,7 @@
   /* 10 déc. : la lecture vit hors de la page (AMX.taches) — elle continue quand on change de page. */
   /* 10 déc. (Maxime : « lire OpenLane dans toutes les concessions en même temps ») : une lecture par concession
      (clé evalOpenlane:<concession>) — changer de concession ne l'arrête pas, et on peut en partir une autre. */
+  var REPRISE_MS = 24 * 3600000;   /* 10 déc. : une relecture arrêtée reprend où elle était (les NIV lus depuis 24 h sont sautés) */
   function cleTache(conc) { return 'evalOpenlane:' + (conc || 'toutes'); }
   function nomConc(conc) { return conc ? (AMX.CONCESSIONS_TOUTES[conc] || conc) : 'toutes les concessions'; }
   function lireEnFond(file, conc) {

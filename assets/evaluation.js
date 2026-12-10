@@ -766,9 +766,18 @@
 
     var vin = (ctx && ctx.params && ctx.params.vin) ? String(ctx.params.vin).trim() : '';
     this.demandeId = (ctx && ctx.params && ctx.params.demande) ? String(ctx.params.demande) : '';
-    if (vin) { this.elNiv.value = vin; this.charger(vin); }
+    if (vin) { this.elNiv.value = vin; this.ouvrirAvisApres(this.charger(vin), ctx); }
+    else this.ouvrirAvisApres(null, ctx);
     this.rendreDemande();
   }
+  /* 10 déc. : le lien du texto « avis d'un collègue » (&avis=1) ouvre la case « Avis de l'équipe » quand l'évaluation a fini
+     de se charger (le chargement referme les cases). */
+  Evaluation.prototype.ouvrirAvisApres = function (pr, ctx) {
+    var self = this;
+    if (!(ctx && ctx.params && ctx.params.avis)) return;
+    var ouvrir = function () { setTimeout(function () { try { self.choisirGroupe('partage', false); self.ouvrirTuile('avis', { forcer: true, defiler: true }); } catch (e) {} }, 300); };
+    Promise.resolve(pr).then(ouvrir, ouvrir);
+  };
 
   /* 18 nov. : une sauvegarde automatique qui finit après qu'on a quitté la page ne réécrit plus l'adresse (elle ramenait
      l'adresse de l'évaluation pendant qu'on regardait une autre page). */
@@ -846,7 +855,6 @@
     this.rendreRapide();
     var vin = this.vinPourSauvegarde();
     try { poserAdresse(this, vin ? this.paramsAdresse(vin) : {}); } catch (e) {}
-    if (ctx && ctx.params && ctx.params.avis) setTimeout(function () { try { self.choisirGroupe('partage', false); self.ouvrirTuile('avis', { forcer: true, defiler: true }); } catch (e) {} }, 400);
     if (vin) { this.sauvegarderAuto(); AMX.toast('Évaluation commencée : elle est gardée dans le registre (brouillon). « Enregistrer » la confirme.', 'ok', 6000); }
     else AMX.toast('Entrez le NIV : l\'évaluation sera gardée dans le registre.', 'info');
   };
@@ -859,7 +867,8 @@
     var lec = lectureDe(ctx);
     if (lec !== !!this.lectureSeule) { this.lectureSeule = lec; this.rendreLecture(); }
     if (dem || (vin && vin !== this.vinCharge)) this.demandeId = dem;
-    if (vin && vin !== this.vinCharge) { this.elNiv.value = vin; this.charger(vin); }
+    if (vin && vin !== this.vinCharge) { this.elNiv.value = vin; this.ouvrirAvisApres(this.charger(vin), ctx); }
+    else this.ouvrirAvisApres(null, ctx);
     this.rendreDemande();
   };
 

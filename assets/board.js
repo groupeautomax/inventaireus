@@ -199,8 +199,9 @@
     this.elListe = h('div.carte.bv-liste');
     this.elFil = h('div.carte.bv-fil');
     this.elTri = h('div');
+    this.elTraction = h('div');   /* 10 déc. : KPI de Traction (leads des 30 derniers jours) */
     this.page = h('div.bv-page', [entete, this.elCies, this.elFiltres, this.elHero, this.elMoi, this.elPodium,
-      h('div.bv-grille', [h('div.bv-gauche', [this.elListe, this.elTri]), h('div.bv-droite', [this.elFil])])]);
+      h('div.bv-grille', [h('div.bv-gauche', [this.elListe, this.elTri]), h('div.bv-droite', [this.elFil])]), this.elTraction]);
     this.el.appendChild(this.page);
   };
 
@@ -236,6 +237,7 @@
     var j = b0 ? b0.jours : null;
     this.elSous.textContent = this.erreur ? 'Mise à jour impossible : ' + this.erreur + ' (chiffres de la dernière lecture)' : '';
     this.elSous.style.display = this.erreur ? '' : 'none';
+    this.rendreTraction(blocs);
     if (blocs.length > 1) { this.rendreGroupe(blocs); return; }
     this.rendreListe();
   };
@@ -754,6 +756,96 @@
     XLSX.writeFile(wb, 'board-ventes-' + d.mois + (self.cie() ? '-' + self.cie() : '') + '.xlsx');
   };
 
+  /* ---------------- KPI de Traction (10 déc. 2026) ----------------
+     Totaux des leads des 30 derniers jours, lus dans Traction par le Mac (lecture seule) et gardés par TractionKpi.gs.
+     Jamais un client : des nombres, et le nom des représentants avec leurs totaux. */
+  var tkpi = { rep: null, quand: 0, promesse: null };
+  function chargerTraction() {
+    if (tkpi.rep && Date.now() - tkpi.quand < AMX.dureeCopie(10 * 60000)) return Promise.resolve(tkpi.rep);
+    if (tkpi.promesse) return tkpi.promesse;
+    tkpi.promesse = AMX.get({ tractionKpi: 1 }, { delai: 60000, secours: false, discret: true }).then(function (d) {
+      tkpi.promesse = null; tkpi.rep = (d && d.tractionKpi) ? (d.kpi || {}) : null; tkpi.quand = Date.now(); return tkpi.rep;
+    }, function () { tkpi.promesse = null; return null; });
+    return tkpi.promesse;
+  }
+  var NOMS_TRX = { STM: 'Ste Marie', HAWKS: 'Hawkesbury', HYUNDAI: 'Hyundai Longueuil', BMW: 'BMW Sherbrooke', VW: 'VW Brossard' };
+  function pc(a, b) { return b ? Math.round(a / b * 100) + ' %' : '—'; }
+  function minTxt(m) { if (m === null || m === undefined) return '—'; return m >= 120 ? Math.round(m / 60) + ' h' : m + ' min'; }
+  function luTxt(k) { var t = String(k.recuLe || k.lu || ''); var d = new Date(t.replace(' ', 'T')); return isNaN(d) ? '' : d.toLocaleString('fr-CA', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }); }
+
+  Board.prototype.rendreTraction = function (blocs) {
+    var self = this;
+    chargerTraction().then(function (kpi) {
+      if (self.detruit) return;
+      AMX.vider(self.elTraction);
+      if (!kpi) return;
+      var cies = (blocs || []).map(function (b) { return b.compagnie; }).filter(function (c) { return kpi[c]; });
+      if (!cies.length) return;
+      if (cies.length > 1) { self.elTraction.appendChild(self.carteTractionGroupe(cies, kpi)); return; }
+      self.elTraction.appendChild(self.carteTraction(cies[0], kpi[cies[0]]));
+    });
+  };
+
+  function tuileTrx(titre, valeur, sous, ton) {
+    return h('div.bv-trx-tuile' + (ton ? '.' + ton : ''), [h('span', { text: titre }), h('b', { text: valeur }), sous ? h('small', { text: sous }) : null]);
+  }
+
+  Board.prototype.carteTraction = function (cie, k) {
+    var j = k.jour || {}, s = k.soir || {};
+    var tuiles = h('div.bv-trx-tuiles', [
+      tuileTrx('Leads (30 jours)', String(k.retenus || 0), (k.sansRep ? k.sansRep + ' sans représentant' : 'tous attribués')),
+      tuileTrx('Vendus', String(k.vendus || 0), pc(k.vendus, k.retenus) + ' des leads', 'vert'),
+      tuileTrx('Leads de jour → vendus', pc(j.vendus, j.n), (j.vendus || 0) + ' sur ' + (j.n || 0) + ' · 1re réponse ' + minTxt(j.medMin)),
+      tuileTrx('Soir et fin de semaine → vendus', pc(s.vendus, s.n), (s.vendus || 0) + ' sur ' + (s.n || 0) + ' · 1re réponse ' + minTxt(s.medMin), (s.n && s.vendus / s.n < 0.08) ? 'ambre' : ''),
+      tuileTrx('Rendez-vous', String(k.rdv || 0), pc(k.rdv, k.retenus) + ' des leads' + (k.absent ? ' · ' + k.absent + ' absents' : '')),
+      tuileTrx('Sans réponse du client', String(k.sansRep2 || 0), pc(k.sansRep2, k.retenus) + ' (2 messages et plus)', (k.retenus && k.sansRep2 / k.retenus > 0.5) ? 'rouge' : ''),
+      tuileTrx('En danger', String(k.danger || 0), '3 relances et plus sans réponse', (k.retenus && k.danger / k.retenus > 0.4) ? 'rouge' : ''),
+      tuileTrx('Communications', String((k.textos || 0) + (k.courriels || 0) + (k.appels || 0)), (k.textos || 0) + ' textos · ' + (k.courriels || 0) + ' courriels · ' + (k.appels || 0) + ' appels')
+    ]);
+    var vs = (k.ventesSources || []), totV = vs.reduce(function (a, x) { return a + (x[1] || 0); }, 0);
+    var sources = vs.length ? h('div.bv-trx-bloc', [h('h3', 'D\'où viennent les ventes'), h('ul.bv-trx-sources', vs.map(function (x) {
+      return h('li', [h('span', { text: x[0] }), h('i', { style: { width: Math.max(4, Math.round((x[1] || 0) / (totV || 1) * 100)) + '%' } }), h('b', { text: String(x[1]) })]);
+    }))]) : null;
+    var reps = (k.reps || []).filter(function (r) { return r[1] > 0; });
+    var table = reps.length ? h('div.bv-trx-bloc', [h('h3', 'Par représentant (leads attribués dans Traction)'),
+      h('div.bv-trx-table-env', [h('table.bv-trx-table', [
+        h('thead', [h('tr', [h('th', 'Représentant'), h('th.n', 'Leads'), h('th.n', 'Vendus'), h('th.n', 'Taux'), h('th.n', 'Rendez-vous'), h('th.n', 'Sans réponse'), h('th.n', '1re réponse')])]),
+        h('tbody', reps.map(function (r) {
+          var sr = r[1] ? r[4] / r[1] : 0;
+          return h('tr', [h('td', { text: r[0] }), h('td.n', { text: String(r[1]) }), h('td.n', { text: String(r[2]) }), h('td.n', { text: pc(r[2], r[1]) }), h('td.n', { text: String(r[3]) }),
+            h('td.n' + (sr > 0.6 ? '.rouge' : ''), { text: r[4] + ' (' + pc(r[4], r[1]) + ')' }), h('td.n', { text: minTxt(r[5]) })]);
+        }))
+      ])])]) : null;
+    return h('div.carte.bv-trx', [
+      h('div.carte-entete', [h('h2', ['Traction — les leads ', h('span.sous', { text: NOMS_TRX[cie] + ' · 30 derniers jours · lu le ' + luTxt(k) })])]),
+      h('div.carte-corps', [tuiles, h('div.bv-trx-deux', [sources, table]),
+        h('p.mini', { text: 'Lu dans Traction par le Mac, en lecture seule (aucun client). « Vendus » = leads au statut vendu dans Traction ; le classement du haut, lui, vient du Livre des ventes.' })])
+    ]);
+  };
+
+  Board.prototype.carteTractionGroupe = function (cies, kpi) {
+    cies = cies.slice().sort(function (a, b) { return ORDRE.indexOf(a) - ORDRE.indexOf(b); });
+    var lignes = [
+      ['Leads (30 jours)', function (k) { return String(k.retenus || 0); }],
+      ['Vendus', function (k) { return (k.vendus || 0) + ' (' + pc(k.vendus, k.retenus) + ')'; }],
+      ['Leads de jour → vendus', function (k) { var j = k.jour || {}; return pc(j.vendus, j.n) + ' (' + (j.vendus || 0) + ' sur ' + (j.n || 0) + ')'; }],
+      ['Soir et fin de semaine → vendus', function (k) { var s = k.soir || {}; return pc(s.vendus, s.n) + ' (' + (s.vendus || 0) + ' sur ' + (s.n || 0) + ')'; }],
+      ['1re réponse le soir', function (k) { return minTxt((k.soir || {}).medMin); }],
+      ['Rendez-vous', function (k) { return (k.rdv || 0) + ' (' + pc(k.rdv, k.retenus) + ')'; }],
+      ['Sans réponse du client (2 et +)', function (k) { return (k.sansRep2 || 0) + ' (' + pc(k.sansRep2, k.retenus) + ')'; }],
+      ['En danger (3 relances et +)', function (k) { return (k.danger || 0) + ' (' + pc(k.danger, k.retenus) + ')'; }],
+      ['Textos / courriels / appels', function (k) { return (k.textos || 0) + ' / ' + (k.courriels || 0) + ' / ' + (k.appels || 0); }],
+      ['Lu le', function (k) { return luTxt(k); }]
+    ];
+    return h('div.carte.bv-trx', [
+      h('div.carte-entete', [h('h2', ['Traction — les leads ', h('span.sous', { text: '30 derniers jours · choisissez une concession pour le détail par représentant' })])]),
+      h('div.carte-corps', [h('div.bv-trx-table-env', [h('table.bv-trx-table', [
+        h('thead', [h('tr', [h('th', '')].concat(cies.map(function (c) { return h('th.n', { text: NOMS_TRX[c] || c }); })))]),
+        h('tbody', lignes.map(function (l) { return h('tr', [h('td', { text: l[0] })].concat(cies.map(function (c) { return h('td.n', { text: l[1](kpi[c]) }); }))); }))
+      ])]), h('p.mini', { text: 'Lu dans Traction par le Mac, en lecture seule (aucun client).' })])
+    ]);
+  };
+
   AMX.board = { charger: charger, oublier: oublier, rythme: rythme, chiffres: chiffres };
 
   function injecterCss() {
@@ -761,6 +853,18 @@
     var s = document.createElement('style'); s.id = 'css-board';
     s.textContent = [
       '.bv-page .carte { margin-bottom: 14px; }',
+      '.bv-trx-tuiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; margin-bottom: 14px; }',
+      '.bv-trx-tuile { border: 1px solid var(--trait, #E3E7EB); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; background: var(--carte, #fff); }',
+      '.bv-trx-tuile span { font-size: 13px; color: var(--encre-3); } .bv-trx-tuile b { font-size: 26px; line-height: 1.1; } .bv-trx-tuile small { font-size: 12px; color: var(--encre-3); }',
+      '.bv-trx-tuile.vert b { color: var(--vert-fonce, #006A32); } .bv-trx-tuile.ambre b { color: var(--ambre, #955F10); } .bv-trx-tuile.rouge b { color: var(--rouge, #C62828); }',
+      '.bv-trx-deux { display: grid; grid-template-columns: minmax(220px, 1fr) 2fr; gap: 16px; } @media (max-width: 900px) { .bv-trx-deux { grid-template-columns: 1fr; } }',
+      '.bv-trx-bloc h3 { font-size: 14px; margin: 0 0 8px; }',
+      '.bv-trx-sources { list-style: none; margin: 0; padding: 0; } .bv-trx-sources li { display: grid; grid-template-columns: 1fr 80px 32px; gap: 8px; align-items: center; padding: 4px 0; font-size: 13px; }',
+      '.bv-trx-sources i { display: block; height: 10px; border-radius: 5px; background: var(--bleu, #1A64BF); opacity: .75; } .bv-trx-sources b { text-align: right; }',
+      '.bv-trx-table-env { overflow-x: auto; } .bv-trx-table { width: 100%; border-collapse: collapse; font-size: 13px; }',
+      '.bv-trx-table th, .bv-trx-table td { padding: 6px 8px; border-top: 1px solid var(--trait, #E3E7EB); text-align: left; white-space: nowrap; } .bv-trx-table th { font-weight: 600; color: var(--encre-3); border-top: 0; }',
+      '.bv-trx-table .n { text-align: right; } .bv-trx-table td.rouge { color: var(--rouge, #C62828); font-weight: 600; }',
+      '.bv-trx .mini { margin: 12px 0 0; }',
       '.bv-page .mini { font-size: 12px; color: var(--encre-3); }',
       '.bv-page .carte-entete h2 .sous { font-size: 12px; font-weight: 400; color: var(--encre-3); margin-left: 8px; text-transform: none; letter-spacing: 0; }',
       '.bv-page .entete-page .actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: flex-end; }',

@@ -45,10 +45,18 @@
   function fourchette(a, b) { a = nombre(a); b = nombre(b); if (a === null && b === null) return '—'; if (a === null || b === null || a === b) return fmt(a === null ? b : a); return fmt(a) + ' – ' + fmt(b); }
   function milieu(a, b) { a = nombre(a); b = nombre(b); if (a === null) return b; if (b === null) return a; return Math.round((a + b) / 2); }
   /** Prix moyen des ventes ramené au km du véhicule (TAUX_KM $ / km) ; null sans ventes ou sans km. */
+  /* 10 déc. (Prius v 2017 de BMW : ventes à 295 000 km, véhicule à 194 000 km → 18 317 $ alors que les ventes vont de 4 000
+     à 16 000 $) : l'ajustement au km ne dépasse jamais ± 20 % de la moyenne et le résultat reste entre la plus basse et la plus
+     haute vente. Même règle dans portefeuille.js (analyser) et MoteurOffres.gs (MOF_valeur_). */
   function ajuste(r, km) {
     km = nombre(km === undefined ? r.km : km); var moy = nombre(r.prixMoy), kmMoy = nombre(r.kmMoy);
     if (km === null || moy === null || kmMoy === null) return null;
-    return Math.round(moy + (kmMoy - km) * TAUX_KM);
+    var v = moy + (kmMoy - km) * TAUX_KM;
+    v = Math.max(moy * 0.8, Math.min(moy * 1.2, v));
+    var mn = nombre(r.prixMin), mx = nombre(r.prixMax);
+    if (mn !== null && mn > 0) v = Math.max(mn, v);
+    if (mx !== null && mx > 0) v = Math.min(mx, v);
+    return Math.round(v);
   }
   /** Écart entre la valeur ajustée au km et le coût du registre (16 oct.) : + = OpenLane vaut plus que ce qu'on a payé ; null sans coût ou sans ajusté. */
   function ecart(r, km) { var aj = ajuste(r, km), c = nombre(r.cout); if (aj === null || c === null || c <= 0) return null; return aj - c; }

@@ -294,6 +294,11 @@
     if (base) {
       var val = base;
       var tk = nombre(p.tauxKm); if (a.km && kmBase) val += (kmBase - a.km) * (tk !== null ? tk : 0.10);   /* 0 = pas d'ajustement */
+      /* 10 déc. : l'ajustement au km plafonné à ± 20 % de la moyenne, et gardé entre la plus basse et la plus haute vente
+         (même règle que AMX.openlane.ajuste et MOF_valeur_) */
+      val = Math.max(base * 0.8, Math.min(base * 1.2, val));
+      if (ol && nombre(ol.prixMin)) val = Math.max(nombre(ol.prixMin), val);
+      if (ol && nombre(ol.prixMax)) val = Math.min(nombre(ol.prixMax), val);
       var rg = regle(p, v); if (rg) { val += Number(rg.ajustement) || 0; a.regle = rg; }
       val = Math.max(0, val);
       a.valeur = Math.round(val); a.valeurLu = lu; a.valeurBase = base;

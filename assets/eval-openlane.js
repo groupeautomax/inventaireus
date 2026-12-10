@@ -95,8 +95,6 @@
       var pc = g[2].pct || [];
       t2.appendChild(h('tr', [h('td', { text: g[1] })].concat(pc.map(function (v, i) { var dv = v - (pc[(i + 11) % 12] || 0); return h('td.num' + cls(dv), { text: p1(dv) }); }))));
     });
-    t1.appendChild(h('tr.evo-us-ligne', [h('td', { text: 'Marché É.-U. (véhicules exportables)' })].concat(HORIZONS.map(function (m) { var v = manheimJusqua(m.fin); return h('td.num' + cls(v), { text: p1(v) }); }))));
-    t2.appendChild(h('tr.evo-us-ligne', [h('td', { text: 'Marché É.-U. (Manheim, normale)' })].concat(MANHEIM_MOIS.map(function (v) { return h('td.num' + cls(v), { text: p1(v) }); }))));
     var src = sa.sources || {}, n = function (x) { return AMX.fmtNombre ? AMX.fmtNombre(x || 0) : String(x || 0); };
     var tete1 = h('thead', [h('tr', [h('th', { text: 'Genre' })].concat(HORIZONS.map(function (m) { return h('th.num', { text: 'Fin ' + m.nom.toLowerCase() }); })))]);
     var tete2 = h('thead', [h('tr', [h('th', { text: 'Genre' })].concat((sa.mois || []).map(function (m) { return h('th.num', { text: m }); })))]);
@@ -109,7 +107,6 @@
         h('li', { text: n(src.torque) + ' évaluations de l\'archive Torque (valeur interne), sept. 2024 à nov. 2026' }),
         h('li', { text: n(src.scan) + ' évaluations enregistrées dans ScanAutomax (prix d\'achat)' }),
         h('li', { text: n(src.encan) + ' ventes à l\'encan OpenLane (prix au km)' }),
-        h('li', { text: 'Marché É.-U., seulement pour un NIV qui commence par 1, 4 ou 5 : ' + MANHEIM_SOURCE + '. Prix bruts : ils comprennent la tendance du marché américain, pas seulement la saison.' }),
         h('li', { text: 'Calcul : pour chaque modèle-année, l\'écart de chaque valeur avec la tendance du modèle est rangé par mois de l\'année, puis lissé et ramené à la moyenne (Inventaire › Évaluations › Marché par région, « Les saisons »). ' + n(sa.cohortes) + ' modèles-années, ' + n(sa.valeurs) + ' valeurs.' })
       ]),
       h('p.doux', { text: 'Janvier et décembre reposent sur moins d\'évaluations que l\'automne : ce sont les mois les moins sûrs.' })
@@ -470,10 +467,7 @@
         h('td.num', olCell),
         HORIZONS.map(function (m) { var n = m.jours, p = prevision(x, n); if (!p) return h('td.num', [h('span.doux', { text: '—' })]);
           var t = 'OpenLane prévu à la fin de ' + m.nom.toLowerCase() + ' ' + m.annee + ' (' + n + ' jours) : ' + argent(p.valeur) + ' (' + pct(p.pct) + ', ' + p.texte + ')' + (p.ecart === null ? '' : '. Écart avec notre valeur : ' + signe(p.ecart) + ' (' + pct(p.ecartPct) + ')');
-          var us = exportableUS(x.r.vin) ? manheimJusqua(m.fin) : null;
-          if (us !== null) t += '. Marché É.-U. (exportable) : ' + pct(us) + ' d\'ici la fin de ' + m.nom.toLowerCase() + ', valeur OpenLane déplacée ainsi : ' + argent(Math.round(x.olv * (1 + us / 100))) + ' (' + MANHEIM_SOURCE + ')';
-          var usEl = us === null ? null : h('div.mini.evo-us', { text: 'É.-U. ' + pct(us) });
-          return h('td.num.evo-ecart.' + (p.ecartPct === null ? 'neutre' : p.ecartPct > SEUIL_PCT ? 'rouge' : p.ecartPct < -SEUIL_PCT ? 'vert' : 'neutre'), { title: t }, p.ecart === null ? [h('div', { text: argent(p.valeur) }), usEl] : [h('div', { text: signe(p.ecart) }), h('div.mini', { text: argent(p.valeur) }), usEl]); }),
+          return h('td.num.evo-ecart.' + (p.ecartPct === null ? 'neutre' : p.ecartPct > SEUIL_PCT ? 'rouge' : p.ecartPct < -SEUIL_PCT ? 'vert' : 'neutre'), { title: t }, p.ecart === null ? [h('div', { text: argent(p.valeur) })] : [h('div', { text: signe(p.ecart) }), h('div.mini', { text: argent(p.valeur) })]); }),
         h('td.num.evo-ecart.' + (ton(x) || 'neutre'), x.ecart === null ? [h('span.doux', { text: '—' })] : [h('div', { text: signe(x.ecart) }), h('div.mini', { text: pct(x.pct) })])
       ]);
       tr.addEventListener('click', function () {
@@ -589,7 +583,7 @@
       var o = { 'Date': r.dateMaj ? AMX.fmtDate(r.dateMaj) : '', 'Source': r.source === 'torque' ? 'Torque' : 'ScanAutomax', 'Genre': genreDe(r, self.ctxGenre) === 'wholesale' ? 'Wholesale' : 'Détail', 'Concession': AMX.CONCESSIONS_TOUTES[concessionDe(r)] || '', 'NIV': x.vin, 'Année': r.annee, 'Marque': r.marque, 'Modèle': r.modele, 'Version': r.version, 'KM': nombre(r.km),
         'Évaluateur': evaluateur(r), 'Client': (r.suivi && r.suivi.client) || '', 'Statut': st(r), 'Valeur de l\'évaluateur': x.interne, 'Valeur offerte au client': x.client,
         'OpenLane (au km)': x.olv, 'Source OpenLane': x.olSource, 'Km évaluation': nombre(x.r.km), 'Km moyen des ventes': x.ol ? nombre(x.ol.kmMoy) : null, 'Ventes OpenLane': x.nVentes, 'Écart $': x.ecart === null ? null : Math.round(x.ecart), 'Écart %': x.pct === null ? null : Math.round(x.pct * 10) / 10 };
-      HORIZONS.forEach(function (m) { var p = prevision(x, m.jours) || {}; var lib = m.nom + ' ' + m.annee; o['OpenLane fin ' + lib] = p.valeur === undefined ? null : p.valeur; o['Écart fin ' + lib] = p.ecart === undefined ? null : p.ecart; o['Marché É.-U. fin ' + lib + ' (%)'] = exportableUS(x.r.vin) ? Math.round(manheimJusqua(m.fin) * 10) / 10 : null; });
+      HORIZONS.forEach(function (m) { var p = prevision(x, m.jours) || {}; var lib = m.nom + ' ' + m.annee; o['OpenLane fin ' + lib] = p.valeur === undefined ? null : p.valeur; o['Écart fin ' + lib] = p.ecart === undefined ? null : p.ecart; });
       return o;
     });
     var wb = XLSX.utils.book_new();

@@ -934,5 +934,7 @@
     bloc: function (c, v, o) { injecterCss(); return bloc(c, v, o); }, fiche: function (c, v, o) { injecterCss(); return ficheVehicule(c, v, o); }, tuile: tuile, mds: mdsLire,
     /* 10 déc. : prévision d'une valeur dans « jours » jours (dépréciation du genre + saison), pour la comparaison OpenLane. */
     projeter: function (seg, valeur, jours, depuis) { return projeter(cache.d, seg, valeur, jours, depuis); },
+    /* 10 déc. (Maxime : « pas d'usure ») : la saison seule, sans la dépréciation du genre. */
+    saisonSeule: function (seg, valeur, jours, depuis) { var p = projeter(cache.d, seg, valeur, jours, depuis); return p ? { valeur: valeur * Math.exp(p.saison), saison: p.saison, le: p.le } : null; },
     vider: function () { cache.d = null; cache.quand = 0; cache.copieLe = 0; } };
 })();

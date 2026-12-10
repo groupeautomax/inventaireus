@@ -43,20 +43,15 @@
     return out;
   }
   var HORIZONS = horizons();
+  /* 10 déc. (Maxime : « refais-le et pas d'usure ») : la saison seule, tirée de nos données (Marché par région : évaluations
+     Torque, ScanAutomax et ventes à l'encan) ; ni usure ni variation publiée (MARCHE_WEB n'est plus utilisée ici). */
   function prevision(x, jours) {
     if (x.olv === null || !(x.olv > 0)) return null;
-    var mr = AMX.marcheRegion, d = mr && mr.enCache && mr.enCache(), seg = null;
-    if (d && mr.projeter) { var fam = mr.famille(x.r.marque, x.r.modele); seg = mr.segment(fam); }
-    var web = marcheWeb(), t30 = new Date(Date.now() + 30 * 86400000), f, texte;
-    var webTxt = web ? 'marché ' + web.pct.toFixed(1).replace('.', ',') + ' % par mois (' + web.source + ')' : '';
-    var reste = seg && jours > 30 ? mr.projeter(seg, 1, jours - 30, t30) : null, tout = seg ? mr.projeter(seg, 1, jours) : null;
-    if (web && jours <= 30) { f = 1 + web.pct / 100; texte = webTxt; }
-    else if (web && reste) { f = (1 + web.pct / 100) * reste.valeur; texte = webTxt + ' pour le 1er mois, puis ' + ((reste.valeur - 1) * 100).toFixed(1).replace('.', ',') + ' % (genre et saison)'; }
-    else if (tout) { f = tout.valeur; texte = 'genre et saison (Marché par région)'; }
-    else if (web) { f = Math.pow(1 + web.pct / 100, jours / 30); texte = webTxt; }
-    else return null;
-    var v = Math.round(x.olv * f), ecart = x.val > 0 ? x.val - v : null;
-    return { valeur: v, pct: (f - 1) * 100, ecart: ecart, ecartPct: ecart === null ? null : ecart / v * 100, texte: texte };
+    var mr = AMX.marcheRegion; if (!mr || !mr.enCache || !mr.enCache() || !mr.saisonSeule) return null;
+    var seg = mr.segment(mr.famille(x.r.marque, x.r.modele)), p = mr.saisonSeule(seg, 1, jours);
+    if (!p) return null;
+    var f = p.valeur, v = Math.round(x.olv * f), ecart = x.val > 0 ? x.val - v : null;
+    return { valeur: v, pct: (f - 1) * 100, ecart: ecart, ecartPct: ecart === null ? null : ecart / v * 100, texte: 'saison seulement (' + (seg || 'tous les genres') + ', nos données), sans usure' };
   }
   var KM_LOIN = 40000;   // 10 déc. : sans prévision, des ventes à plus de 40 000 km (et 60 %) du km de l'évaluation ne comparent pas
   var PERIODES = [['30', '30 derniers jours'], ['90', '90 derniers jours'], ['180', '6 derniers mois'], ['annee', 'Cette année'], ['tout', 'Toutes les dates'], ['dates', 'Choisir les dates…']];
@@ -374,11 +369,11 @@
     var lb = this.f.base === 'client' ? 'client' : 'évaluateur';
     this.elCorps.appendChild(h('div.carte.evo-liste', [
       h('div.evo-defile', [h('table.evo-table.evo-grande', [h('thead', [h('tr', [h('th', { text: 'Date' }), h('th', { text: 'Véhicule' }), h('th', { text: 'Évaluateur · client' }),
-        h('th.num', { text: 'Évaluateur' }), h('th.num', { text: 'Offert au client' }), h('th.num', { text: 'OpenLane' }), HORIZONS.map(function (m) { return h('th.num', { text: m.nom, title: 'Notre valeur moins la valeur OpenLane prévue à la fin de ' + m.nom.toLowerCase() + ' ' + m.annee + ' (la valeur prévue est sous l\'écart)' }); }), h('th.num', { text: 'Écart (' + lb + ')' })])]), tb])]),
+        h('th.num', { text: 'Évaluateur' }), h('th.num', { text: 'Offert au client' }), h('th.num', { text: 'OpenLane' }), HORIZONS.map(function (m) { return h('th.num', { text: m.nom, title: 'Notre valeur moins la valeur OpenLane prévue à la fin de ' + m.nom.toLowerCase() + ' ' + m.annee + ', saison seulement, sans usure (la valeur prévue est sous l\'écart)' }); }), h('th.num', { text: 'Écart (' + lb + ')' })])]), tb])]),
       liste.length > max ? h('p.doux', { text: 'Les ' + max + ' premières sur ' + liste.length + ' — exportez pour tout voir.' }) : null,
       !liste.length ? h('div.vide', { text: 'Aucune évaluation pour ces filtres.' }) : null
     ]));
-    this.elCorps.appendChild(h('p.doux.evo-note', { text: 'OpenLane = la prévision d\'OpenLane calculée pour le km de l\'évaluation ; sans prévision, la moyenne des ventes à l\'encan du même modèle (90 jours, même version si possible) ramenée au km, sans dépasser ± 20 % ni sortir des ventes vues. Une évaluation au-dessus d\'OpenLane de plus de ' + SEUIL_PCT + ' % est en rouge : on a donné plus que ce que le véhicule vaut au gros. Les quatre colonnes des mois qui viennent = notre valeur moins la valeur OpenLane prévue à la fin de ce mois (en petit) : variation des valeurs de gros publiée par Canadian Black Book pour le premier mois, puis la dépréciation du genre et la saison tirées de nos évaluations et des ventes à l\'encan (Marché par région) pour les mois suivants. Une seule ligne par NIV : la plus récente, ScanAutomax ou Torque (valeur interne de Torque = valeur de l\'évaluateur).' }));
+    this.elCorps.appendChild(h('p.doux.evo-note', { text: 'OpenLane = la prévision d\'OpenLane calculée pour le km de l\'évaluation ; sans prévision, la moyenne des ventes à l\'encan du même modèle (90 jours, même version si possible) ramenée au km, sans dépasser ± 20 % ni sortir des ventes vues. Une évaluation au-dessus d\'OpenLane de plus de ' + SEUIL_PCT + ' % est en rouge : on a donné plus que ce que le véhicule vaut au gros. Les quatre colonnes des mois qui viennent = notre valeur moins la valeur OpenLane prévue à la fin de ce mois (en petit) : seulement la saison du genre, tirée de nos évaluations Torque et ScanAutomax et des ventes à l\'encan (le creux de décembre-janvier, la remontée de février-mars), sans usure. Une seule ligne par NIV : la plus récente, ScanAutomax ou Torque (valeur interne de Torque = valeur de l\'évaluateur).' }));
   };
   function moisTexte(k) { var m = /^(\d{4})-(\d{2})$/.exec(k); if (!m) return k || '—'; return ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'][Number(m[2]) - 1] + ' ' + m[1]; }
 

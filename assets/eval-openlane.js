@@ -45,6 +45,27 @@
   var HORIZONS = horizons();
   /* 10 déc. (Maxime : « refais-le et pas d'usure ») : la saison seule, tirée de nos données (Marché par région : évaluations
      Torque, ScanAutomax et ventes à l'encan) ; ni usure ni variation publiée (MARCHE_WEB n'est plus utilisée ici). */
+  /** Marché américain (véhicule exportable : NIV en 1, 4 ou 5) : saison normale de Manheim, moyenne 2014-2019 des prix
+      bruts d'un mois au suivant (présentation Q1 2026 de Cox Automotive, p. 14, valeurs lues sur le graphique à 0,1 pt près). */
+  var MANHEIM_MOIS = [0.4, 0.9, 3.4, 1.3, -0.4, -0.5, -0.7, 0.1, -0.3, -1.5, -0.4, 0.3];
+  var MANHEIM_SOURCE = 'Manheim, saison normale (moyenne 2014-2019 des prix bruts), Cox Automotive, présentation Q1 2026';
+  function exportableUS(vin) {
+    var v = String(vin || '').trim().toUpperCase(); if (v.length !== 17) return false;
+    try { if (AMX.export && AMX.export.exportable) return AMX.export.exportable(v); } catch (e) { }
+    return /^[145]/.test(v);
+  }
+  /** % du marché É.-U. d'aujourd'hui à la date « fin » (portion du mois en cours, puis mois entiers). */
+  function manheimJusqua(fin) {
+    var d = new Date(), f = 1;
+    d.setHours(0, 0, 0, 0); fin = new Date(fin.getFullYear(), fin.getMonth(), fin.getDate() + 1);
+    while (d < fin) {
+      var m = d.getMonth(), jm = new Date(d.getFullYear(), m + 1, 0).getDate();
+      var finMois = new Date(d.getFullYear(), m + 1, 1), jusqua = finMois < fin ? finMois : fin;
+      var part = Math.round((jusqua - d) / 86400000) / jm;
+      f *= 1 + MANHEIM_MOIS[m] / 100 * part; d = jusqua;
+    }
+    return (f - 1) * 100;
+  }
   function prevision(x, jours) {
     if (x.olv === null || !(x.olv > 0)) return null;
     var mr = AMX.marcheRegion; if (!mr || !mr.enCache || !mr.enCache() || !mr.saisonSeule) return null;
@@ -74,6 +95,8 @@
       var pc = g[2].pct || [];
       t2.appendChild(h('tr', [h('td', { text: g[1] })].concat(pc.map(function (v, i) { var dv = v - (pc[(i + 11) % 12] || 0); return h('td.num' + cls(dv), { text: p1(dv) }); }))));
     });
+    t1.appendChild(h('tr.evo-us-ligne', [h('td', { text: 'Marché É.-U. (véhicules exportables)' })].concat(HORIZONS.map(function (m) { var v = manheimJusqua(m.fin); return h('td.num' + cls(v), { text: p1(v) }); }))));
+    t2.appendChild(h('tr.evo-us-ligne', [h('td', { text: 'Marché É.-U. (Manheim, normale)' })].concat(MANHEIM_MOIS.map(function (v) { return h('td.num' + cls(v), { text: p1(v) }); }))));
     var src = sa.sources || {}, n = function (x) { return AMX.fmtNombre ? AMX.fmtNombre(x || 0) : String(x || 0); };
     var tete1 = h('thead', [h('tr', [h('th', { text: 'Genre' })].concat(HORIZONS.map(function (m) { return h('th.num', { text: 'Fin ' + m.nom.toLowerCase() }); })))]);
     var tete2 = h('thead', [h('tr', [h('th', { text: 'Genre' })].concat((sa.mois || []).map(function (m) { return h('th.num', { text: m }); })))]);
@@ -86,6 +109,7 @@
         h('li', { text: n(src.torque) + ' évaluations de l\'archive Torque (valeur interne), sept. 2024 à nov. 2026' }),
         h('li', { text: n(src.scan) + ' évaluations enregistrées dans ScanAutomax (prix d\'achat)' }),
         h('li', { text: n(src.encan) + ' ventes à l\'encan OpenLane (prix au km)' }),
+        h('li', { text: 'Marché É.-U., seulement pour un NIV qui commence par 1, 4 ou 5 : ' + MANHEIM_SOURCE + '. Prix bruts : ils comprennent la tendance du marché américain, pas seulement la saison.' }),
         h('li', { text: 'Calcul : pour chaque modèle-année, l\'écart de chaque valeur avec la tendance du modèle est rangé par mois de l\'année, puis lissé et ramené à la moyenne (Inventaire › Évaluations › Marché par région, « Les saisons »). ' + n(sa.cohortes) + ' modèles-années, ' + n(sa.valeurs) + ' valeurs.' })
       ]),
       h('p.doux', { text: 'Janvier et décembre reposent sur moins d\'évaluations que l\'automne : ce sont les mois les moins sûrs.' })
@@ -395,7 +419,10 @@
         h('td.num', olCell),
         HORIZONS.map(function (m) { var n = m.jours, p = prevision(x, n); if (!p) return h('td.num', [h('span.doux', { text: '—' })]);
           var t = 'OpenLane prévu à la fin de ' + m.nom.toLowerCase() + ' ' + m.annee + ' (' + n + ' jours) : ' + argent(p.valeur) + ' (' + pct(p.pct) + ', ' + p.texte + ')' + (p.ecart === null ? '' : '. Écart avec notre valeur : ' + signe(p.ecart) + ' (' + pct(p.ecartPct) + ')');
-          return h('td.num.evo-ecart.' + (p.ecartPct === null ? 'neutre' : p.ecartPct > SEUIL_PCT ? 'rouge' : p.ecartPct < -SEUIL_PCT ? 'vert' : 'neutre'), { title: t }, p.ecart === null ? [h('div', { text: argent(p.valeur) })] : [h('div', { text: signe(p.ecart) }), h('div.mini', { text: argent(p.valeur) })]); }),
+          var us = exportableUS(x.r.vin) ? manheimJusqua(m.fin) : null;
+          if (us !== null) t += '. Marché É.-U. (exportable) : ' + pct(us) + ' d\'ici la fin de ' + m.nom.toLowerCase() + ', valeur OpenLane déplacée ainsi : ' + argent(Math.round(x.olv * (1 + us / 100))) + ' (' + MANHEIM_SOURCE + ')';
+          var usEl = us === null ? null : h('div.mini.evo-us', { text: 'É.-U. ' + pct(us) });
+          return h('td.num.evo-ecart.' + (p.ecartPct === null ? 'neutre' : p.ecartPct > SEUIL_PCT ? 'rouge' : p.ecartPct < -SEUIL_PCT ? 'vert' : 'neutre'), { title: t }, p.ecart === null ? [h('div', { text: argent(p.valeur) }), usEl] : [h('div', { text: signe(p.ecart) }), h('div.mini', { text: argent(p.valeur) }), usEl]); }),
         h('td.num.evo-ecart.' + (ton(x) || 'neutre'), x.ecart === null ? [h('span.doux', { text: '—' })] : [h('div', { text: signe(x.ecart) }), h('div.mini', { text: pct(x.pct) })])
       ]);
       tr.addEventListener('click', function () {
@@ -504,7 +531,7 @@
       var o = { 'Date': r.dateMaj ? AMX.fmtDate(r.dateMaj) : '', 'Source': r.source === 'torque' ? 'Torque' : 'ScanAutomax', 'Genre': genreDe(r, self.ctxGenre) === 'wholesale' ? 'Wholesale' : 'Détail', 'Concession': AMX.CONCESSIONS_TOUTES[concessionDe(r)] || '', 'NIV': x.vin, 'Année': r.annee, 'Marque': r.marque, 'Modèle': r.modele, 'Version': r.version, 'KM': nombre(r.km),
         'Évaluateur': evaluateur(r), 'Client': (r.suivi && r.suivi.client) || '', 'Statut': st(r), 'Valeur de l\'évaluateur': x.interne, 'Valeur offerte au client': x.client,
         'OpenLane (au km)': x.olv, 'Source OpenLane': x.olSource, 'Km évaluation': nombre(x.r.km), 'Km moyen des ventes': x.ol ? nombre(x.ol.kmMoy) : null, 'Ventes OpenLane': x.nVentes, 'Écart $': x.ecart === null ? null : Math.round(x.ecart), 'Écart %': x.pct === null ? null : Math.round(x.pct * 10) / 10 };
-      HORIZONS.forEach(function (m) { var p = prevision(x, m.jours) || {}; var lib = m.nom + ' ' + m.annee; o['OpenLane fin ' + lib] = p.valeur === undefined ? null : p.valeur; o['Écart fin ' + lib] = p.ecart === undefined ? null : p.ecart; });
+      HORIZONS.forEach(function (m) { var p = prevision(x, m.jours) || {}; var lib = m.nom + ' ' + m.annee; o['OpenLane fin ' + lib] = p.valeur === undefined ? null : p.valeur; o['Écart fin ' + lib] = p.ecart === undefined ? null : p.ecart; o['Marché É.-U. fin ' + lib + ' (%)'] = exportableUS(x.r.vin) ? Math.round(manheimJusqua(m.fin) * 10) / 10 : null; });
       return o;
     });
     var wb = XLSX.utils.book_new();
@@ -534,6 +561,7 @@
       '.evo-groupes { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 12px; margin: 0 0 16px; } .evo-groupe h3 { margin: 0 0 8px; font-size: 16px; }',
       '.evo-table { width: 100%; border-collapse: collapse; font-size: 14px; } .evo-table th { text-align: left; font-size: 13px; color: var(--encre-3); font-weight: 600; padding: 6px 8px; border-bottom: 1px solid var(--ligne); }',
       '.evo-table td { padding: 7px 8px; border-bottom: 1px solid var(--ligne); vertical-align: top; } .evo-table .num { text-align: right; white-space: nowrap; } .evo-table .mini { font-size: 12px; color: var(--encre-3); }',
+      '.evo-us { color: var(--bleu); } .evo-us-ligne td { font-style: italic; border-top: 1px solid var(--trait); }',
       '.evo-tete-mois th { border-bottom: 0; padding-bottom: 0; } .evo-lien-mois { text-align: center; } .evo-lien-mois a { font-weight: 600; } .evo-saison h3 { margin: 16px 0 6px; } .evo-saison-12 td, .evo-saison-12 th { padding: 4px 6px; }',
       '.evo-baisse { color: var(--rouge); } .evo-hausse { color: var(--vert-fonce, #006A32); }',
       '.evo-table td.rouge, .evo-ecart.rouge { color: var(--rouge); font-weight: 700; } .evo-table td.vert, .evo-ecart.vert { color: var(--vert-fonce, #006A32); font-weight: 700; }',

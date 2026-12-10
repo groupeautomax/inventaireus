@@ -308,7 +308,7 @@
 
   AMX.section('evalOpenlane', {
     titre: 'Comparaison OpenLane', icone: 'outils', ordre: 23,
-    visible: function () { return (AMX.perm('consulter') || AMX.estAdmin()) && (!AMX.voitEvaluations || AMX.voitEvaluations()); },
+    visible: function () { return AMX.session.role === 'admin' || AMX.session.role === 'proprietaire'; },   /* DG et propriétaires seulement */
     onglets: [{ id: '', titre: 'Comparaison OpenLane' }],
     monter: function (conteneur) { return new Vue(conteneur); }
   });

@@ -27,7 +27,56 @@
    déjà enregistrées sont conservés tels quels dans la sauvegarde.
    ========================================================================= */
 (function () {
-  var TAUX_KM_DEFAUT = 0.03;   /* $ par km pour ramener une annonce au km du véhicule (10 déc. : était 0,10) */
+  var TAUX_KM_DEFAUT = 0.03;   /* $ par km pour ramener une annonce au km du véhicule (10 déc. : était 0,10) — repli seulement */
+  /* 10 déc. : ajustement au km automatique, en % du prix par 10 000 km (comme Black Book et Manheim : selon le type
+     et l'âge, et d'après les comparables quand il y en a assez). Mesuré le 10 déc. sur 20 modèles : courant récent
+     1,7-2,7 %, plus vieux 2,8-3,4 %, camions 2,5-3,8 %, luxe 3,3-4,1 %. Même règle dans l'app (Evaluation.swift). */
+  var TAUX_KM_TYPES = {
+    courant: { nom: 'véhicule courant', pct: 2.0, min: 1.2, max: 3.5 },
+    camion: { nom: 'camion', pct: 2.5, min: 1.5, max: 4.5 },
+    luxe: { nom: 'véhicule de luxe', pct: 3.5, min: 2.5, max: 5.5 }
+  };
+  var TAUX_KM_AGE = 0.5;             /* points de plus au-delà de 5 ans */
+  var TAUX_KM_MIN_COMPS = 15;        /* annonces qu'il faut pour calculer le taux sur les comparables */
+  var TAUX_KM_ECART_MAX = 60000;     /* écart de km au-delà duquel on n'ajuste plus (on n'extrapole pas) */
+  var MARQUES_LUXE = /^(bmw|mercedes|mercedes-benz|audi|lexus|acura|infiniti|cadillac|lincoln|genesis|volvo|porsche|land rover|range rover|jaguar|tesla|alfa romeo|maserati|polestar|lucid|rivian|bentley|rolls-royce|aston martin|ferrari|lamborghini|mclaren)$/;
+  var MODELES_CAMION = /(silverado|sierra|f-?150|f-?250|f-?350|super duty|\bram\b|1500|2500|3500|tacoma|tundra|colorado|canyon|ranger|frontier|titan|ridgeline|gladiator|maverick|santa cruz|hummer ev pickup|cybertruck|r1t|lightning)/;
+  function typeVehiculeKm(marque, modele, style) {
+    var mq = String(marque || '').toLowerCase().trim(), md = String(modele || '').toLowerCase();
+    if (MARQUES_LUXE.test(mq)) return 'luxe';
+    if (style === 'camion' || MODELES_CAMION.test(md) || mq === 'ram') return 'camion';
+    return 'courant';
+  }
+  /* pente des prix selon le km (Theil-Sen : médiane des pentes entre paires, robuste aux annonces bizarres) */
+  function penteKm(liste) {
+    var s = [];
+    for (var i = 0; i < liste.length; i++) for (var j = i + 1; j < liste.length; j++) {
+      var dk = liste[j].km - liste[i].km; if (Math.abs(dk) >= 8000) s.push((liste[j].prix - liste[i].prix) / dk);
+    }
+    if (s.length < 20) return null;
+    s.sort(asc); return -s[Math.floor(s.length / 2)];
+  }
+  /* → { taux ($/km), pct (% par 10 000 km), type, source: 'comparables' | 'type', n, prix } */
+  function tauxKmAuto(annonces, marque, modele, annee, style) {
+    var type = typeVehiculeKm(marque, modele, style), t = TAUX_KM_TYPES[type];
+    var age = new Date().getFullYear() - (parseInt(annee, 10) || new Date().getFullYear());
+    var plus = age > 5 ? TAUX_KM_AGE : 0;
+    var L = (annonces || []).filter(function (x) { return x && x.prix > 2000 && x.km !== null && x.km !== undefined && x.km >= 1000; });
+    var prixMed = L.length ? L.map(function (x) { return x.prix; }).sort(asc)[Math.floor(L.length / 2)] : null;
+    var pct = t.pct + plus, source = 'type';
+    if (L.length >= TAUX_KM_MIN_COMPS && prixMed) {
+      var kms = L.map(function (x) { return x.km; }).sort(asc), q1 = kms[Math.floor(kms.length / 4)], q3 = kms[Math.floor(kms.length * 3 / 4)];
+      var p = q3 - q1 >= 20000 ? penteKm(L) : null;
+      if (p !== null && p > 0) { pct = Math.max(t.min + plus, Math.min(t.max + plus, p * 10000 / prixMed * 100)); source = 'comparables'; }
+    }
+    pct = Math.round(pct * 10) / 10;
+    return { taux: prixMed ? pct / 100 * prixMed / 10000 : null, pct: pct, type: type, nomType: t.nom, age: age, plusAge: plus, source: source, n: L.length, prix: prixMed };
+  }
+  function ajusterKm(prix, kmV, kmA, taux) {
+    var dk = kmV - kmA; if (dk > TAUX_KM_ECART_MAX) dk = TAUX_KM_ECART_MAX; else if (dk < -TAUX_KM_ECART_MAX) dk = -TAUX_KM_ECART_MAX;
+    return prix - dk * taux;
+  }
+  AMX.tauxKmAuto = tauxKmAuto;
   'use strict';
   var h = AMX.h, I = AMX.icones;
 
@@ -464,7 +513,7 @@
       '.eval-veh-bas { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 8px; } .eval-veh-bas .eval-contexte { flex: 1 1 auto; } .eval-fiche { margin-left: auto; display: flex; gap: 6px; } .eval-fiche:empty { display: none; }',
       /* 18 nov. : au téléphone, la pastille CARFAX passe à la ligne au lieu de dépasser de l'écran. */
       '.eval-cfx { min-width: 0; max-width: 100%; } .eval-cfx .cfx-pastille { white-space: normal; text-align: left; border-radius: 14px; }',
-      '.eval-taux-km { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--encre-3); white-space: nowrap; } .eval-taux-km input { width: 72px; height: 28px; font-size: 13px; text-align: right; }',
+      '.eval-taux-km { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--encre-3); white-space: nowrap; } .eval-taux-km input { width: 72px; height: 28px; font-size: 13px; text-align: right; } .eval-taux-info { font-size: 12px; color: var(--encre-3); }',
       '.eval-zone-tuiles { scroll-margin-top: calc(var(--barre-h) + var(--sous-h) + 70px); margin: 0 0 4px; }',
       '.eval-groupes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin: 0 0 10px; }',
       '.eval-groupe { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border: 1px solid var(--ligne); border-radius: var(--rayon); background: var(--carte); color: var(--encre); font: inherit; text-align: left; cursor: pointer; min-width: 0; }',
@@ -972,7 +1021,8 @@
     this.elCabineChamp = h('div.champ', [h('label', { 'for': 'e-cabine', text: 'Cabine' }), this.elCabine]);
     /* 10 déc. (S4D0D9F4D78, Louis : comparé à Torque sur 8 Hyundai) : 0,10 $/km ramenait trop les annonces au km — un véhicule de peu de km
        sortait 2 000 à 3 000 $ trop haut, un véhicule de beaucoup de km trop bas. À 0,03 $/km on retombe sur Torque à quelques centaines de $. */
-    this.elTaux = h('input#e-taux-km', { type: 'number', step: '0.01', value: String(TAUX_KM_DEFAUT), inputmode: 'decimal', 'aria-label': 'Ajustement des comparables, en $ par km' });
+    this.elTaux = h('input#e-taux-km', { type: 'number', step: '0.01', value: '', placeholder: 'auto', inputmode: 'decimal', 'aria-label': 'Ajustement des comparables, en $ par km (vide = automatique)' });
+    this.elTauxInfo = h('span.eval-taux-info', { text: '' });
     var concessionsEval = AMX.concessionsPour('evaluations');   // portée du domaine « évaluations » (accès supplémentaires compris)
     this.elConcession = h('select#e-concession', Object.keys(concessionsEval).map(function (k) {
       return h('option', { value: k, selected: k === 'stemarie' ? true : undefined, text: concessionsEval[k] });
@@ -1114,7 +1164,7 @@
     var marche = carte(
       h('div.titre', [h('h2', 'Analyse de marché'), h('p', 'Annonces de concessionnaires et ventes des 90 derniers jours (MarketCheck).')]),
       [this.elMarche],
-      h('div.droite', [this.elSegment, this.elPortee, this.elSelEtat, h('label.eval-taux-km', { title: 'Les prix des annonces sont ramenés au km de votre véhicule à ce taux' }, [h('span', 'Ajustement'), this.elTaux, h('span', '$/km')]), this.btnRafraichir])
+      h('div.droite', [this.elSegment, this.elPortee, this.elSelEtat, h('label.eval-taux-km', { title: 'Les prix des annonces sont ramenés au km de votre véhicule. Vide = automatique (selon le type, l\'âge et les comparables) ; tapez un taux pour le forcer.' }, [h('span', 'Ajustement'), this.elTaux, h('span', '$/km'), this.elTauxInfo]), this.btnRafraichir])
     );
     marche.id = 'sec-marche';
     this.majSegment();
@@ -2680,16 +2730,34 @@
     this.elChercher.style.display = (this.lectureSeule || (complet && !proches && !vNote)) ? 'none' : '';
   };
 
+  /* 10 déc. : le taux au km utilisé — celui tapé à la main, sinon l'automatique de l'analyse a. */
+  Evaluation.prototype.tauxKm = function (a) {
+    var main = nombre(this.elTaux.value);
+    if (main !== null && main >= 0) return { taux: main, source: 'main' };
+    var r = tauxKmAuto((a && a.actifs && a.actifs.annonces) || [], this.elMarque.value, this.elModele.value, this.elAnnee.value, this.elStyle && this.elStyle.value);
+    if (r.taux === null) r.taux = TAUX_KM_DEFAUT;
+    return r;
+  };
+  Evaluation.prototype.rendreTauxInfo = function (a) {
+    if (!this.elTauxInfo) return;
+    var r = this.tauxKm(a);
+    if (r.source === 'main') { this.elTauxInfo.textContent = 'taux à la main'; this.elTauxInfo.title = 'Videz la case pour revenir au taux automatique.'; return; }
+    this.elTaux.placeholder = r.taux.toFixed(3).replace('.', ',');
+    this.elTauxInfo.textContent = 'auto · ' + String(r.pct).replace('.', ',') + ' % / 10 000 km';
+    this.elTauxInfo.title = (r.source === 'comparables' ? 'Calculé sur les ' + r.n + ' annonces (bornes d\'un ' + r.nomType + ')' : 'Taux d\'un ' + r.nomType + (r.n < TAUX_KM_MIN_COMPS ? ' (moins de ' + TAUX_KM_MIN_COMPS + ' annonces pour le calculer)' : '')) +
+      (r.plusAge ? ', + ' + String(r.plusAge).replace('.', ',') + ' point (plus de 5 ans)' : '') + '. Écart de km pris en compte jusqu\'à ' + AMX.fmtNombre(TAUX_KM_ECART_MAX) + ' km.';
+  };
+
   // Annonces filtrées + prix ajustés, triées selon le filtre.
   Evaluation.prototype.annoncesRetenues = function (a) {
     var self = this;
-    var kmV = nombre(this.elKm.value), taux = nombre(this.elTaux.value) || 0;
+    var kmV = nombre(this.elKm.value), taux = this.tauxKm(a).taux;
     var version = this.elVersion.value.trim().toLowerCase();
     var source = (a && a.actifs && a.actifs.annonces) || [];
     /* 24 nov. (Analyse IA) : les annonces disparues des 90 derniers jours (vendues ou retirées), marquées VENDU, au dernier prix affiché */
     if (this.filtres.ventesRecentes && a && a.recents && a.recents.annonces) source = source.concat(a.recents.annonces.map(function (x) { return Object.assign({}, x, { vendu: true }); }));
     var liste = source.map(function (x) {
-      var ajuste = (kmV !== null && x.km !== null && x.km !== undefined) ? x.prix - (kmV - x.km) * taux : x.prix;
+      var ajuste = (kmV !== null && x.km !== null && x.km !== undefined) ? ajusterKm(x.prix, kmV, x.km, taux) : x.prix;
       return Object.assign({}, x, { ajuste: Math.round(ajuste) });
     });
     if (this.filtres.memeVersion && version) liste = liste.filter(function (x) { return String(x.version || '').toLowerCase().indexOf(version) >= 0; });
@@ -2763,6 +2831,7 @@
     var self = this;
     var pays = this.pays, a = this.analyses[pays];
     AMX.vider(this.elMarche);
+    try { this.rendreTauxInfo(a); } catch (eT) {}
     this.rendrePrixDetail();
     try { this.rendreIa(); } catch (eIa) { if (window.console) console.error('Analyse IA :', eIa); }   /* 24 nov. : la synthèse suit l'analyse et les filtres — jamais bloquante */
 
@@ -3010,7 +3079,7 @@
         var te = r.tendanceEncan;
         if (te) {
           var val = (te.valeur !== undefined && te.valeur !== null) ? te.valeur : te.mediane, km = nombre(v.km);
-          if (val && km && te.kmRef) val += (te.kmRef - km) * (nombre(this.elTaux.value) || TAUX_KM_DEFAUT);
+          if (val && km && te.kmRef) val = ajusterKm(val, km, te.kmRef, this.tauxKm(this.analyses && this.analyses[this.pays]).taux);
           if (val) { out.encan = Math.round(val / 100) * 100; out.encanTexte = (te.n ? te.n + ' ventes d\'encan' : 'encan') + (te.pente30 ? ', ' + pctSigne(te.pente30, true) + ' par 30 j' : ''); }
         }
       }
@@ -3732,7 +3801,9 @@
     this.majCabine();
     if (data.km) this.elKm.value = data.km;
     /* 0,10 = l'ancien défaut gardé avec les évaluations d'avant le 10 déc. : on prend le nouveau. */
-    if (data.tauxKm && Number(String(data.tauxKm).replace(',', '.')) !== 0.1) this.elTaux.value = data.tauxKm; else this.elTaux.value = String(TAUX_KM_DEFAUT);
+    /* 10 déc. : 0,10 et 0,03 = anciens défauts → automatique ; un autre taux = choisi à la main, gardé */
+    var tk = data.tauxKm ? Number(String(data.tauxKm).replace(',', '.')) : NaN;
+    this.elTaux.value = (isNaN(tk) || tk === 0.1 || tk === 0.03) ? '' : String(data.tauxKm);
     if (data.prixVente) this.elPrix.value = data.prixVente;
     if (data.prixPaye) this.elPaye.value = data.prixPaye;
     if (data.prixAchat) this.elAchat.value = data.prixAchat;

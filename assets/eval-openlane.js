@@ -116,6 +116,46 @@
     ]), boutons: [{ texte: 'Fermer', classe: 'primaire' }] });
   }
   var KM_LOIN = 40000;   // 10 déc. : sans prévision, des ventes à plus de 40 000 km (et 60 %) du km de l'évaluation ne comparent pas
+
+  /* 10 déc. (Maxime) : un véhicule loin du km des ventes se calcule quand même — la vente OpenLane la plus proche en km,
+     corrigée par la dépréciation (ou l'appréciation) au km que donnent les ventes elles-mêmes. Le détail des ventes vient
+     de ?openlaneVin= (petit script), lu 3 à la fois pour les seuls véhicules « loin ». */
+  var DETAILS = {}, DETAIL_FILE = [], DETAIL_ACTIFS = 0, DETAIL_TIC = null;
+  var TAUX_KM_DEFAUT = 0.10, TAUX_KM_MIN = 0.03, TAUX_KM_MAX = 0.30;
+  function ventesDe(d) {
+    var v = d && d.ventes, l = v && (v.liste || v.ventes) || [];
+    return l.map(function (x) { return { prix: nombre(x.prix), km: nombre(x.km), date: x.date || '', version: x.version || '' }; }).filter(function (x) { return x.prix > 0 && x.km !== null && x.km >= 0; });
+  }
+  function tauxKm(ventes) {
+    if (ventes.length < 4) return { taux: TAUX_KM_DEFAUT, source: 'défaut' };
+    var n = ventes.length, mx = 0, my = 0; ventes.forEach(function (v) { mx += v.km; my += v.prix; }); mx /= n; my /= n;
+    var sxx = 0, sxy = 0; ventes.forEach(function (v) { sxx += (v.km - mx) * (v.km - mx); sxy += (v.km - mx) * (v.prix - my); });
+    var etendue = Math.max.apply(null, ventes.map(function (v) { return v.km; })) - Math.min.apply(null, ventes.map(function (v) { return v.km; }));
+    if (!sxx || etendue < 30000 || sxy >= 0) return { taux: TAUX_KM_DEFAUT, source: 'défaut' };
+    return { taux: Math.max(TAUX_KM_MIN, Math.min(TAUX_KM_MAX, -sxy / sxx)), source: 'ventes' };
+  }
+  function plusProche(vin, kmEv, ol) {
+    var d = DETAILS[vin]; if (!d || d === 'attente') return null;
+    var ventes = ventesDe(d); if (!ventes.length) return null;
+    var p = ventes.slice().sort(function (a, b) { return Math.abs(a.km - kmEv) - Math.abs(b.km - kmEv); })[0];
+    var t = tauxKm(ventes), aj = (p.km - kmEv) * t.taux, v = p.prix + aj;
+    var haut = nombre(ol && ol.pdsf); haut = haut && haut > p.prix ? haut : p.prix * 2;
+    v = Math.max(p.prix * 0.25, Math.min(haut, v));
+    return { valeur: Math.round(v), vente: p, taux: t.taux, tauxSource: t.source, ajustement: Math.round(v - p.prix), n: ventes.length };
+  }
+  function demanderDetail(vin) {
+    if (DETAILS[vin]) return;
+    DETAILS[vin] = 'attente'; DETAIL_FILE.push(vin); pomperDetails();
+  }
+  function pomperDetails() {
+    while (DETAIL_ACTIFS < 3 && DETAIL_FILE.length) {
+      var vin = DETAIL_FILE.shift(); DETAIL_ACTIFS++;
+      (function (vin) {
+        AMX.get({ openlaneVin: vin }, { essais: 1, discret: true }).then(function (r) { DETAILS[vin] = (r && r.detail) || { ventes: null }; }, function () { DETAILS[vin] = { ventes: null }; })
+          .then(function () { DETAIL_ACTIFS--; pomperDetails(); if (!DETAIL_TIC) DETAIL_TIC = setTimeout(function () { DETAIL_TIC = null; document.dispatchEvent(new CustomEvent('amx:openlane')); }, 600); });
+      })(vin);
+    }
+  }
   var PERIODES = [['30', '30 derniers jours'], ['90', '90 derniers jours'], ['180', '6 derniers mois'], ['annee', 'Cette année'], ['tout', 'Toutes les dates'], ['dates', 'Choisir les dates…']];
   var BASES = [['interne', 'Valeur de l\'évaluateur'], ['client', 'Valeur offerte au client']];
   var ETATS = [['', 'Tous les statuts'], ['repris', 'Repris'], ['perdu', 'Perdus'], ['cours', 'En cours']];
@@ -161,7 +201,7 @@
   function calcul(r, base) {
     var vin = String(r.vin || '').toUpperCase();
     var ol = AMX.openlane && AMX.openlane.valeur(vin);
-    var olv = null, olSource = '';
+    var olv = null, olSource = '', proche = null;
     if (ol && ol.luLe) {
       /* 10 déc. (Prius 2017 de BMW) : le km compte, mais pas en ligne droite. 1) La prévision d'OpenLane, calculée pour le
          km de l'évaluation (lue à ± 5 000 km). 2) Sinon la moyenne des ventes ramenée au km, l'ajustement plafonné à
@@ -173,7 +213,12 @@
       if (kmEv !== null && kmEv < 100) kmEv = null;
       if (kmEv === null && !(r.km === null || r.km === undefined || r.km === '')) { olSource = 'km inconnu'; }
       else if (prev !== null && prev > 0 && (kmEv === null || (kmLu !== null && Math.abs(kmLu - kmEv) <= 5000))) { olv = prev; olSource = 'prévision au km'; }
-      else if (moy !== null && moy > 0 && kmEv !== null && kmMoy !== null && Math.abs(kmMoy - kmEv) > KM_LOIN && Math.abs(kmMoy - kmEv) > kmEv * 0.6) { olSource = 'km loin'; }
+      else if (moy !== null && moy > 0 && kmEv !== null && kmMoy !== null && Math.abs(kmMoy - kmEv) > KM_LOIN && Math.abs(kmMoy - kmEv) > kmEv * 0.6) {
+        var pp = plusProche(vin, kmEv, ol);
+        if (pp) { olv = pp.valeur; olSource = 'plus proche au km'; proche = pp; }
+        else if (DETAILS[vin] && DETAILS[vin] !== 'attente') olSource = 'km loin';
+        else { olSource = 'km loin'; demanderDetail(vin); }
+      }
       else if (moy !== null && moy > 0) {
         var aj = kmEv === null ? null : AMX.openlane.ajuste(ol, kmEv);
         if (aj !== null) {
@@ -188,7 +233,7 @@
     var interne = nombre(r.prixPaye), client = r.suivi ? nombre(r.suivi.valeurClient) : null;
     var val = base === 'client' ? client : interne;
     var ecart = (val !== null && olv !== null && olv > 0) ? val - olv : null;
-    return { r: r, vin: vin, ol: ol, olv: olv, olSource: olSource, kmLoin: olSource === 'km loin', kmInconnu: olSource === 'km inconnu', nVentes: ol ? nombre(ol.nVentes) : null, interne: interne, client: client, val: val, ecart: ecart,
+    return { r: r, vin: vin, ol: ol, olv: olv, olSource: olSource, proche: proche, kmLoin: olSource === 'km loin', kmInconnu: olSource === 'km inconnu', nVentes: ol ? nombre(ol.nVentes) : null, interne: interne, client: client, val: val, ecart: ecart,
       pct: ecart === null ? null : ecart / olv * 100, lu: !!(ol && ol.luLe), sansVentes: !!(ol && ol.luLe && olv === null && !olSource) };
   }
   function ton(x) { return x.pct === null ? '' : (x.pct > SEUIL_PCT ? 'rouge' : (x.pct < -SEUIL_PCT ? 'vert' : 'neutre')); }
@@ -406,8 +451,14 @@
     var tb = h('tbody'), max = 400;
     liste.slice(0, max).forEach(function (x) {
       var r = x.r, s = (AMX.evalListes && AMX.evalListes.statuts || []).filter(function (z) { return z[0] === st(r); })[0];
-      var olCell = x.olv !== null ? [h('div', { text: argent(x.olv) }), h('div.mini', { text: (x.nVentes || 0) + ' ventes · ' + x.olSource + (x.ol && nombre(x.ol.kmMoy) ? ' · ventes à ' + Math.round(nombre(x.ol.kmMoy) / 1000) + ' k km en moy.' : ''), title: 'Prévision OpenLane au km de l\'évaluation : ' + (x.ol && x.ol.prevision ? argent(nombre(x.ol.prevision)) : '—') + ' · moyenne des ventes : ' + (x.ol && x.ol.prixMoy ? argent(nombre(x.ol.prixMoy)) : '—') + ' (' + (x.ol && x.ol.prixMin ? argent(nombre(x.ol.prixMin)) : '—') + ' à ' + (x.ol && x.ol.prixMax ? argent(nombre(x.ol.prixMax)) : '—') + ')' })]
-        : x.kmLoin ? [h('span.doux', { text: 'à relire au km', title: 'Les ventes OpenLane (' + Math.round(nombre(x.ol.kmMoy) / 1000) + ' k km en moy.) sont trop loin du km de l\'évaluation pour comparer. Relire OpenLane donne la prévision à ce km.' }), h('div.mini', { text: 'ventes à ' + Math.round(nombre(x.ol.kmMoy) / 1000) + ' k km en moy.' })]
+      var kmK = function (n) { return Math.round(n / 1000).toLocaleString('fr-CA') + ' k km'; };
+      if (x.proche) {
+        var pr = x.proche, txtP = 'vente la plus proche : ' + argent(pr.vente.prix) + ' à ' + kmK(pr.vente.km) + ' · ' + signe(pr.ajustement) + ' (' + pr.taux.toFixed(2).replace('.', ',') + ' $/km)';
+        var titP = 'Les ventes OpenLane sont loin du km de l\'évaluation (' + kmK(nombre(x.ol.kmMoy)) + ' en moy.). Valeur = la vente la plus proche en km (' + argent(pr.vente.prix) + ', ' + kmK(pr.vente.km) + (pr.vente.date ? ', ' + String(pr.vente.date).slice(0, 10) : '') + ') ' + (pr.ajustement >= 0 ? 'plus une appréciation' : 'moins une dépréciation') + ' de ' + pr.taux.toFixed(2).replace('.', ',') + ' $ par km d\'écart (' + (pr.tauxSource === 'ventes' ? 'pente tirée des ' + pr.n + ' ventes' : 'taux par défaut') + '). À prendre avec prudence.';
+        x.olCellPerso = [h('div', { text: argent(x.olv) }), h('div.mini', { text: txtP, title: titP })];
+      }
+      var olCell = x.olCellPerso ? x.olCellPerso : x.olv !== null ? [h('div', { text: argent(x.olv) }), h('div.mini', { text: (x.nVentes || 0) + ' ventes · ' + x.olSource + (x.ol && nombre(x.ol.kmMoy) ? ' · ventes à ' + Math.round(nombre(x.ol.kmMoy) / 1000) + ' k km en moy.' : ''), title: 'Prévision OpenLane au km de l\'évaluation : ' + (x.ol && x.ol.prevision ? argent(nombre(x.ol.prevision)) : '—') + ' · moyenne des ventes : ' + (x.ol && x.ol.prixMoy ? argent(nombre(x.ol.prixMoy)) : '—') + ' (' + (x.ol && x.ol.prixMin ? argent(nombre(x.ol.prixMin)) : '—') + ' à ' + (x.ol && x.ol.prixMax ? argent(nombre(x.ol.prixMax)) : '—') + ')' })]
+        : x.kmLoin ? [h('span.doux', { text: DETAILS[x.vin] === 'attente' ? 'calcul au km en cours…' : 'à relire au km', title: 'Les ventes OpenLane (' + Math.round(nombre(x.ol.kmMoy) / 1000) + ' k km en moy.) sont trop loin du km de l\'évaluation pour comparer. Relire OpenLane donne la prévision à ce km.' }), h('div.mini', { text: 'ventes à ' + Math.round(nombre(x.ol.kmMoy) / 1000) + ' k km en moy.' })]
         : x.kmInconnu ? [h('span.doux', { text: 'km pas inscrit' })]
         : [h('span.doux', { text: x.sansVentes ? 'aucune vente comparable' : (vinOk(x.vin) ? 'pas encore lu' : 'NIV incomplet') })];
       var tr = h('tr.evo-ligne.' + (ton(x) || 'aucun'), { title: 'Ouvrir l\'évaluation' }, [

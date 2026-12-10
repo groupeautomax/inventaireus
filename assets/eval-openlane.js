@@ -31,7 +31,18 @@
   /** Prévision de la valeur OpenLane dans N jours (30, 60, 90) : 1er mois = variation du marché publiée (CBB), mois suivants =
       notre modèle (dépréciation du genre + saison, Marché par région). Sans l'un, l'autre fait tous les mois.
       écart = notre valeur − valeur prévue (ce qu'on aurait donné de trop ou de moins à ce moment-là). */
-  var HORIZONS = [30, 60, 90];
+  /* 10 déc. (Maxime) : les 4 mois qui suivent le mois courant (en décembre : janvier, février, mars, avril) ; la valeur prévue
+     est celle de la fin de chaque mois. */
+  var MOIS_NOMS = ['Janvier', 'Février', 'Mars', 'Avril', 'Mai', 'Juin', 'Juillet', 'Août', 'Septembre', 'Octobre', 'Novembre', 'Décembre'];
+  function horizons() {
+    var auj = new Date(), out = [];
+    for (var k = 1; k <= 4; k++) {
+      var fin = new Date(auj.getFullYear(), auj.getMonth() + k + 1, 0);
+      out.push({ nom: MOIS_NOMS[fin.getMonth()], annee: fin.getFullYear(), jours: Math.max(1, Math.round((fin - auj) / 86400000)), fin: fin });
+    }
+    return out;
+  }
+  var HORIZONS = horizons();
   function prevision(x, jours) {
     if (x.olv === null || !(x.olv > 0)) return null;
     var mr = AMX.marcheRegion, d = mr && mr.enCache && mr.enCache(), seg = null;
@@ -349,8 +360,8 @@
         h('td.num', { text: argent(x.interne) }),
         h('td.num', { text: argent(x.client) }),
         h('td.num', olCell),
-        HORIZONS.map(function (n) { var p = prevision(x, n); if (!p) return h('td.num', [h('span.doux', { text: '—' })]);
-          var t = 'OpenLane prévu dans ' + n + ' jours : ' + argent(p.valeur) + ' (' + pct(p.pct) + ', ' + p.texte + ')' + (p.ecart === null ? '' : '. Écart avec notre valeur : ' + signe(p.ecart) + ' (' + pct(p.ecartPct) + ')');
+        HORIZONS.map(function (m) { var n = m.jours, p = prevision(x, n); if (!p) return h('td.num', [h('span.doux', { text: '—' })]);
+          var t = 'OpenLane prévu à la fin de ' + m.nom.toLowerCase() + ' ' + m.annee + ' (' + n + ' jours) : ' + argent(p.valeur) + ' (' + pct(p.pct) + ', ' + p.texte + ')' + (p.ecart === null ? '' : '. Écart avec notre valeur : ' + signe(p.ecart) + ' (' + pct(p.ecartPct) + ')');
           return h('td.num.evo-ecart.' + (p.ecartPct === null ? 'neutre' : p.ecartPct > SEUIL_PCT ? 'rouge' : p.ecartPct < -SEUIL_PCT ? 'vert' : 'neutre'), { title: t }, p.ecart === null ? [h('div', { text: argent(p.valeur) })] : [h('div', { text: signe(p.ecart) }), h('div.mini', { text: argent(p.valeur) })]); }),
         h('td.num.evo-ecart.' + (ton(x) || 'neutre'), x.ecart === null ? [h('span.doux', { text: '—' })] : [h('div', { text: signe(x.ecart) }), h('div.mini', { text: pct(x.pct) })])
       ]);
@@ -363,11 +374,11 @@
     var lb = this.f.base === 'client' ? 'client' : 'évaluateur';
     this.elCorps.appendChild(h('div.carte.evo-liste', [
       h('div.evo-defile', [h('table.evo-table.evo-grande', [h('thead', [h('tr', [h('th', { text: 'Date' }), h('th', { text: 'Véhicule' }), h('th', { text: 'Évaluateur · client' }),
-        h('th.num', { text: 'Évaluateur' }), h('th.num', { text: 'Offert au client' }), h('th.num', { text: 'OpenLane' }), HORIZONS.map(function (n) { return h('th.num', { text: 'Écart à ' + n + ' j', title: 'Notre valeur moins la valeur OpenLane prévue dans ' + n + ' jours (la valeur prévue est sous l\'écart)' }); }), h('th.num', { text: 'Écart (' + lb + ')' })])]), tb])]),
+        h('th.num', { text: 'Évaluateur' }), h('th.num', { text: 'Offert au client' }), h('th.num', { text: 'OpenLane' }), HORIZONS.map(function (m) { return h('th.num', { text: m.nom, title: 'Notre valeur moins la valeur OpenLane prévue à la fin de ' + m.nom.toLowerCase() + ' ' + m.annee + ' (la valeur prévue est sous l\'écart)' }); }), h('th.num', { text: 'Écart (' + lb + ')' })])]), tb])]),
       liste.length > max ? h('p.doux', { text: 'Les ' + max + ' premières sur ' + liste.length + ' — exportez pour tout voir.' }) : null,
       !liste.length ? h('div.vide', { text: 'Aucune évaluation pour ces filtres.' }) : null
     ]));
-    this.elCorps.appendChild(h('p.doux.evo-note', { text: 'OpenLane = la prévision d\'OpenLane calculée pour le km de l\'évaluation ; sans prévision, la moyenne des ventes à l\'encan du même modèle (90 jours, même version si possible) ramenée au km, sans dépasser ± 20 % ni sortir des ventes vues. Une évaluation au-dessus d\'OpenLane de plus de ' + SEUIL_PCT + ' % est en rouge : on a donné plus que ce que le véhicule vaut au gros. Écart à 30, 60 et 90 jours = notre valeur moins la valeur OpenLane prévue à ce moment-là (en petit) : variation des valeurs de gros publiée par Canadian Black Book pour le premier mois, puis la dépréciation du genre et la saison tirées de nos évaluations et des ventes à l\'encan (Marché par région) pour les mois suivants. Une seule ligne par NIV : la plus récente, ScanAutomax ou Torque (valeur interne de Torque = valeur de l\'évaluateur).' }));
+    this.elCorps.appendChild(h('p.doux.evo-note', { text: 'OpenLane = la prévision d\'OpenLane calculée pour le km de l\'évaluation ; sans prévision, la moyenne des ventes à l\'encan du même modèle (90 jours, même version si possible) ramenée au km, sans dépasser ± 20 % ni sortir des ventes vues. Une évaluation au-dessus d\'OpenLane de plus de ' + SEUIL_PCT + ' % est en rouge : on a donné plus que ce que le véhicule vaut au gros. Les quatre colonnes des mois qui viennent = notre valeur moins la valeur OpenLane prévue à la fin de ce mois (en petit) : variation des valeurs de gros publiée par Canadian Black Book pour le premier mois, puis la dépréciation du genre et la saison tirées de nos évaluations et des ventes à l\'encan (Marché par région) pour les mois suivants. Une seule ligne par NIV : la plus récente, ScanAutomax ou Torque (valeur interne de Torque = valeur de l\'évaluateur).' }));
   };
   function moisTexte(k) { var m = /^(\d{4})-(\d{2})$/.exec(k); if (!m) return k || '—'; return ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'][Number(m[2]) - 1] + ' ' + m[1]; }
 
@@ -457,9 +468,11 @@
     var self = this, liste = this.lignes().filter(function (x) { return self.garde(x); });
     var rows = liste.map(function (x) {
       var r = x.r;
-      return { 'Date': r.dateMaj ? AMX.fmtDate(r.dateMaj) : '', 'Source': r.source === 'torque' ? 'Torque' : 'ScanAutomax', 'Genre': genreDe(r, self.ctxGenre) === 'wholesale' ? 'Wholesale' : 'Détail', 'Concession': AMX.CONCESSIONS_TOUTES[concessionDe(r)] || '', 'NIV': x.vin, 'Année': r.annee, 'Marque': r.marque, 'Modèle': r.modele, 'Version': r.version, 'KM': nombre(r.km),
+      var o = { 'Date': r.dateMaj ? AMX.fmtDate(r.dateMaj) : '', 'Source': r.source === 'torque' ? 'Torque' : 'ScanAutomax', 'Genre': genreDe(r, self.ctxGenre) === 'wholesale' ? 'Wholesale' : 'Détail', 'Concession': AMX.CONCESSIONS_TOUTES[concessionDe(r)] || '', 'NIV': x.vin, 'Année': r.annee, 'Marque': r.marque, 'Modèle': r.modele, 'Version': r.version, 'KM': nombre(r.km),
         'Évaluateur': evaluateur(r), 'Client': (r.suivi && r.suivi.client) || '', 'Statut': st(r), 'Valeur de l\'évaluateur': x.interne, 'Valeur offerte au client': x.client,
-        'OpenLane (au km)': x.olv, 'Source OpenLane': x.olSource, 'Km évaluation': nombre(x.r.km), 'Km moyen des ventes': x.ol ? nombre(x.ol.kmMoy) : null, 'Ventes OpenLane': x.nVentes, 'OpenLane dans 30 j': (prevision(x, 30) || {}).valeur, 'Écart à 30 j': (prevision(x, 30) || {}).ecart, 'OpenLane dans 60 j': (prevision(x, 60) || {}).valeur, 'Écart à 60 j': (prevision(x, 60) || {}).ecart, 'OpenLane dans 90 j': (prevision(x, 90) || {}).valeur, 'Écart à 90 j': (prevision(x, 90) || {}).ecart, 'Écart $': x.ecart === null ? null : Math.round(x.ecart), 'Écart %': x.pct === null ? null : Math.round(x.pct * 10) / 10 };
+        'OpenLane (au km)': x.olv, 'Source OpenLane': x.olSource, 'Km évaluation': nombre(x.r.km), 'Km moyen des ventes': x.ol ? nombre(x.ol.kmMoy) : null, 'Ventes OpenLane': x.nVentes, 'Écart $': x.ecart === null ? null : Math.round(x.ecart), 'Écart %': x.pct === null ? null : Math.round(x.pct * 10) / 10 };
+      HORIZONS.forEach(function (m) { var p = prevision(x, m.jours) || {}; var lib = m.nom + ' ' + m.annee; o['OpenLane fin ' + lib] = p.valeur === undefined ? null : p.valeur; o['Écart fin ' + lib] = p.ecart === undefined ? null : p.ecart; });
+      return o;
     });
     var wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'Comparaison OpenLane');

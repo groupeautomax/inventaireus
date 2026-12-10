@@ -16,6 +16,7 @@
   'use strict';
   var h = AMX.h;
   var SEUIL_PCT = 5;
+  var KM_LOIN = 40000;   // 10 déc. : sans prévision, des ventes à plus de 40 000 km (et 60 %) du km de l'évaluation ne comparent pas
   var PERIODES = [['30', '30 derniers jours'], ['90', '90 derniers jours'], ['180', '6 derniers mois'], ['annee', 'Cette année'], ['tout', 'Toutes les dates']];
   var BASES = [['interne', 'Valeur de l\'évaluateur'], ['client', 'Valeur offerte au client']];
   var ETATS = [['', 'Tous les statuts'], ['repris', 'Repris'], ['perdu', 'Perdus'], ['cours', 'En cours']];
@@ -66,8 +67,14 @@
       /* 10 déc. (Prius 2017 de BMW) : le km compte, mais pas en ligne droite. 1) La prévision d'OpenLane, calculée pour le
          km de l'évaluation (lue à ± 5 000 km). 2) Sinon la moyenne des ventes ramenée au km, l'ajustement plafonné à
          ± 20 % de la moyenne et le résultat gardé entre la plus basse et la plus haute vente. 3) Sinon la moyenne. */
-      var kmEv = nombre(r.km), prev = nombre(ol.prevision), kmLu = nombre(ol.km), moy = nombre(ol.prixMoy);
-      if (prev !== null && prev > 0 && (kmEv === null || (kmLu !== null && Math.abs(kmLu - kmEv) <= 5000))) { olv = prev; olSource = 'prévision au km'; }
+      var kmEv = nombre(r.km), prev = nombre(ol.prevision), kmLu = nombre(ol.km), moy = nombre(ol.prixMoy), kmMoy = nombre(ol.kmMoy);
+      /* 10 déc. (Maxime, Hyundai : « les très bas km ont une trop grosse disparité ») : un km de 0 = km pas inscrit ;
+         sans prévision au km, des ventes faites loin du km de l'évaluation (Kona EV à 16 000 km comparé à des ventes à
+         157 000 km) ne valent pas comme comparable : pas d'écart, « à relire au km » — une relecture donne la prévision. */
+      if (kmEv !== null && kmEv < 100) kmEv = null;
+      if (kmEv === null && !(r.km === null || r.km === undefined || r.km === '')) { olSource = 'km inconnu'; }
+      else if (prev !== null && prev > 0 && (kmEv === null || (kmLu !== null && Math.abs(kmLu - kmEv) <= 5000))) { olv = prev; olSource = 'prévision au km'; }
+      else if (moy !== null && moy > 0 && kmEv !== null && kmMoy !== null && Math.abs(kmMoy - kmEv) > KM_LOIN && Math.abs(kmMoy - kmEv) > kmEv * 0.6) { olSource = 'km loin'; }
       else if (moy !== null && moy > 0) {
         var aj = kmEv === null ? null : AMX.openlane.ajuste(ol, kmEv);
         if (aj !== null) {
@@ -82,8 +89,8 @@
     var interne = nombre(r.prixPaye), client = r.suivi ? nombre(r.suivi.valeurClient) : null;
     var val = base === 'client' ? client : interne;
     var ecart = (val !== null && olv !== null && olv > 0) ? val - olv : null;
-    return { r: r, vin: vin, ol: ol, olv: olv, olSource: olSource, nVentes: ol ? nombre(ol.nVentes) : null, interne: interne, client: client, val: val, ecart: ecart,
-      pct: ecart === null ? null : ecart / olv * 100, lu: !!(ol && ol.luLe), sansVentes: !!(ol && ol.luLe && olv === null) };
+    return { r: r, vin: vin, ol: ol, olv: olv, olSource: olSource, kmLoin: olSource === 'km loin', kmInconnu: olSource === 'km inconnu', nVentes: ol ? nombre(ol.nVentes) : null, interne: interne, client: client, val: val, ecart: ecart,
+      pct: ecart === null ? null : ecart / olv * 100, lu: !!(ol && ol.luLe), sansVentes: !!(ol && ol.luLe && olv === null && !olSource) };
   }
   function ton(x) { return x.pct === null ? '' : (x.pct > SEUIL_PCT ? 'rouge' : (x.pct < -SEUIL_PCT ? 'vert' : 'neutre')); }
 
@@ -144,6 +151,7 @@
     this.btnLire = h('button.btn.primaire', { type: 'button', text: 'Lire OpenLane', onclick: function () { self.lireOpenlane(); } });
     var menu = AMX.menuActions([
       { texte: 'Rafraîchir', action: function () { self.charger(true); } },
+      { texte: 'Relire OpenLane par date d\'évaluation…', action: function () { self.relireParDate(); } },
       { texte: 'Exporter Excel', action: function () { self.exporter(); } },
       { texte: 'Toutes les évaluations', action: function () { AMX.aller('inventaire', 'evaluations', { vue: 'liste' }); } }
     ]);
@@ -171,7 +179,7 @@
   Vue.prototype.garde = function (x, sauf) {
     var r = x.r, f = this.f;
     if (this.concession && concessionDe(r) !== this.concession) return false;
-    var t = new Date(r.dateMaj).getTime(); if (!isNaN(t) && t < debut(f.periode)) return false;
+    var t = new Date(r.dateMaj).getTime(); if (sauf !== 'periode' && !isNaN(t) && t < debut(f.periode)) return false;
     if (r.source !== 'torque' && r.statut === 'auto' && !(r.suivi && r.suivi.client)) return false;
     if (f.genre && genreDe(r, this.ctxGenre) !== f.genre) return false;
     if (f.source === 'scan' && r.source === 'torque') return false;
@@ -186,6 +194,7 @@
       if (f.quoi === 'dessus' && !(x.pct !== null && x.pct > SEUIL_PCT)) return false;
       if (f.quoi === 'dessous' && !(x.pct !== null && x.pct < -SEUIL_PCT)) return false;
       if (f.quoi === 'aLire' && (x.lu || !vinOk(x.vin))) return false;
+      if (f.quoi === 'kmLoin' && !x.kmLoin) return false;
       if (f.quoi === 'sansVal' && !(x.lu && x.val === null)) return false;
     }
     if (this.recherche && !AMX.correspond([r.vin, vehicule(r), r.version, r.suivi && r.suivi.client, r.suivi && r.suivi.conseiller, evaluateur(r)], this.recherche)) return false;
@@ -220,14 +229,15 @@
     var liste = avant.filter(function (x) { return self.garde(x); });
     var comp = avant.filter(function (x) { return x.ecart !== null; });
     var aLire = avant.filter(function (x) { return !x.lu && vinOk(x.vin); });
-    this.aLire = aLire;
+    var kmLoin = avant.filter(function (x) { return x.kmLoin; });
+    this.aLire = aLire; this.avant = avant;
     var tl = AMX.taches.get('evalOpenlane');
     this.btnLire.textContent = tl ? 'Arrêter la lecture (' + tl.faits + ' / ' + tl.total + ')' : 'Lire OpenLane (' + aLire.length + ')';
     this.btnLire.disabled = !tl && !aLire.length;
     var lbBase = this.f.base === 'client' ? 'valeur offerte au client' : 'valeur de l\'évaluateur';
     this.elSous.textContent = 'Votre ' + lbBase + ' comparée à la valeur OpenLane au km de l\'évaluation.';
 
-    var noms = { '': 'Toutes', compare: 'Comparées', dessus: 'Au-dessus d\'OpenLane', dessous: 'Sous OpenLane', aLire: 'OpenLane à lire', sansVal: 'Sans valeur' };
+    var noms = { '': 'Toutes', compare: 'Comparées', dessus: 'Au-dessus d\'OpenLane', dessous: 'Sous OpenLane', aLire: 'OpenLane à lire', sansVal: 'Sans valeur', kmLoin: 'À relire au km' };
     AMX.porteeChiffres(this.elPortee, { n: liste.length, unite: ['évaluation', 'évaluations'], contexte: (PERIODES.filter(function (p) { return p[0] === self.f.periode; })[0] || [])[1],
       filtres: [this.f.quoi ? noms[this.f.quoi] : '', this.f.evaluateur, this.recherche ? '« ' + this.recherche + ' »' : ''].filter(Boolean),
       effacer: function () { self.f.quoi = ''; self.f.evaluateur = ''; self.recherche = ''; self.inRech.value = ''; self.rendre(); } });
@@ -248,7 +258,8 @@
       tuile(null, 'Écart moyen', moyPct === null ? '—' : pct(moyPct), comp.length ? 'moyenne ' + signe(somme / comp.length) + ' par véhicule' : 'aucune comparaison', moyPct === null ? '' : (moyPct > SEUIL_PCT ? 'rouge' : (moyPct < -SEUIL_PCT ? 'vert' : ''))),
       tuile('dessus', 'Au-dessus d\'OpenLane', String(dessus.length), 'plus de ' + SEUIL_PCT + ' % au-dessus', dessus.length ? 'rouge' : ''),
       tuile('dessous', 'Sous OpenLane', String(dessous.length), 'plus de ' + SEUIL_PCT + ' % en dessous', 'vert'),
-      tuile('aLire', 'OpenLane à lire', String(aLire.length), 'jamais lus chez OpenLane', aLire.length ? 'ambre' : '')
+      tuile('aLire', 'OpenLane à lire', String(aLire.length), 'jamais lus chez OpenLane', aLire.length ? 'ambre' : ''),
+      tuile('kmLoin', 'À relire au km', String(kmLoin.length), 'ventes OpenLane loin du km : pas comparées', kmLoin.length ? 'ambre' : '')
     ]));
 
     /* Tableaux de variations */
@@ -281,6 +292,8 @@
     liste.slice(0, max).forEach(function (x) {
       var r = x.r, s = (AMX.evalListes && AMX.evalListes.statuts || []).filter(function (z) { return z[0] === st(r); })[0];
       var olCell = x.olv !== null ? [h('div', { text: argent(x.olv) }), h('div.mini', { text: (x.nVentes || 0) + ' ventes · ' + x.olSource + (x.ol && nombre(x.ol.kmMoy) ? ' · ventes à ' + Math.round(nombre(x.ol.kmMoy) / 1000) + ' k km en moy.' : ''), title: 'Prévision OpenLane au km de l\'évaluation : ' + (x.ol && x.ol.prevision ? argent(nombre(x.ol.prevision)) : '—') + ' · moyenne des ventes : ' + (x.ol && x.ol.prixMoy ? argent(nombre(x.ol.prixMoy)) : '—') + ' (' + (x.ol && x.ol.prixMin ? argent(nombre(x.ol.prixMin)) : '—') + ' à ' + (x.ol && x.ol.prixMax ? argent(nombre(x.ol.prixMax)) : '—') + ')' })]
+        : x.kmLoin ? [h('span.doux', { text: 'à relire au km', title: 'Les ventes OpenLane (' + Math.round(nombre(x.ol.kmMoy) / 1000) + ' k km en moy.) sont trop loin du km de l\'évaluation pour comparer. Relire OpenLane donne la prévision à ce km.' }), h('div.mini', { text: 'ventes à ' + Math.round(nombre(x.ol.kmMoy) / 1000) + ' k km en moy.' })]
+        : x.kmInconnu ? [h('span.doux', { text: 'km pas inscrit' })]
         : [h('span.doux', { text: x.sansVentes ? 'aucune vente comparable' : (vinOk(x.vin) ? 'pas encore lu' : 'NIV incomplet') })];
       var tr = h('tr.evo-ligne.' + (ton(x) || 'aucun'), { title: 'Ouvrir l\'évaluation' }, [
         h('td', [h('div', { text: r.dateMaj ? AMX.fmtDate(r.dateMaj) : '' }), r.source === 'torque' ? h('span.badge.sans-point.gris', { text: 'Torque' }) : null]),
@@ -317,6 +330,40 @@
     lireEnFond(file);
     this.rendre();
   };
+  /* 10 déc. (Maxime : « relire OpenLane selon certaines dates d'évaluation, on n'a pas besoin de relire 2024 ») :
+     relit en direct (prévision au km de l'évaluation) les évaluations faites entre deux dates, avec les autres filtres de la page. */
+  Vue.prototype.relireParDate = function () {
+    var self = this;
+    if (AMX.taches.get('evalOpenlane')) { AMX.toast('Une lecture OpenLane est déjà en cours (bande en bas à gauche).', 'attention'); return; }
+    var an = new Date().getFullYear(), auj = new Date().toISOString().slice(0, 10);
+    var du = h('input.saisie', { type: 'date', value: an + '-01-01' }), au = h('input.saisie', { type: 'date', value: auj });
+    var seul = h('input', { type: 'checkbox', checked: true });
+    var info = h('p.doux');
+    function liste() {
+      var d0 = du.value ? new Date(du.value + 'T00:00:00').getTime() : 0, d1 = au.value ? new Date(au.value + 'T23:59:59').getTime() : Date.now();
+      return (self.lignes ? self.lignes() : []).filter(function (x) {
+        if (!vinOk(x.vin) || !self.garde(x, 'periode')) return false;
+        var t = new Date(x.r.dateMaj).getTime(); if (isNaN(t) || t < d0 || t > d1) return false;
+        if (seul.checked && x.olSource === 'prévision au km') return false;
+        return true;
+      });
+    }
+    function maj() { var n = liste().length; info.textContent = n + ' évaluation' + (n > 1 ? 's' : '') + ' à relire chez OpenLane (3 à la fois, la lecture continue si vous changez de page).'; }
+    [du, au, seul].forEach(function (e) { e.addEventListener('change', maj); });
+    maj();
+    AMX.modale({ titre: 'Relire OpenLane par date d\'évaluation', corps: h('div', [
+      h('div', { style: { display: 'flex', gap: '12px', flexWrap: 'wrap' } }, [h('label.champ', [h('span', { text: 'Évaluées du' }), du]), h('label.champ', [h('span', { text: 'au' }), au])]),
+      h('label.case', [seul, h('span', { text: 'Seulement celles qui n\'ont pas déjà la prévision OpenLane à leur km' })]),
+      h('p.doux', { text: 'Les autres filtres de la page (concession, détail / wholesale, source, statut, évaluateur) s\'appliquent.' }),
+      info]),
+      boutons: [{ texte: 'Annuler' }, { texte: 'Relire', primaire: true, action: function (fermer) {
+        var l = liste(); if (!l.length) { AMX.toast('Aucune évaluation à relire pour ces dates.', 'attention'); return; }
+        fermer();
+        lireEnFond(l.map(function (x) { return { vin: x.vin, km: nombre(x.r.km), cie: AMX.CONCESSION_COMPAGNIE[concessionDe(x.r)] || '', forcer: true }; }));
+        self.rendre();
+      } }] });
+  };
+
   /* 10 déc. : la lecture vit hors de la page (AMX.taches) — elle continue quand on change de page. */
   function lireEnFond(file) {
     var t = AMX.taches.lancer('evalOpenlane', { titre: 'Comparaison OpenLane — lecture des valeurs', total: file.length, page: '#/inventaire/evaluations?vue=openlane' });
@@ -325,7 +372,7 @@
     function suivant() {
       if (t.arret || !file.length) return Promise.resolve();
       var x = file.shift();
-      return AMX.openlane.direct(x.vin, x.km, { source: 'evaluation', compagnie: x.cie }).then(function (r) {
+      return AMX.openlane.direct(x.vin, x.km, { source: 'evaluation', compagnie: x.cie, forcer: !!x.forcer }).then(function (r) {
         if (r && r.nonConnecte) { t.arret = true; nonConnecte = true; return; }
         if (r && r.ok && r.valeur && (r.valeur.prixMoy || r.valeur.prevision)) avec++;
       }, function () { erreurs++; }).then(function () { t.faits++; t.detail = avec + ' avec des ventes'; AMX.taches.maj(t); return suivant(); });

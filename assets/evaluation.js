@@ -79,6 +79,13 @@
   AMX.tauxKmAuto = tauxKmAuto;
   'use strict';
   var h = AMX.h, I = AMX.icones;
+  /* 10 déc. : la page d'où l'on vient (liste des évaluations terminées, tableau, Accueil…), pour le bouton Retour. */
+  window.addEventListener('hashchange', function (e) {
+    try {
+      var vieux = String(e.oldURL || '').split('#')[1], neuf = String(e.newURL || '').split('#')[1] || '';
+      if (vieux && /vue=evaluation(&|$)/.test(neuf) && !/vue=evaluation(&|$)/.test(vieux)) AMX.memo.ecrire('eval_retour', '#' + vieux);
+    } catch (x) {}
+  });
 
   var URL_NHTSA = 'https://vpic.nhtsa.dot.gov/api/vehicles/DecodeVINValuesBatch/';
   var URL_TORQUE = 'https://dealer.torquemanagement.ca/vehicle-management/evaluations/list';
@@ -372,6 +379,7 @@
       '.eval-page .carte-entete .titre p { margin: 2px 0 0; font-size: 12px; color: var(--encre-3); }',
       '.eval-page .carte-entete .droite { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }',
       '.eval-page .entete-page { margin-bottom: 10px; }',
+      '.eval-retour { margin: 0 0 6px -6px; font-size: 15px; } .eval-avis-fil { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; } .eval-avis-m { border: 1px solid var(--trait); border-radius: 10px; padding: 9px 12px; background: var(--fond); } .eval-avis-m.demande { background: #EEF4FF; } .eval-avis-m .qui { font-weight: 600; font-size: 14px; } .eval-avis-m .quand { color: var(--encre-3); font-size: 12px; margin-left: 6px; } .eval-avis-m .txt { margin-top: 4px; white-space: pre-wrap; font-size: 15px; } .eval-avis-m .env { color: var(--encre-3); font-size: 12px; margin-top: 4px; } .eval-avis-ecrire textarea { width: 100%; min-height: 70px; } .eval-avis-pers { max-height: 300px; overflow: auto; display: flex; flex-direction: column; gap: 4px; } .eval-avis-pers label { display: flex; gap: 8px; align-items: center; font-size: 15px; padding: 4px 2px; } .eval-avis-pers .r { color: var(--encre-3); font-size: 13px; }',
       '.eval-sauvegarde { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 6px; font-size: 12px; }',
       '.eval-sauvegarde .puce.gris { background: var(--gris-bg); color: var(--encre-2); }',
       '.eval-page .btn.ok { border-color: var(--vert); color: var(--vert); background: var(--vert-clair); }',
@@ -838,6 +846,7 @@
     this.rendreRapide();
     var vin = this.vinPourSauvegarde();
     try { poserAdresse(this, vin ? this.paramsAdresse(vin) : {}); } catch (e) {}
+    if (ctx && ctx.params && ctx.params.avis) setTimeout(function () { try { self.choisirGroupe('partage', false); self.ouvrirTuile('avis', { forcer: true, defiler: true }); } catch (e) {} }, 400);
     if (vin) { this.sauvegarderAuto(); AMX.toast('Évaluation commencée : elle est gardée dans le registre (brouillon). « Enregistrer » la confirme.', 'ok', 6000); }
     else AMX.toast('Entrez le NIV : l\'évaluation sera gardée dans le registre.', 'info');
   };
@@ -985,12 +994,14 @@
     this.elRapide = h('div.eval-rapide-bandeau', { style: { display: 'none' } }, [
       h('span', { html: '<b>Rien n\'est enregistré.</b> Cherchez par NIV, ou par année, marque, modèle et version.' })
     ]);
+    /* 10 déc. (Maxime : « compliqué de retourner au menu précédent ») : un bouton Retour toujours visible. */
+    this.btnRetour = h('button.btn.fantome.eval-retour', { type: 'button', html: '‹ <span>Retour</span>', title: 'Revenir à la page précédente', onclick: function () { self.retour(); } });
     var entete = h('div.entete-page', [
-      h('div', { style: { minWidth: 0 } }, [h('div.eval-titre', [this.elH1 = h('h1', 'Évaluation'), this.elCieBadge = h('span.badge.sans-point.eval-cie#eval-concession-badge', { title: 'Concession de cette évaluation (registre, marché local) — se change dans la carte Véhicule' })]), this.elEtat, this.elSauvegarde]),
+      h('div', { style: { minWidth: 0 } }, [this.btnRetour, h('div.eval-titre', [this.elH1 = h('h1', 'Évaluation'), this.elCieBadge = h('span.badge.sans-point.eval-cie#eval-concession-badge', { title: 'Concession de cette évaluation (registre, marché local) — se change dans la carte Véhicule' })]), this.elEtat, this.elSauvegarde]),
       h('div.actions', (AMX.ui2 && AMX.ui2())
         /* v134 (nouvelle interface) ; 12 nov. (« plein d'écrits partout ») : un seul bouton, Enregistrer — l'analyse part
            toute seule ; la relancer, la feuille d'offre et Effacer vont dans « Actions » (les boutons gardent leur code). */
-        ? [AMX.menuActions([{ bouton: this.btnAnalyser, texte: 'Relancer l\'analyse du marché' }, { texte: 'Feuille d\'offre (imprimer / PDF)', icone: I.telecharger, action: function () { self.feuilleOffre(); } }, { texte: 'Déclaration du propriétaire (imprimer / PDF)', icone: I.telecharger, action: function () { self.imprimerDeclaration(); } }, { texte: 'Partager aux wholesalers (texto / courriel)', action: function () { self.partagerWholesalers(); } }, { texte: 'Mes valeurs par défaut (recon, marge)', action: function () { self.mesDefauts(); } }, { bouton: this.btnEffacer, texte: 'Effacer l\'évaluation' }]), this.btnEnregistrer, this.btnFaire]
+        ? [AMX.menuActions([{ bouton: this.btnAnalyser, texte: 'Relancer l\'analyse du marché' }, { texte: 'Feuille d\'offre (imprimer / PDF)', icone: I.telecharger, action: function () { self.feuilleOffre(); } }, { texte: 'Déclaration du propriétaire (imprimer / PDF)', icone: I.telecharger, action: function () { self.imprimerDeclaration(); } }, { texte: 'Demander l\'avis d\'un collègue (texto)', action: function () { self.demanderAvis(); } }, { texte: 'Partager aux wholesalers (texto / courriel)', action: function () { self.partagerWholesalers(); } }, { texte: 'Mes valeurs par défaut (recon, marge)', action: function () { self.mesDefauts(); } }, { bouton: this.btnEffacer, texte: 'Effacer l\'évaluation' }]), this.btnEnregistrer, this.btnFaire]
         : [this.btnAnalyser, this.btnOffre, this.btnEnregistrer, this.btnEffacer, this.btnFaire])
     ]);
     this.rendreSauvegarde();
@@ -1210,6 +1221,7 @@
     { id: 'suivi', titre: 'Client et suivi', ico: I.relance, panneau: 'suivi' },
     { id: 'etat', titre: 'État et photos', ico: I.photo, panneau: 'etat' },
     { id: 'declaration', titre: 'Déclaration', ico: ICO_DECL, panneau: 'declaration' },   /* 24 nov. (étape 2) : la déclaration du propriétaire, imprimable */
+    { id: 'avis', titre: 'Avis de l\'équipe', ico: I.relance, panneau: 'avis' },   /* 10 déc. (Maxime) : demander l'avis d'un directeur ou d'un collègue par texto */
     { id: 'partage', titre: 'Wholesalers', ico: ICO_PARTAGE, panneau: 'partage' },   /* 24 nov. (étape 3) : partage aux wholesalers, lectures et offres */
     { id: 'rappels', titre: 'Rappels', ico: I.alerte, panneau: 'rappels' },
     { id: 'liens', titre: 'CARFAX et liens', ico: I.lien, panneau: 'liens' },
@@ -1222,7 +1234,7 @@
     { id: 'marche', titre: 'Marché et valeur', sous: 'Analyse IA, marchés, Canada ou É.-U., OpenLane', ico: I.resultat, tuiles: ['ia', 'ca', 'us', 'export', 'region', 'openlane'] },
     { id: 'vehicule', titre: 'Véhicule', sous: 'État, photos, rappels, CARFAX, historique', ico: I.photo, tuiles: ['etat', 'rappels', 'liens', 'historique'] },
     { id: 'client', titre: 'Client', sous: 'Suivi du client et déclaration', ico: I.relance, tuiles: ['suivi', 'declaration'] },
-    { id: 'partage', titre: 'Wholesalers', sous: 'Partager le véhicule, offres reçues', ico: ICO_PARTAGE, tuiles: ['partage'] }
+    { id: 'partage', titre: 'Avis et partage', sous: 'Avis de l\'équipe, wholesalers', ico: ICO_PARTAGE, tuiles: ['avis', 'partage'] }
   ];
   function groupeDe(id) { return GROUPES.filter(function (g) { return g.tuiles.indexOf(id) >= 0; })[0] || GROUPES[0]; }
 
@@ -1276,11 +1288,12 @@
     pIa.id = 'sec-ia';
     if (!this.elDeclCarte) this.construireDeclaration();
     if (!this.elPartageCarte) this.construirePartage();
-    var contenus = { ia: pIa, marche: o.marche, export: this.elExport, region: pRegion, openlane: pOpenlane, suivi: this.elSuiviCarte, etat: this.elEtatCarte, declaration: this.elDeclCarte, partage: this.elPartageCarte, rappels: pRappels, liens: pLiens, historique: pHist };
+    if (!this.elAvisCarte) this.construireAvis();
+    var contenus = { avis: this.elAvisCarte, ia: pIa, marche: o.marche, export: this.elExport, region: pRegion, openlane: pOpenlane, suivi: this.elSuiviCarte, etat: this.elEtatCarte, declaration: this.elDeclCarte, partage: this.elPartageCarte, rappels: pRappels, liens: pLiens, historique: pHist };
     this.panneaux = {};
     this.elPanneaux = h('div.eval-panneaux#eval-panneaux');
     // Ordre des panneaux dans la page : Canada / É.-U. avant le marché (comme avant), le reste ensuite.
-    ['ia', 'suivi', 'etat', 'declaration', 'partage', 'export', 'region', 'marche', 'openlane', 'rappels', 'liens', 'historique'].forEach(function (k) {
+    ['ia', 'suivi', 'etat', 'declaration', 'avis', 'partage', 'export', 'region', 'marche', 'openlane', 'rappels', 'liens', 'historique'].forEach(function (k) {
       if (!contenus[k] || (k === 'region' && !self.tuiles.region)) return;
       var p = h('div.eval-panneau#eval-p-' + k, { role: 'tabpanel', hidden: 'hidden' }, [contenus[k]]);
       self.panneaux[k] = p;
@@ -1326,7 +1339,8 @@
     if (this.exportOuvert !== exOuvert) { this.exportOuvert = exOuvert; this.rendreExport(); }
     if (panneau === 'marche' && !this.analyses[this.pays] && !this.enCours[this.pays] && this.parametresPrets()) this.analyser(this.pays, false);
     if (panneau === 'region') this.rendreRegion(true);
-    if (panneau === 'partage') this.chargerPartages(false);   /* 24 nov. (étape 3) : les partages se lisent à l'ouverture */
+    if (panneau === 'partage') this.chargerPartages(false);
+    if (panneau === 'avis') this.chargerAvis(false);   /* 24 nov. (étape 3) : les partages se lisent à l'ouverture */
     if (panneau === 'ia') {   /* 24 nov. : l'Analyse IA part de l'analyse de marché ; nos données se lisent à l'ouverture */
       if (!this.analyses[this.pays] && !this.enCours[this.pays] && this.parametresPrets()) this.analyser(this.pays, false);
       this.rendreIa();
@@ -1454,6 +1468,7 @@
     poser('etat', etatTxt || 'À remplir', this.elAccident && this.elAccident.value === 'oui' ? 'rouge' : (etatTxt ? '' : 'gris'), this.elAccident && this.elAccident.value === 'oui' ? 'Accident déclaré' : '');
     // 24 nov. : la déclaration du propriétaire
     if (this.tuiles.declaration) { var rd = this.resumeDeclaration(); poser('declaration', rd.texte, rd.ton, rd.titre); }
+    if (this.tuiles.avis) { if (!vinOk) poser('avis', '—', 'gris'); else { var ra = this.resumeAvis(); poser('avis', ra.texte, ra.ton, ra.titre); } }
     if (this.tuiles.partage) { if (!vinOk) poser('partage', '—', 'gris'); else { var rp = this.resumePartages(); poser('partage', rp.texte, rp.ton, rp.titre); } }
     // Rappels
     var r = this.rappels;
@@ -3573,6 +3588,131 @@
      courriel partent au nom de la concession avec un lien sécurisé vers vitrine/evaluation.html (photos, état, prix demandé) où
      l'acheteur inscrit son prix. Le panneau montre chaque envoi : envoyé le, lu, offre. Serveur : EvalPartage.gs. */
   var ICO_PARTAGE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg>';
+  /* ======================= 10 déc. 2026 : avis de l'équipe (EvalCommentaires.gs) =======================
+     Maxime : « si je veux envoyer une évaluation par texto à quelqu'un, directeur ou autre, pour la commenter ». On choisit
+     des collègues, ils reçoivent un texto (sinon un courriel) avec le lien de l'évaluation en lecture seule, ils commentent ici. */
+  Evaluation.prototype.retour = function () {
+    var p = AMX.memo.lire('eval_retour', '');
+    if (p && p !== location.hash && /^#\//.test(p)) { location.hash = p; return; }
+    AMX.aller('inventaire', 'evaluations', { vue: 'liste' });
+  };
+  Evaluation.prototype.vinAvis = function () { return (this.vinCourant || (this.elNiv && this.elNiv.value) || '').trim().toUpperCase(); };
+  Evaluation.prototype.construireAvis = function () {
+    var self = this;
+    this.avis = null; this.avisVin = ''; this.avisEnCours = false;
+    this.elAvisCorps = h('div#eval-avis');
+    this.btnDemanderAvis = h('button.btn.primaire.petit', { type: 'button', html: I.relance + '<span>Demander un avis (texto)</span>', onclick: function () { self.demanderAvis(); } });
+    this.elAvisCarte = carte(h('div.titre', [h('h2', 'Avis de l\'équipe'), h('p', 'Envoyez l\'évaluation à un directeur ou un collègue : il reçoit un texto avec le lien, la regarde et laisse son commentaire ici.')]), [this.elAvisCorps], h('div.droite', [this.btnDemanderAvis]));
+    this.elAvisCarte.id = 'sec-avis';
+    this.rendreAvis();
+  };
+  Evaluation.prototype.chargerAvis = function (force) {
+    var self = this, vin = this.vinAvis();
+    if (!/^[A-HJ-NPR-Z0-9]{17}$/.test(vin)) { this.avis = null; this.avisVin = ''; this.rendreAvis(); return Promise.resolve(null); }
+    if (this.avisVin === vin && this.avis && !force) return Promise.resolve(this.avis);
+    this.avisVin = vin; this.avisEnCours = true; this.rendreAvis();
+    return AMX.get({ evalCommentaires: 1, vin: vin }, { discret: true }).then(function (d) {
+      if (self.avisVin !== vin) return null;
+      self.avisEnCours = false;
+      if (d && d.ok && !d.evalCommentaires) d = { ok: false, erreur: 'Le script n\'est pas à jour (EvalCommentaires.gs) : redéployez-le.' };
+      self.avis = (d && d.ok) ? d : { ok: false, erreur: (d && d.erreur) || 'Réponse vide' };
+      self.rendreAvis(); self.majTuiles();
+      return self.avis;
+    }, function (e) { if (self.avisVin !== vin) return null; self.avisEnCours = false; self.avis = { ok: false, erreur: AMX.erreurTexte(e) }; self.rendreAvis(); return null; });
+  };
+  Evaluation.prototype.resumeAvis = function () {
+    var a = (this.avisVin === this.vinAvis()) ? this.avis : null;
+    if (!a || !a.ok) return { texte: this.avisEnCours ? '…' : 'Demander', ton: 'gris', titre: 'Demander l\'avis d\'un collègue par texto' };
+    var c = (a.commentaires || []).filter(function (x) { return x.type === 'commentaire'; }).length;
+    var d = (a.commentaires || []).filter(function (x) { return x.type === 'demande'; }).length;
+    if (c) return { texte: c + ' commentaire' + (c > 1 ? 's' : ''), ton: 'vert', titre: c + ' commentaire(s) de l\'équipe' };
+    if (d) return { texte: 'En attente', ton: 'bleu', titre: 'Avis demandé, pas encore de commentaire' };
+    return { texte: 'Demander', ton: 'gris', titre: 'Aucun avis demandé' };
+  };
+  Evaluation.prototype.rendreAvis = function () {
+    var self = this, el = this.elAvisCorps; if (!el) return;
+    AMX.vider(el);
+    var vin = this.vinAvis();
+    if (!/^[A-HJ-NPR-Z0-9]{17}$/.test(vin)) { el.appendChild(h('p.eval-note', { text: 'Entrez un NIV complet et enregistrez l\'évaluation pour demander un avis.' })); this.btnDemanderAvis.disabled = true; return; }
+    this.btnDemanderAvis.disabled = false;
+    var a = (this.avisVin === vin) ? this.avis : null;
+    if (!a) { el.appendChild(h('div.chargement.mini', [h('span', { html: I.rafraichir }), 'Lecture des avis…'])); if (!this.avisEnCours) this.chargerAvis(false); return; }
+    if (!a.ok) { el.appendChild(h('p.eval-note', { text: 'Avis indisponibles : ' + (a.erreur || '') })); return; }
+    var liste = a.commentaires || [];
+    var fil = h('div.eval-avis-fil');
+    if (!liste.length) fil.appendChild(h('p.eval-note', { text: 'Aucun avis encore. « Demander un avis » envoie un texto au collègue choisi.' }));
+    liste.forEach(function (x) {
+      var dem = x.type === 'demande';
+      var qui = dem ? (x.nom || x.par) + ' a demandé l\'avis de ' + (x.a || []).map(function (y) { return y.nom; }).join(', ') : (x.nom || x.par);
+      var env = (x.envois || []).map(function (y) { return y.nom + ' : ' + (y.par === 'texto' ? 'texto' : y.par === 'courriel' ? 'courriel' : 'pas envoyé'); }).join(' · ');
+      fil.appendChild(h('div.eval-avis-m' + (dem ? '.demande' : ''), [
+        h('div', [h('span.qui', { text: qui }), h('span.quand', { text: AMX.fmtDate(x.le, true) })]),
+        x.texte ? h('div.txt', { text: x.texte }) : null,
+        dem && env ? h('div.env', { text: 'Envoyé — ' + env }) : null
+      ]));
+    });
+    el.appendChild(fil);
+    var ta = h('textarea.saisie', { placeholder: 'Votre commentaire sur cette évaluation (valeur, état, prix de vente…)' });
+    var btn = h('button.btn.primaire', { type: 'button', text: 'Ajouter mon commentaire' });
+    btn.onclick = function () {
+      var t = ta.value.trim(); if (!t) { ta.focus(); return; }
+      btn.disabled = true; btn.textContent = 'Envoi…';
+      AMX.post({ action: 'evalCommenter', vin: vin, texte: t }, { delai: 90000 }).then(function (r) {
+        if (!r || !r.ok) throw new Error((r && r.erreur) || 'Refusé');
+        if (r.commentaires) { self.avis.commentaires = r.commentaires; }
+        var n = (r.envois || []).filter(function (y) { return y.par !== 'echec'; }).length;
+        AMX.toast('Commentaire ajouté' + (n ? ' — ' + n + ' personne' + (n > 1 ? 's' : '') + ' prévenue' + (n > 1 ? 's' : '') : ''), 'ok');
+        self.rendreAvis(); self.majTuiles();
+      }).catch(function (e) { btn.disabled = false; btn.textContent = 'Ajouter mon commentaire'; AMX.toast('Commentaire NON enregistré : ' + AMX.erreurTexte(e), 'erreur', 8000); });
+    };
+    el.appendChild(h('div.eval-avis-ecrire', [ta, h('div.droite', { style: { marginTop: '6px' } }, [btn])]));
+  };
+  Evaluation.prototype.demanderAvis = function () {
+    var self = this, vin = this.vinAvis();
+    if (!/^[A-HJ-NPR-Z0-9]{17}$/.test(vin)) { AMX.toast('Entrez un NIV complet d\'abord.', 'attention'); return; }
+    if (!this.lectureSeule && !this.sauvegarde && !this.vinCharge) { AMX.toast('Enregistrez d\'abord l\'évaluation : la personne doit pouvoir l\'ouvrir.', 'attention', 6000); }
+    var corps = h('div', [h('div.chargement.mini', [h('span', { html: I.rafraichir }), 'Lecture des personnes…'])]);
+    var choix = {};
+    var msg = h('textarea.saisie', { placeholder: 'Message (facultatif) — ex. « Ça te semble correct à 24 000 $ ? »', style: { width: '100%', minHeight: '60px' } });
+    var m = AMX.modale({ titre: 'Demander l\'avis d\'un collègue', corps: corps, boutons: [
+      { texte: 'Annuler' },
+      { texte: 'Envoyer le texto', primaire: true, action: function () {
+        var a = Object.keys(choix).filter(function (k) { return choix[k]; });
+        if (!a.length) { AMX.toast('Choisissez au moins une personne.', 'attention'); return false; }
+        AMX.toast('Envoi…', 'info');
+        AMX.post({ action: 'evalDemanderAvis', vin: vin, a: a, message: msg.value.trim() }, { delai: 120000 }).then(function (r) {
+          if (!r || !r.ok) throw new Error((r && r.erreur) || 'Refusé');
+          if (self.avisVin === vin && self.avis && r.commentaires) self.avis.commentaires = r.commentaires;
+          var t = (r.envois || []).map(function (y) { return y.nom + (y.par === 'texto' ? ' (texto)' : y.par === 'courriel' ? ' (courriel)' : ' (PAS envoyé)'); }).join(', ');
+          AMX.toast('Avis demandé : ' + t, 'ok', 8000);
+          self.rendreAvis(); self.majTuiles();
+          try { self.choisirGroupe('partage', false); self.ouvrirTuile('avis', { forcer: true }); } catch (e) {}
+        }).catch(function (e) { AMX.toast('Rien n\'est parti : ' + AMX.erreurTexte(e), 'erreur', 9000); });
+      } }
+    ] });
+    this.chargerAvis(true).then(function (d) {
+      AMX.vider(corps);
+      if (!d || !d.ok) { corps.appendChild(h('p.eval-note', { text: 'Impossible de lire les personnes : ' + ((d && d.erreur) || 'erreur') })); return; }
+      var pers = d.personnes || [];
+      var rech = h('input.saisie', { type: 'search', placeholder: 'Chercher un nom', style: { width: '100%', marginBottom: '6px' } });
+      var liste = h('div.eval-avis-pers');
+      function dessiner() {
+        AMX.vider(liste);
+        var q = rech.value;
+        pers.filter(function (p) { return !q || AMX.correspond([p.nom, p.roleLibelle, p.courriel], q); }).forEach(function (p) {
+          var cb = h('input', { type: 'checkbox' }); cb.checked = !!choix[p.courriel];
+          cb.onchange = function () { choix[p.courriel] = cb.checked; };
+          liste.appendChild(h('label', [cb, h('span', { text: p.nom }), h('span.r', { text: (p.roleLibelle || p.role || '') + (p.cellulaire ? '' : ' · courriel (pas de cellulaire)') })]));
+        });
+        if (!liste.children.length) liste.appendChild(h('p.eval-note', { text: 'Personne.' }));
+      }
+      rech.oninput = dessiner; dessiner();
+      corps.appendChild(h('p', { style: { margin: '0 0 8px' }, text: (d.vehicule || vin) + ' — la personne reçoit un texto avec le lien de l\'évaluation (lecture seule) et y laisse son commentaire.' }));
+      corps.appendChild(rech); corps.appendChild(liste); corps.appendChild(h('div', { style: { marginTop: '10px' } }, [msg]));
+    });
+    return m;
+  };
+
   Evaluation.prototype.construirePartage = function () {
     var self = this;
     this.partages = null; this.partagesVin = ''; this.partagesEnCours = false;

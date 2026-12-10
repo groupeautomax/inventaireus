@@ -25,9 +25,23 @@
      ligne du registre — valeur interne = valeur de l'évaluateur, directeur = évaluateur, statut ramené aux nôtres. */
   var STATUT_TORQUE = { Bought: 'repris', TradedIn: 'repris', TradedInWholesale: 'reprisWholesale', Lost: 'perdu', Completed: 'complete', Pending: 'attente', Incomplete: 'incomplete' };
   function deTorque(t) {
-    return { source: 'torque', torqueId: t.id, vin: String(t.vin || '').toUpperCase(), dateMaj: t.creeLe, concession: t.concession, annee: t.annee, marque: t.marque, modele: t.modele,
+    return { source: 'torque', wholesale: /wholesale/i.test(t.statut || ''), torqueId: t.id, vin: String(t.vin || '').toUpperCase(), dateMaj: t.creeLe, concession: t.concession, annee: t.annee, marque: t.marque, modele: t.modele,
       version: t.serie || '', km: t.km, prixPaye: t.valeurInterne, enregistrePar: t.directeur || t.conseiller || '',
       suivi: { client: t.client || '', valeurClient: t.valeurClient, statut: STATUT_TORQUE[t.statut] || '', conseiller: t.conseiller || '' } };
+  }
+  /* 10 déc. (Maxime : « le but est de relancer les prospects au détail, pas de réévaluer les achats wholesale ») :
+     détail = un client nommé (pas un commerçant) ou une demande d'un représentant ; wholesale = sans client, statut
+     wholesale, commerçant, ou NIV acheté à l'encan (achats entrés automatiquement). */
+  var GENRES = [['detail', 'Clients au détail (à relancer)'], ['wholesale', 'Achats wholesale'], ['', 'Détail et wholesale']];
+  var STATUTS_WH = { wholesale: 1, reprisWholesale: 1 };
+  function genreDe(r, ctx) {
+    var s = r.suivi || {}, v = String(r.vin || '').toUpperCase();
+    if (STATUTS_WH[s.statut] || r.wholesale) return 'wholesale';
+    if (s.typeClient === 'commercant') return 'wholesale';
+    if (ctx && ctx.encan[v] && !ctx.demandes[v]) return 'wholesale';
+    if (s.client) return 'detail';
+    if (ctx && ctx.demandes[v]) return 'detail';
+    return 'wholesale';
   }
   var TRIS = [['ecart', 'Plus au-dessus d\'OpenLane'], ['ecartBas', 'Plus sous OpenLane'], ['date', 'Date (récente)']];
 
@@ -77,8 +91,8 @@
     var self = this;
     injecterCss();
     this.liste = null; this.erreur = ''; this.lecture = null; this.recherche = '';
-    this.f = { periode: AMX.memo.lire('evo_periode', '90'), base: AMX.memo.lire('evo_base', 'interne'), source: AMX.memo.lire('evo_source', ''), etat: '', evaluateur: '', quoi: '' };
-    this.torque = null;
+    this.f = { periode: AMX.memo.lire('evo_periode', '90'), base: AMX.memo.lire('evo_base', 'interne'), source: AMX.memo.lire('evo_source', ''), genre: AMX.memo.lire('evo_genre', 'detail'), etat: '', evaluateur: '', quoi: '' };
+    this.torque = null; this.ctxGenre = { encan: {}, demandes: {} };
     this.tri = AMX.memo.lire('evo_tri', 'ecart');
     this.concession = AMX.COMPAGNIE_CONCESSION[AMX.compagnieChoisie('evaluations')] || '';
     this.el = h('div.page.evo-page');
@@ -109,7 +123,17 @@
     var pTq = (this.torque && !manuel) ? Promise.resolve() : AMX.get({ torque: 1 }, { copie: 'torque', secours: false, gz: true }).then(function (d) {
       if (d && d.ok && Array.isArray(d.evaluations)) { self.torque = d.evaluations.filter(function (t) { return nombre(t.valeurInterne); }).map(deTorque); self.rendre(); }
     }).catch(function () {});
-    return Promise.all([pEv, pOl, pTq]).then(function () { self.rendre(); if (manuel) AMX.toast('Comparaison à jour', 'ok'); })
+    /* Achats à l'encan (achats entrés automatiquement) et demandes d'évaluation : pour séparer détail et wholesale. */
+    var pGenre = Promise.all([
+      AMX.get({ achatsAuto: 1 }, { secours: false }).catch(function () { return null; }),
+      AMX.get({ evalDemandes: 1 }, { secours: false }).catch(function () { return null; })
+    ]).then(function (res) {
+      var ctx = { encan: {}, demandes: {} };
+      ((res[0] && res[0].achats) || []).forEach(function (a) { if (a && a.vin) ctx.encan[String(a.vin).toUpperCase()] = 1; });
+      ((res[1] && res[1].demandes) || []).forEach(function (d) { if (d && d.vin) ctx.demandes[String(d.vin).toUpperCase()] = 1; });
+      self.ctxGenre = ctx; self.rendre();
+    });
+    return Promise.all([pEv, pOl, pTq, pGenre]).then(function () { self.rendre(); if (manuel) AMX.toast('Comparaison à jour', 'ok'); })
       .catch(function (e) { self.erreur = AMX.erreurTexte(e); self.rendre(); });
   };
 
@@ -134,6 +158,7 @@
     this.selEval = h('select.saisie'); this.selEval.addEventListener('change', function () { self.f.evaluateur = self.selEval.value; self.rendre(); });
     this.elFiltres.appendChild(this.inRech);
     this.elFiltres.appendChild(sel(PERIODES, this.f.periode, function (v) { self.f.periode = v; AMX.memo.ecrire('evo_periode', v); }));
+    this.elFiltres.appendChild(sel(GENRES, this.f.genre, function (v) { self.f.genre = v; AMX.memo.ecrire('evo_genre', v); }));
     this.elFiltres.appendChild(sel(SOURCES, this.f.source, function (v) { self.f.source = v; AMX.memo.ecrire('evo_source', v); }));
     this.elFiltres.appendChild(sel(BASES, this.f.base, function (v) { self.f.base = v; AMX.memo.ecrire('evo_base', v); }));
     this.elFiltres.appendChild(sel(ETATS, this.f.etat, function (v) { self.f.etat = v; }));
@@ -146,6 +171,7 @@
     if (this.concession && concessionDe(r) !== this.concession) return false;
     var t = new Date(r.dateMaj).getTime(); if (!isNaN(t) && t < debut(f.periode)) return false;
     if (r.source !== 'torque' && r.statut === 'auto' && !(r.suivi && r.suivi.client)) return false;
+    if (f.genre && genreDe(r, this.ctxGenre) !== f.genre) return false;
     if (f.source === 'scan' && r.source === 'torque') return false;
     if (f.source === 'torque' && r.source !== 'torque') return false;   /* une analyse automatique sans client n'est pas une évaluation */
     var s = st(r);
@@ -309,7 +335,7 @@
     var self = this, liste = this.lignes().filter(function (x) { return self.garde(x); });
     var rows = liste.map(function (x) {
       var r = x.r;
-      return { 'Date': r.dateMaj ? AMX.fmtDate(r.dateMaj) : '', 'Source': r.source === 'torque' ? 'Torque' : 'ScanAutomax', 'Concession': AMX.CONCESSIONS_TOUTES[concessionDe(r)] || '', 'NIV': x.vin, 'Année': r.annee, 'Marque': r.marque, 'Modèle': r.modele, 'Version': r.version, 'KM': nombre(r.km),
+      return { 'Date': r.dateMaj ? AMX.fmtDate(r.dateMaj) : '', 'Source': r.source === 'torque' ? 'Torque' : 'ScanAutomax', 'Genre': genreDe(r, self.ctxGenre) === 'wholesale' ? 'Wholesale' : 'Détail', 'Concession': AMX.CONCESSIONS_TOUTES[concessionDe(r)] || '', 'NIV': x.vin, 'Année': r.annee, 'Marque': r.marque, 'Modèle': r.modele, 'Version': r.version, 'KM': nombre(r.km),
         'Évaluateur': evaluateur(r), 'Client': (r.suivi && r.suivi.client) || '', 'Statut': st(r), 'Valeur de l\'évaluateur': x.interne, 'Valeur offerte au client': x.client,
         'OpenLane (au km)': x.olv, 'Source OpenLane': x.olSource, 'Km évaluation': nombre(x.r.km), 'Km moyen des ventes': x.ol ? nombre(x.ol.kmMoy) : null, 'Ventes OpenLane': x.nVentes, 'Écart $': x.ecart === null ? null : Math.round(x.ecart), 'Écart %': x.pct === null ? null : Math.round(x.pct * 10) / 10 };
     });

@@ -389,8 +389,18 @@
     ]);
     this.elSous = h('p.doux.evo-sous');
     this.elTete.appendChild(h('div', [h('h1', { text: this.inv ? 'Comparaison OpenLane — inventaire' : 'Comparaison OpenLane' }), this.elSous]));
-    this.elTete.appendChild(h('div.actions', [menu, this.btnLire]));
+    this.elTete.appendChild(h('div.actions', [menu, boutonEinstein(function () {
+      var cie = AMX.CONCESSIONS_TOUTES[self.concession] || 'toutes les concessions';
+      return self.inv ? 'Analyse notre inventaire d\'occasion de ' + cie + ' contre OpenLane (inventaire_openlane) : quels véhicules risquent une perte au gros, en commençant par les plus vieux en stock, et quoi faire.'
+        : 'Analyse les évaluations de ' + cie + ' contre OpenLane (comparaison_openlane) : qui paie au-dessus du gros et quoi corriger.'; }), this.btnLire]));
   };
+  /* 11 déc. (Maxime : « ajoute Einstein ») : le bouton ouvre Einstein avec la question ; il lit les mêmes chiffres par ses outils. */
+  function boutonEinstein(question) {
+    if (!AMX.maxai || !AMX.maxai.ouvrir) return null;
+    var b = h('button.btn.evo-einstein', { type: 'button', text: 'Analyser avec Einstein', title: 'Einstein lit ces chiffres et propose quoi faire' });
+    b.addEventListener('click', function () { AMX.maxai.ouvrir(question()); });
+    return b;
+  }
 
   Vue.prototype.construireFiltres = function () {
     var self = this;
@@ -771,6 +781,7 @@
       '.evo-us { color: var(--bleu); } .evo-us-ligne td { font-style: italic; border-top: 1px solid var(--trait); }',
       '.evo-tete-mois th { border-bottom: 0; padding-bottom: 0; } .evo-lien-mois { text-align: center; } .evo-lien-mois a { font-weight: 600; } .evo-saison h3 { margin: 16px 0 6px; } .evo-saison-12 td, .evo-saison-12 th { padding: 4px 6px; }',
       '.evo-baisse { color: var(--rouge); } .evo-hausse { color: var(--vert-fonce, #006A32); }',
+      '.evo-einstein { border-color: #7c3aed; color: #6d28d9; }',
       '.evo-bascule-zone { padding: 12px 24px 0; } .evo-bascule button { font-size: 14px; padding: 7px 14px; }',
       '.evo-fr h3 { margin: 16px 0 6px; font-size: 15px; } .evo-fr-tab { width: 100%; } .evo-fr-tab tr.total td { font-weight: 700; } .evo-fr-tab tr.rouge td { color: var(--rouge); } .evo-fr-tab tr.vert td { color: var(--vert-fonce, #006A32); }',
       '.evo-table td.rouge, .evo-ecart.rouge { color: var(--rouge); font-weight: 700; } .evo-table td.vert, .evo-ecart.vert { color: var(--vert-fonce, #006A32); font-weight: 700; }',
@@ -834,7 +845,9 @@
     conteneur.appendChild(this.el);
     this.btnLire = h('button.btn.primaire', { type: 'button' }); this.btnLire.addEventListener('click', function () { self.lireOpenlane(); });
     this.elTete.appendChild(h('div', [h('h1', { text: 'Ventes d\'occasion vs OpenLane' }), h('p.doux', { text: 'Le prix de vente inscrit au Livre des ventes comparé à la valeur OpenLane au km du véhicule.' })]));
-    this.elTete.appendChild(h('div.actions', [AMX.menuActions([{ texte: 'Rafraîchir', action: function () { self.charger(true); } }, { texte: 'Exporter (Excel)', action: function () { self.exporter(); } }]), this.btnLire]));
+    this.elTete.appendChild(h('div.actions', [AMX.menuActions([{ texte: 'Rafraîchir', action: function () { self.charger(true); } }, { texte: 'Exporter (Excel)', action: function () { self.exporter(); } }]),
+      boutonEinstein(function () { var cie = AMX.CONCESSIONS_TOUTES[self.concession] || 'toutes les concessions';
+        return 'Analyse nos ventes d\'occasion des ' + (self.f.periode || 3) + ' derniers mois de ' + cie + ' contre OpenLane (ventes_openlane) : avons-nous vendu au bon prix ? Qui vend sous le gros, quels conseillers, et ce qu\'on aurait dû faire autrement.'; }), this.btnLire]));
     var sel = function (opts, val, cb) { var s = h('select.saisie', opts.map(function (o) { return h('option', { value: o[0], text: o[1], selected: o[0] === val }); })); s.addEventListener('change', function () { cb(s.value); self.rendre(); }); return s; };
     this.inRech = h('input.saisie', { type: 'search', placeholder: 'NIV, # stock, modèle, conseiller…' });
     this.inRech.addEventListener('input', function () { self.recherche = self.inRech.value; clearTimeout(self.tR); self.tR = setTimeout(function () { self.rendre(); }, 200); });
@@ -854,8 +867,9 @@
     var self = this, n = Number(this.f.periode) || 3, mois = moisAvant(n), debut = mois[mois.length - 1] + '-01';
     this.ventes = null; this.rendre();
     var pOl = AMX.openlane ? AMX.openlane.charger(!!manuel).catch(function () {}) : Promise.resolve();
+    var pReg = AMX.inventaire && AMX.inventaire.tout ? AMX.inventaire.tout(!!manuel).then(function (l) { self.registre = indexRegistre(l); }).catch(function () {}) : Promise.resolve();
     var pMois = Promise.all(mois.map(function (m) { return AMX.get({ ventes: 1, mois: m }, { discret: true }).catch(function () { return null; }); }));
-    return Promise.all([pMois, pOl]).then(function (res) {
+    return Promise.all([pMois, pOl, pReg]).then(function (res) {
       var vus = {}, out = [], montants = true;
       res[0].forEach(function (d) { if (!d) return; if (d.montants === false) montants = false; [].concat(d.ventes || [], d.venduesAutres || []).forEach(function (v) {
         if (!v || vus[v.id] || v.statut === 'annulee' || v.horsVente) return; if (v.type !== 'usage' && v.type !== 'wholesale') return;
@@ -874,9 +888,67 @@
       var r = { vin: vin, annee: v.annee, marque: v.marque, modele: v.modele, version: ol && ol.version || '', km: ol ? ol.km : null, prixPaye: nombre(v.prixVente), dateMaj: v.dateVente, vente: v };
       var x = calcul(r, 'interne'); x.prix = nombre(v.prixVente); x.cout = nombre(v.coutant);
       x.profit = nombre(v.profitComptable) !== null ? nombre(v.profitComptable) : nombre(v.profitEstime);
+      commissions(x, v, entreeRegistre(self.registre, v));
       return x;
     });
   };
+  /* 11 déc. (Maxime) : au détail, la commission est 25 % du profit de l'auto (front : réel, sinon prévu) ; si on l'avait vendue au
+     gros, la commission aurait été un % du profit au gros (OpenLane − coûtant) : Hyundai Longueuil 2,5 %, Ste Marie et Hawkesbury
+     7,5 %, VW et BMW 0 %. Net = profit − commission ; Détail vs gros = net au détail − net au gros (positif = le détail a rapporté plus).
+     (Le F&I est ajouté plus bas.) */
+  /* Suite (Maxime) : le F&I de la transaction (réel, sinon prévu) s'ajoute au détail, lui aussi moins 25 % ; puis on retire l'intérêt
+     du financement du véhicule pendant qu'il était en stock : prix payé (coûtant) × 5 % × jours (entrée au registre → vente) ÷ 365.
+     Au gros, on suppose la vente tout de suite : pas d'intérêt. Sans date d'entrée connue, pas d'intérêt (dit dans la case). */
+  /* Suite (Maxime) : au gros, 300 $ de frais d'encan (transport compris) ; au détail, le profit COMPTABILISÉ du Livre des ventes (il
+     comprend les bons de travail), sinon le prévu, dit « prévu » ; la valeur au gros = celle d'OpenLane au moment de l'achat quand on
+     la trouve : moyenne des ventes à l'encan du même modèle-année dans les 45 jours autour de l'entrée au registre (3 ventes et plus),
+     ramenée au km, sinon la valeur d'aujourd'hui (dit « valeur d'aujourd'hui »). */
+  var COMM_DETAIL = 0.25, COMM_GROS = { HYUNDAI: 0.025, STM: 0.075, HAWKS: 0.075, VW: 0, BMW: 0 }, TAUX_INTERET = 0.05, FRAIS_ENCAN = 300, FENETRE_ACHAT_J = 45;
+  function valeurAchat(vin, dAchat, km) {
+    var d = DETAILS[vin]; if (!d || d === 'attente' || !dAchat) return null;
+    var toutes = ventesDe(d), t0 = dAchat.getTime();
+    var pres = toutes.filter(function (v) { var dv = AMX.dateDe(v.date); return dv && Math.abs(dv.getTime() - t0) <= FENETRE_ACHAT_J * 86400000; });
+    if (pres.length < 3) return null;
+    var taux = tauxKm(toutes).taux, s = 0;
+    pres.forEach(function (v) { s += km !== null ? v.prix + (v.km - km) * taux : v.prix; });
+    var moy = s / pres.length, prix = pres.map(function (v) { return v.prix; }), mn = Math.min.apply(null, prix), mx = Math.max.apply(null, prix);
+    return { valeur: Math.round(Math.max(mn * 0.8, Math.min(mx * 1.2, moy))), n: pres.length };
+  }
+  function indexRegistre(liste) {
+    var parVin = {}, parStock = {};
+    (liste || []).forEach(function (r) { if (!r || !r.dateAjout) return; var vin = String(r.vin || '').toUpperCase();
+      if (vin) (parVin[vin] = parVin[vin] || []).push(r); if (r.stock) (parStock[r.compagnie + '|' + String(r.stock).toUpperCase()] = parStock[r.compagnie + '|' + String(r.stock).toUpperCase()] || []).push(r); });
+    return { vin: parVin, stock: parStock };
+  }
+  function entreeRegistre(idx, v) {
+    if (!idx) return null;
+    var vin = String(v.vin || '').toUpperCase(), l = (vin && idx.vin[vin]) || (v.stock && idx.stock[v.compagnie + '|' + String(v.stock).toUpperCase()]) || [];
+    var dv = AMX.dateDe(v.dateVente), best = null;
+    l.forEach(function (r) { var d = AMX.dateDe(r.dateAjout); if (!d || !dv || d > dv) return; if (!best || d > best.d) best = { d: d, cout: nombre(r.cout) }; });
+    return best;
+  }
+  function commissions(x, v, entree) {
+    var compta = v.statut === 'comptabilisee' || !!v.comptabiliseLe;
+    var front = compta && nombre(v.profitReel) !== null ? nombre(v.profitReel) : (nombre(v.profitPrevu) !== null ? nombre(v.profitPrevu) : nombre(v.profitReel));
+    x.compta = compta && nombre(v.profitReel) !== null;
+    x.front = front; x.fi = compta && nombre(v.profitFIReel) !== null ? nombre(v.profitFIReel) : (nombre(v.profitFIPrevu) !== null ? nombre(v.profitFIPrevu) : nombre(v.profitFIReel));
+    var brut = front === null ? null : front + (x.fi || 0);
+    x.comDet = brut === null ? null : Math.round(Math.max(0, front) * COMM_DETAIL) + Math.round(Math.max(0, x.fi || 0) * COMM_DETAIL);
+    var dv = AMX.dateDe(v.dateVente), paye = x.cout > 0 ? x.cout : (entree && entree.cout > 0 ? entree.cout : null);
+    x.jours = entree && dv ? Math.max(0, Math.round((dv - entree.d) / 86400000)) : null;
+    x.interets = x.jours !== null && paye ? Math.round(paye * TAUX_INTERET * x.jours / 365) : null;
+    x.netDet = brut === null ? null : brut - x.comDet - (x.interets || 0);
+    var taux = COMM_GROS[v.compagnie]; x.tauxGros = taux === undefined ? null : taux;
+    var vin = String(v.vin || '').toUpperCase(), kmV = nombre(x.r && x.r.km);
+    if (vin && entree && x.cout > 0) demanderDetail(vin);
+    var va = vin && entree ? valeurAchat(vin, entree.d, kmV) : null;
+    x.olGros = va ? va.valeur : x.olv; x.olGrosSrc = va ? 'achat' : (x.olv ? 'aujourdhui' : ''); x.olGrosN = va ? va.n : 0;
+    x.profitGros = (x.olGros !== null && x.olGros > 0 && x.cout > 0) ? Math.round(x.olGros - x.cout - FRAIS_ENCAN) : null;
+    x.comGros = x.profitGros === null || x.tauxGros === null ? null : Math.round(Math.max(0, x.profitGros) * x.tauxGros);
+    x.netGros = x.comGros === null ? null : x.profitGros - x.comGros;
+    x.diff = x.netDet !== null && x.netGros !== null ? x.netDet - x.netGros : null;
+  }
+  function pctTaux(t) { return (Math.round(t * 1000) / 10).toLocaleString('fr-CA') + ' %'; }
   function tonV(x) { return x.pct === null ? '' : (x.pct < -SEUIL_PCT ? 'rouge' : (x.pct > SEUIL_PCT ? 'vert' : 'neutre')); }
   VueVentes.prototype.garde = function (x, sauf) {
     var v = x.r.vente, q = this.f.quoi;
@@ -888,6 +960,9 @@
       if (q === 'dessous' && !(x.pct !== null && x.pct < -SEUIL_PCT)) return false;
       if (q === 'aLire' && !(x.vin && !x.lu && x.prix > 0)) return false;
       if (q === 'sansPrix' && x.prix > 0) return false;
+      if (q === 'grosMieux' && !(x.diff !== null && x.diff < 0)) return false;
+      if (q === 'nonCompta' && !(x.diff !== null && !x.compta)) return false;
+      if (q === 'olAujourdhui' && !(x.diff !== null && x.olGrosSrc !== 'achat')) return false;
     }
     return true;
   };
@@ -927,6 +1002,20 @@
       tuile('aLire', 'OpenLane à lire', String(aLire.length), 'ventes avec un prix, jamais lues', aLire.length ? 'ambre' : ''),
       tuile('sansPrix', 'Sans prix au livre', String(sansPrix.length), 'prix de vente pas inscrit', sansPrix.length ? 'ambre' : '')
     ]));
+    var avecDiff = avant.filter(function (x) { return x.diff !== null; });
+    if (avecDiff.length) {
+      var sNetDet = avecDiff.reduce(function (s, x) { return s + x.netDet; }, 0), sNetGros = avecDiff.reduce(function (s, x) { return s + x.netGros; }, 0);
+      var sComDet = avecDiff.reduce(function (s, x) { return s + x.comDet; }, 0), sComGros = avecDiff.reduce(function (s, x) { return s + x.comGros; }, 0);
+      var mieuxGros = avecDiff.filter(function (x) { return x.diff < 0; });
+      this.elCorps.appendChild(h('div.evo-tuiles', [
+        tuile(null, 'Net au détail', signe(sNetDet), 'auto + F&I − commission 25 % (' + argent(sComDet) + ') − intérêts 5 % (' + argent(avecDiff.reduce(function (s, x) { return s + (x.interets || 0); }, 0)) + ')', ''),
+        tuile(null, 'Net si vendu au gros', signe(sNetGros), 'OpenLane à l\'achat − coûtant − 300 $ d\'encan − commission (' + argent(sComGros) + ')', ''),
+        tuile(null, 'Détail vs gros', signe(sNetDet - sNetGros), 'moyenne ' + signe((sNetDet - sNetGros) / avecDiff.length) + ' par vente', sNetDet - sNetGros < 0 ? 'rouge' : 'vert'),
+        tuile('grosMieux', 'Le gros aurait rapporté plus', String(mieuxGros.length), 'net au gros plus haut que le net au détail', mieuxGros.length ? 'rouge' : ''),
+        tuile('nonCompta', 'Profit pas encore comptabilisé', String(avecDiff.filter(function (x) { return !x.compta; }).length), 'calcul fait avec le profit prévu', ''),
+        tuile('olAujourdhui', 'Gros à la valeur d\'aujourd\'hui', String(avecDiff.filter(function (x) { return x.olGrosSrc !== 'achat'; }).length), 'pas assez de ventes à l\'encan autour de l\'achat', '')
+      ]));
+    }
     if (!this.montants) this.elCorps.appendChild(h('p.doux', { text: 'Les montants des ventes ne sont visibles qu\'à la direction.' }));
     function groupe(titre, cle) {
       var g = {};
@@ -953,15 +1042,21 @@
         h('td.num', { text: x.cout > 0 ? argent(x.cout) : '—' }),
         h('td.num', olCell),
         h('td.num.evo-ecart.' + (tonV(x) || 'neutre'), x.ecart === null ? [h('span.doux', { text: '—' })] : [h('div', { text: signe(x.ecart) }), h('div.mini', { text: pct(x.pct) })]),
-        h('td.num', { text: x.profit !== null ? signe(x.profit) : '—' })
+        h('td.num', { title: x.front === null ? '' : 'Profit de l\'auto ' + signe(x.front) + ' + F&I ' + signe(x.fi || 0) + ' − commission 25 % ' + argent(x.comDet) + (x.interets !== null ? ' − intérêts 5 % sur ' + x.jours + ' j ' + argent(x.interets) : ' (date d\'entrée inconnue : pas d\'intérêts)') },
+          x.netDet === null ? [h('span.doux', { text: '—' })] : [h('div', { text: signe(x.netDet) }), h('div.mini', { text: 'auto ' + signe(x.front) + ' · F&I ' + signe(x.fi || 0) + (x.compta ? ' · compta.' : ' · prévu') }),
+            h('div.mini', { text: 'comm. ' + argent(x.comDet) + (x.interets !== null ? ' · int. ' + argent(x.interets) + ' (' + x.jours + ' j)' : ' · int. ? ') })]),
+        h('td.num', { title: x.netGros === null ? '' : 'OpenLane ' + argent(x.olGros) + (x.olGrosSrc === 'achat' ? ' au moment de l\'achat (' + x.olGrosN + ' ventes à l\'encan ±' + FENETRE_ACHAT_J + ' j)' : ' (valeur d\'aujourd\'hui : pas assez de ventes à l\'encan autour de l\'achat)') + ' − coûtant ' + argent(x.cout) + ' − frais d\'encan et transport ' + argent(FRAIS_ENCAN) + ' − commission ' + argent(x.comGros) },
+          x.netGros === null ? [h('span.doux', { text: x.tauxGros === null ? '—' : (x.cout > 0 ? 'OpenLane ?' : 'coûtant ?') })] : [h('div', { text: signe(x.netGros) }),
+            h('div.mini', { text: 'OL ' + argent(x.olGros) + (x.olGrosSrc === 'achat' ? ' à l\'achat' : ' aujourd\'hui') }), h('div.mini', { text: 'encan ' + argent(FRAIS_ENCAN) + ' · comm. ' + argent(x.comGros) + ' (' + pctTaux(x.tauxGros) + ')' })]),
+        h('td.num.evo-ecart.' + (x.diff === null ? 'neutre' : x.diff < 0 ? 'rouge' : 'vert'), { text: x.diff === null ? '—' : signe(x.diff) })
       ]);
       tr.addEventListener('click', function () { AMX.aller('vente', 'ventes', { id: v.id }); });
       tb.appendChild(tr);
     });
-    this.elCorps.appendChild(h('div.carte', [h('div.evo-defile', [h('table.evo-table.evo-grande', [h('thead', [h('tr', [h('th', { text: 'Vendu le' }), h('th', { text: 'Véhicule' }), h('th', { text: 'Conseiller · # stock' }), h('th.num', { text: 'Prix vendu' }), h('th.num', { text: 'Coûtant' }), h('th.num', { text: 'OpenLane' }), h('th.num', { text: 'Écart (vendu − OpenLane)' }), h('th.num', { text: 'Profit' })])]), tb])]),
+    this.elCorps.appendChild(h('div.carte', [h('div.evo-defile', [h('table.evo-table.evo-grande', [h('thead', [h('tr', [h('th', { text: 'Vendu le' }), h('th', { text: 'Véhicule' }), h('th', { text: 'Conseiller · # stock' }), h('th.num', { text: 'Prix vendu' }), h('th.num', { text: 'Coûtant' }), h('th.num', { text: 'OpenLane' }), h('th.num', { text: 'Écart (vendu − OpenLane)' }), h('th.num', { text: 'Net au détail' }), h('th.num', { text: 'Net si vendu au gros' }), h('th.num', { text: 'Détail vs gros' })])]), tb])]),
       liste.length > 500 ? h('p.doux', { text: 'Les 500 premières lignes ; l\'export a tout.' }) : null,
       !liste.length ? h('div.vide', { text: 'Aucune vente pour ces filtres.' }) : null]));
-    this.elCorps.appendChild(h('p.doux.evo-note', { text: 'Écart = prix de vente au Livre des ventes moins la valeur OpenLane au km du véhicule (même calcul que la comparaison de l\'inventaire) : au-dessus en vert, plus de ' + SEUIL_PCT + ' % sous OpenLane en rouge. La valeur OpenLane est celle de la dernière lecture, pas forcément celle du jour de la vente. Profit = profit comptable, sinon estimé. Les ventes sans prix de vente au livre (VW ne l\'inscrit pas) ne sont pas comparées.' }));
+    this.elCorps.appendChild(h('p.doux.evo-note', { text: 'Écart = prix de vente au Livre des ventes moins la valeur OpenLane au km du véhicule (même calcul que la comparaison de l\'inventaire) : au-dessus en vert, plus de ' + SEUIL_PCT + ' % sous OpenLane en rouge. La valeur OpenLane est celle de la dernière lecture, pas forcément celle du jour de la vente. Net au détail = profit de l\'auto + F&I comptabilisés au Livre des ventes (bons de travail compris ; sinon le prévu) − 25 % de commission − intérêts (coûtant × 5 % × jours en stock ÷ 365) ; net si vendu au gros = (OpenLane au moment de l\'achat, sinon d\'aujourd\'hui − coûtant − 300 $ d\'encan et transport) − commission au gros (Hyundai Longueuil 2,5 %, Ste Marie et Hawkesbury 7,5 %, VW et BMW 0 %) ; au gros, pas d\'intérêt (vente tout de suite). Les ventes sans prix de vente au livre (VW ne l\'inscrit pas) ne sont pas comparées.' }));
   };
   VueVentes.prototype.lireOpenlane = function () {
     var cle = cleTache(this.concession, 'vente');
@@ -974,7 +1069,9 @@
     if (typeof XLSX === 'undefined') { AMX.toast('La bibliothèque Excel n\'est pas encore chargée. Réessayez.', 'erreur'); return; }
     var self = this, liste = this.lignes().filter(function (x) { return self.garde(x); });
     var rows = liste.map(function (x) { var v = x.r.vente; return { 'Vendu le': v.dateVente, 'Type': v.type === 'wholesale' ? 'Wholesale' : 'Détail', 'Concession': AMX.CONCESSIONS_TOUTES[AMX.COMPAGNIE_CONCESSION[v.compagnie]] || v.compagnie, 'Conseiller': v.conseiller, '# stock': v.stock, 'NIV': x.vin,
-      'Année': x.r.annee, 'Marque': x.r.marque, 'Modèle': x.r.modele, 'KM (OpenLane)': nombre(x.r.km), 'Prix vendu': x.prix, 'Coûtant': x.cout, 'OpenLane (au km)': x.olv, 'Source OpenLane': x.olSource, 'Écart $ (vendu − OpenLane)': x.ecart === null ? null : Math.round(x.ecart), 'Écart %': x.pct === null ? null : Math.round(x.pct * 10) / 10, 'Profit': x.profit }; });
+      'Année': x.r.annee, 'Marque': x.r.marque, 'Modèle': x.r.modele, 'KM (OpenLane)': nombre(x.r.km), 'Prix vendu': x.prix, 'Coûtant': x.cout, 'OpenLane (au km)': x.olv, 'Source OpenLane': x.olSource, 'Écart $ (vendu − OpenLane)': x.ecart === null ? null : Math.round(x.ecart), 'Écart %': x.pct === null ? null : Math.round(x.pct * 10) / 10, 'Profit de l\'auto (front)': x.front, 'F&I': x.fi, 'Commission détail (25 % auto + F&I)': x.comDet, 'Jours en stock': x.jours, 'Intérêts (5 %)': x.interets, 'Net au détail': x.netDet,
+      'Profit comptabilisé': x.compta ? 'oui' : 'non (prévu)', 'OpenLane pour le gros': x.olGros, 'Moment de la valeur OpenLane': x.olGrosSrc === 'achat' ? 'à l\'achat' : 'aujourd\'hui', 'Frais d\'encan et transport': FRAIS_ENCAN,
+      'Profit au gros (OpenLane − coûtant − encan)': x.profitGros, 'Taux commission gros': x.tauxGros, 'Commission gros': x.comGros, 'Net au gros': x.netGros, 'Détail vs gros': x.diff }; });
     var wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'Ventes vs OpenLane');
     XLSX.writeFile(wb, 'ventes-openlane-' + new Date().toISOString().slice(0, 10) + '.xlsx');
   };

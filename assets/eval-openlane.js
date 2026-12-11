@@ -223,6 +223,10 @@
       annee: (ol && ol.annee) || d.annee, marque: (ol && ol.marque) || d.marque, modele: (ol && ol.modele) || d.modele, version: (ol && ol.version) || '',
       km: ol ? ol.km : null, kmFiche: !!(ol && ol.kmFiche), prixPaye: v.cout, modeleRegistre: v.modele || '' };
   }
+  /* 11 déc. (Maxime) : un coût qui n'est qu'un bon de travail fait après la livraison (le véhicule est encore « en stock » au
+     registre) fausse la comparaison : coût sous 25 % de la valeur OpenLane, ou sous 1 000 $ sans valeur OpenLane = exclu. */
+  var PARTIEL_PCT = 25, PARTIEL_MIN = 1000;
+  function coutPartiel(x) { var c = x.interne; if (!(c > 0)) return false; return x.olv > 0 ? c < x.olv * PARTIEL_PCT / 100 : c < PARTIEL_MIN; }
   function joursDepuis(d) { var t = new Date(d).getTime(); return isNaN(t) ? null : Math.max(0, Math.floor((Date.now() - t) / 86400000)); }
 
   /** 11 déc. (Maxime) : le topo d'une occasion, sans quitter la comparaison — l'auto, le coûtant, la valeur OpenLane et
@@ -468,7 +472,9 @@
   Vue.prototype.lignes = function () {
     var base = this.f.base, vus = {}, out = [];
     if (this.inv) {
-      (this.brut || []).forEach(function (o) { var v = String(o.v.vin || '').toUpperCase(); if (!v || vus[v]) return; vus[v] = 1; out.push(calcul(deRegistre(o.v, o.f), 'interne')); });
+      var exclus = this.exclus = [];
+      (this.brut || []).forEach(function (o) { var v = String(o.v.vin || '').toUpperCase(); if (!v || vus[v]) return; vus[v] = 1; var x = calcul(deRegistre(o.v, o.f), 'interne');
+        if (coutPartiel(x)) exclus.push(x); else out.push(x); });
       return out;
     }
     /* Le registre a une ligne par NIV et par évaluation ; on garde la plus récente par NIV. */
@@ -617,6 +623,11 @@
       liste.length > max ? h('p.doux', { text: 'Les ' + max + ' premières sur ' + liste.length + ' — exportez pour tout voir.' }) : null,
       !liste.length ? h('div.vide', { text: inv ? 'Aucun véhicule pour ces filtres.' : 'Aucune évaluation pour ces filtres.' }) : null
     ]));
+    if (inv && this.exclus && this.exclus.length) {
+      var exV = this.exclus.filter(function (x) { return !self.concession || x.r.concession === self.concession; });
+      if (exV.length) this.elCorps.appendChild(h('details.carte.evo-exclus', [h('summary', { text: exV.length + ' véhicule' + (exV.length > 1 ? 's' : '') + ' exclu' + (exV.length > 1 ? 's' : '') + ' : le coût au registre n\'est qu\'un bon de travail (sous ' + PARTIEL_PCT + ' % de la valeur OpenLane, ou sous ' + argent(PARTIEL_MIN) + ')' }),
+        h('table.evo-table', [h('tbody', exV.map(function (x) { var r = x.r; return h('tr', [h('td', { text: vehicule(r) }), h('td', { text: (NOMS_REG[r.registre] || r.registre) + (r.stock ? ' · # ' + r.stock : '') + ' · ' + (AMX.CONCESSIONS_TOUTES[r.concession] || r.compagnie) }), h('td.num', { text: 'coût ' + argent(x.interne) }), h('td.num', { text: x.olv ? 'OpenLane ' + argent(x.olv) : '' })]); }))])]));
+    }
     if (inv) { this.elCorps.appendChild(h('p.doux.evo-note', { text: 'OpenLane = la prévision d\'OpenLane calculée pour le km du véhicule (km de la fiche d\'achat, sinon celui lu chez OpenLane) ; sans prévision, la moyenne des ventes à l\'encan du même modèle ramenée au km, sans dépasser ± 20 % ni sortir des ventes vues ; loin du km des ventes, la vente la plus proche corrigée au km. Un coût au-dessus d\'OpenLane de plus de ' + SEUIL_PCT + ' % est en rouge : au gros, ce véhicule se vendrait à perte. Écart = valeur OpenLane moins le coût : négatif quand le coût est plus haut que le marché. Les quatre colonnes des mois = la valeur OpenLane prévue à la fin de ce mois (en petit) moins le coût : saison seulement, sans usure. Seulement les occasions achetées, en transit QC ou en stock des trois registres.' })); return; }
     this.elCorps.appendChild(h('p.doux.evo-note', { text: 'OpenLane = la prévision d\'OpenLane calculée pour le km de l\'évaluation ; sans prévision, la moyenne des ventes à l\'encan du même modèle (90 jours, même version si possible) ramenée au km, sans dépasser ± 20 % ni sortir des ventes vues. Une évaluation au-dessus d\'OpenLane de plus de ' + SEUIL_PCT + ' % est en rouge : on a donné plus que ce que le véhicule vaut au gros. Les quatre colonnes des mois qui viennent = notre valeur moins la valeur OpenLane prévue à la fin de ce mois (en petit) : seulement la saison du genre, tirée de nos évaluations Torque et ScanAutomax et des ventes à l\'encan (le creux de décembre-janvier, la remontée de février-mars), sans usure. Une seule ligne par NIV : la plus récente, ScanAutomax ou Torque (valeur interne de Torque = valeur de l\'évaluateur).' }));
   };

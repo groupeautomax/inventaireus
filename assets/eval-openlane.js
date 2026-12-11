@@ -877,8 +877,11 @@
       self.ventes = out; self.montants = montants; self.erreur = ''; self.rendre(); if (manuel) AMX.toast('Ventes à jour', 'ok');
     }).catch(function (e) { self.erreur = AMX.erreurTexte(e); self.ventes = []; self.rendre(); });
   };
+  /* 11 déc. (Maxime) : un coûtant de moins de 5 000 $ au livre n'est qu'un bon de travail (le vrai coûtant manque) : la vente sort de
+     l'analyse et paraît dans « n ventes exclues ». */
+  var COUT_BT_MAX = 5000;
   VueVentes.prototype.lignes = function () {
-    var self = this;
+    var self = this, exclus = this.exclus = [];
     return (this.ventes || []).filter(function (v) {
       if (self.concession && (AMX.COMPAGNIE_CONCESSION[v.compagnie] || '') !== self.concession) return false;
       if (self.f.type && v.type !== self.f.type) return false;
@@ -890,7 +893,7 @@
       x.profit = nombre(v.profitComptable) !== null ? nombre(v.profitComptable) : nombre(v.profitEstime);
       commissions(x, v, entreeRegistre(self.registre, v));
       return x;
-    });
+    }).filter(function (x) { if (x.cout > 0 && x.cout < COUT_BT_MAX) { exclus.push(x); return false; } return true; });
   };
   /* 11 déc. (Maxime) : au détail, la commission est 25 % du profit de l'auto (front : réel, sinon prévu) ; si on l'avait vendue au
      gros, la commission aurait été un % du profit au gros (OpenLane − coûtant) : Hyundai Longueuil 2,5 %, Ste Marie et Hawkesbury
@@ -1056,7 +1059,10 @@
     this.elCorps.appendChild(h('div.carte', [h('div.evo-defile', [h('table.evo-table.evo-grande', [h('thead', [h('tr', [h('th', { text: 'Vendu le' }), h('th', { text: 'Véhicule' }), h('th', { text: 'Conseiller · # stock' }), h('th.num', { text: 'Prix vendu' }), h('th.num', { text: 'Coûtant' }), h('th.num', { text: 'OpenLane' }), h('th.num', { text: 'Écart (vendu − OpenLane)' }), h('th.num', { text: 'Net au détail' }), h('th.num', { text: 'Net si vendu au gros' }), h('th.num', { text: 'Détail vs gros' })])]), tb])]),
       liste.length > 500 ? h('p.doux', { text: 'Les 500 premières lignes ; l\'export a tout.' }) : null,
       !liste.length ? h('div.vide', { text: 'Aucune vente pour ces filtres.' }) : null]));
-    this.elCorps.appendChild(h('p.doux.evo-note', { text: 'Écart = prix de vente au Livre des ventes moins la valeur OpenLane au km du véhicule (même calcul que la comparaison de l\'inventaire) : au-dessus en vert, plus de ' + SEUIL_PCT + ' % sous OpenLane en rouge. La valeur OpenLane est celle de la dernière lecture, pas forcément celle du jour de la vente. Net au détail = profit de l\'auto + F&I comptabilisés au Livre des ventes (bons de travail compris ; sinon le prévu) − 25 % de commission − intérêts (coûtant × 5 % × jours en stock ÷ 365) ; net si vendu au gros = (OpenLane au moment de l\'achat, sinon d\'aujourd\'hui − coûtant − 300 $ d\'encan et transport) − commission au gros (Hyundai Longueuil 2,5 %, Ste Marie et Hawkesbury 7,5 %, VW et BMW 0 %) ; au gros, pas d\'intérêt (vente tout de suite). Les ventes sans prix de vente au livre (VW ne l\'inscrit pas) ne sont pas comparées.' }));
+    var exV = this.exclus || [];
+    if (exV.length) this.elCorps.appendChild(h('details.carte.evo-exclus', [h('summary', { text: exV.length + ' vente' + (exV.length > 1 ? 's' : '') + ' exclue' + (exV.length > 1 ? 's' : '') + ' : le coûtant au livre est sous ' + argent(COUT_BT_MAX) + ', ce n\'est qu\'un bon de travail (le vrai coûtant manque)' }),
+      h('table.evo-table', [h('tbody', exV.map(function (x) { var v = x.r.vente || {}; return h('tr', [h('td', { text: vehicule(x.r) }), h('td', { text: (v.stock ? '# ' + v.stock + ' · ' : '') + (AMX.CONCESSIONS_TOUTES[AMX.COMPAGNIE_CONCESSION[v.compagnie]] || v.compagnie || '') + (v.dateVente ? ' · ' + String(v.dateVente).slice(0, 10) : '') }), h('td.num', { text: 'coûtant ' + argent(x.cout) }), h('td.num', { text: x.prix ? 'vendu ' + argent(x.prix) : '' })]); }))])]));
+    this.elCorps.appendChild(h('p.doux.evo-note', { text: 'Écart = prix de vente au Livre des ventes moins la valeur OpenLane au km du véhicule (même calcul que la comparaison de l\'inventaire) : au-dessus en vert, plus de ' + SEUIL_PCT + ' % sous OpenLane en rouge. La valeur OpenLane est celle de la dernière lecture, pas forcément celle du jour de la vente. Net au détail = profit de l\'auto + F&I comptabilisés au Livre des ventes (bons de travail compris ; sinon le prévu) − 25 % de commission − intérêts (coûtant × 5 % × jours en stock ÷ 365) ; net si vendu au gros = (OpenLane au moment de l\'achat, sinon d\'aujourd\'hui − coûtant − 300 $ d\'encan et transport) − commission au gros (Hyundai Longueuil 2,5 %, Ste Marie et Hawkesbury 7,5 %, VW et BMW 0 %) ; au gros, pas d\'intérêt (vente tout de suite). Les ventes sans prix de vente au livre (VW ne l\'inscrit pas) ne sont pas comparées ; un coûtant de moins de 5 000 $ n\'est qu\'un bon de travail : ces ventes sont exclues.' }));
   };
   VueVentes.prototype.lireOpenlane = function () {
     var cle = cleTache(this.concession, 'vente');

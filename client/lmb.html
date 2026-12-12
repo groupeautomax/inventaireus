@@ -157,6 +157,22 @@
       main.appendChild(bloc);
     }
     var nom = el('input', { type: 'text', autocomplete: 'name' }), ok = el('input', { type: 'checkbox' }), pad = el('div', { 'class': 'pad' }), err = el('div', { 'class': 'erreur', role: 'alert' });
+    /* 12 déc. : code par texto au cellulaire inscrit par le propriétaire (d.texto = numéro masqué ; vide = pas de code). */
+    var codeIn = null, codeBloc = null;
+    if (d.texto) {
+      codeIn = el('input', { type: 'text', inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: '6', 'class': 'code' });
+      var codeMsg = el('p', { 'class': 'doux', text: 'Pour confirmer que c\'est bien vous, nous envoyons un code au ' + d.texto + '.' });
+      var envoi = el('button', { 'class': 'lien', type: 'button', text: 'M\'envoyer le code par texto', onclick: function () {
+        if (envoi.disabled) return; envoi.disabled = true; codeMsg.textContent = 'Envoi du texto…';
+        fetch(SCRIPT_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: 'lmbContratCode', id: ID, k: K }) }).then(function (r) { return r.json(); }).then(function (r) {
+          envoi.disabled = false;
+          if (r && r.ok && r.envoye) { codeMsg.textContent = 'Code envoyé au ' + r.destination + '. Il est valide 10 minutes.'; envoi.textContent = 'Renvoyer le code'; codeIn.focus(); }
+          else if (r && r.ok && r.deja) lire();
+          else codeMsg.textContent = (r && r.erreur) || 'Le texto n\'est pas parti, réessayez.';
+        }).catch(function () { envoi.disabled = false; codeMsg.textContent = 'Pas de réponse, réessayez.'; });
+      } });
+      codeBloc = el('div', { 'class': 'bloc' }, [el('h2', { text: 'Code de vérification' }), codeMsg, envoi, el('label', { 'class': 'ch' }, [document.createTextNode('Code reçu par texto (6 chiffres)'), codeIn])]);
+    }
     var bouton = el('button', { 'class': 'gros', type: 'button', text: 'Signer le contrat', onclick: function () {
       if (occupe) return; err.textContent = '';
       var v = {}, vide = null; Object.keys(champs).forEach(function (k) { v[k] = champs[k].value.trim(); if (!v[k] && !vide) vide = champs[k]; });
@@ -164,12 +180,13 @@
       if (!nom.value.trim()) { err.textContent = 'Inscrivez votre nom.'; nom.focus(); return; }
       var png = tablette.image(); if (!png) { err.textContent = 'Signez dans le cadre.'; return; }
       if (!ok.checked) { err.textContent = 'Cochez la case pour accepter.'; return; }
+      if (codeIn && !/^\d{6}$/.test(codeIn.value.replace(/\D/g, ''))) { err.textContent = 'Inscrivez le code de 6 chiffres reçu par texto.'; codeIn.focus(); return; }
       occupe = true; bouton.disabled = true; bouton.textContent = 'Signature…';
       var fin = function (t) { occupe = false; bouton.disabled = false; bouton.textContent = 'Signer le contrat'; err.textContent = t; };
       var im = new Image();
       im.onload = function () {
         var c = document.createElement('canvas'); c.width = im.width; c.height = im.height; var x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(im, 0, 0);
-        fetch(SCRIPT_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: 'lmbContratSigner', id: ID, k: K, nom: nom.value.trim(), accord: true, signature: c.toDataURL('image/jpeg', 0.85), champs: v, agent: navigator.userAgent }) }).then(function (r) { return r.json(); }).then(function (r) {
+        fetch(SCRIPT_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: 'lmbContratSigner', id: ID, k: K, nom: nom.value.trim(), accord: true, signature: c.toDataURL('image/jpeg', 0.85), champs: v, code: codeIn ? codeIn.value.replace(/\D/g, '') : '', agent: navigator.userAgent }) }).then(function (r) { return r.json(); }).then(function (r) {
           if (r && r.ok && r.signe) return signe(r, r.courriel ? 'Votre copie vous a été envoyée par courriel.' : 'Téléchargez votre copie.');
           if (r && r.ok && r.deja) return lire();
           fin((r && r.erreur) || 'La signature n\'est pas partie, réessayez.');
@@ -177,6 +194,7 @@
       };
       im.src = png;
     } });
+    if (codeBloc) main.appendChild(codeBloc);
     main.appendChild(el('div', { 'class': 'bloc' }, [el('h2', { text: 'Votre signature' }), el('label', { 'class': 'ch' }, [document.createTextNode('Votre nom'), nom]), pad, el('button', { 'class': 'lien', type: 'button', text: 'Effacer', onclick: function () { tablette.effacer(); } }),
       el('label', { 'class': 'ok' }, [ok, el('span', { text: 'J\'ai lu toutes les pages de ce document et je le signe électroniquement.' })]), bouton, err]));
     tablette = creerTablette(pad, {});

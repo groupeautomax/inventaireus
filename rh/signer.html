@@ -370,6 +370,30 @@
       : t('Je confirme que les pièces fournies sont les miennes et je signe électroniquement leur envoi.', 'I confirm that the items provided are mine and I electronically sign their submission.');
     var manqueEl = h('div', { class: 'manque' });
     var btn = h('button', { class: 'b principal', type: 'button', text: t('Signer et envoyer', 'Sign and send') });
+    var inCode = null, blocCode = null;
+    if (d.texto) {
+      inCode = h('input', { class: 'saisie', type: 'text', inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: '6', placeholder: '123456', value: etat.code || '' });
+      var msgCode = h('div', { class: 'sous' });
+      var btnCode = h('button', { class: 'b', type: 'button', text: t('Recevoir mon code par texto', 'Text me my code') });
+      btnCode.addEventListener('click', function () {
+        if (btnCode.disabled || APERCU) return;
+        btnCode.disabled = true; msgCode.textContent = t('Envoi du code…', 'Sending the code…');
+        ecrire({ action: 'rhCode', e: E, k: K }).then(function (r) {
+          btnCode.disabled = false;
+          if (!r || !r.ok) { msgCode.textContent = (r && r.erreur) || t('Envoi impossible : réessayez.', 'Could not send: try again.'); return; }
+          btnCode.textContent = t('Renvoyer le code', 'Send the code again');
+          msgCode.textContent = r.inutile ? t('Aucun code n\'est requis : vous pouvez signer.', 'No code is required: you can sign.')
+            : t('Code envoyé par texto au ' + (r.destination || d.texto) + '. Il est valide 10 minutes.', 'Code sent by text to ' + (r.destination || d.texto) + '. It is valid for 10 minutes.');
+          inCode.focus();
+        }).catch(function () { btnCode.disabled = false; msgCode.textContent = t('Connexion impossible : réessayez.', 'Connection problem: try again.'); });
+      });
+      inCode.addEventListener('input', function () { inCode.value = inCode.value.replace(/\D/g, '').slice(0, 6); etat.code = inCode.value; maj(); });
+      blocCode = h('div', {}, [
+        h('label', { class: 'champ', text: t('Code de vérification', 'Verification code') }),
+        h('div', { class: 'sous', text: t('Pour confirmer que c\'est bien vous, un code est envoyé par texto au ' + d.texto + '.', 'To confirm it is you, a code is sent by text to ' + d.texto + '.') }),
+        h('div', { class: 'boutons' }, [btnCode]), inCode, msgCode
+      ]);
+    }
     var maj = function () {
       etat.nom = inNom.value; etat.accord = accord.checked;
       var m = [];
@@ -379,6 +403,7 @@
       if (inNom.value.trim().length < 3) m.push(t('taper votre nom', 'type your name'));
       if (!etat.tablette || etat.tablette.vide()) m.push(t('signer dans le cadre', 'sign in the box'));
       if (!accord.checked) m.push(t('cocher la case', 'check the box'));
+      if (inCode && !/^\d{6}$/.test(inCode.value)) m.push(t('entrer le code reçu par texto', 'enter the code received by text'));
       manqueEl.textContent = m.length ? t('Il reste à ', 'Still to do: ') + m.join(' · ') + '.' : '';
       btn.disabled = !!m.length || etat.envoi || APERCU;
     };
@@ -386,7 +411,7 @@
     btn.addEventListener('click', function () {
       if (btn.disabled) return;
       etat.envoi = true; btn.disabled = true; btn.textContent = t('Signature en cours…', 'Signing…');
-      ecrire({ action: 'rhSigner', e: E, k: K, nom: inNom.value.trim(), signatureImage: etat.tablette.image(), accepte: true,
+      ecrire({ action: 'rhSigner', e: E, k: K, nom: inNom.value.trim(), signatureImage: etat.tablette.image(), accepte: true, code: inCode ? inCode.value : '',
         lus: (d.docs || []).filter(function (x) { return etat.lus[x.id]; }).map(function (x) { return x.id; }), agent: navigator.userAgent }).then(function (r) {
         etat.envoi = false;
         if (!r || !r.ok) { btn.textContent = t('Signer et envoyer', 'Sign and send'); manqueEl.textContent = (r && r.erreur) || t('Signature impossible : réessayez.', 'Could not sign: try again.'); maj(); return; }
@@ -400,6 +425,7 @@
       h('label', { class: 'champ', text: t('Votre signature', 'Your signature') }), zone,
       h('div', { class: 'boutons' }, [h('button', { class: 'b petit', type: 'button', text: t('Effacer la signature', 'Clear signature'), onclick: function () { if (etat.tablette) etat.tablette.effacer(); } })]),
       h('label', { class: 'accord' }, [accord, h('span', { text: texteAccord })]),
+      blocCode,
       h('div', { class: 'boutons', style: 'margin-top:14px' }, [btn]),
       manqueEl
     ]);

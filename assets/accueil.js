@@ -714,8 +714,8 @@
     });
     return x;
   }
-  Accueil.prototype.tableauVentes = function () {
-    var m = moisTdb(), auj = jourLocal(), cies = ciesTdb();
+  Accueil.prototype.tableauVentes = function (cie) {
+    var m = moisTdb(), auj = jourLocal(), cies = ciesVues(cie);
     var reps = cies.map(function (c) { var g = TDB.ventes[c + '|' + m]; return g ? g.rep : null; });
     var cols = cies.map(function (c, i) { return { cie: c, nom: NOMS_TDB[c] || c, x: reps[i] ? chiffresVentes([reps[i]], m, auj) : null }; });
     var tous = reps.filter(Boolean);
@@ -742,7 +742,7 @@
     lignes.push(['RDR manufacturier', function (x) { return x.rdr === null ? '—' : fmtN(x.rdr); }, 'sep']);
     var moisNom = ''; try { moisNom = new Date(m + '-15').toLocaleDateString('fr-CA', { month: 'long', year: 'numeric' }); } catch (e) {}
     return h('section.carte.acc-tdb-ventes', [
-      h('div.acc-tdbv-tete', [h('h2', { text: 'Ventes par concession' + (moisNom ? ' — ' + moisNom : '') }), h('span.doux', 'Vendu = estimé des ventes vendues ce mois-ci · Comptabilisé = comptabilité des livrées')]),
+      h('div.acc-tdbv-tete', [h('h2', { text: (cies.length === 1 ? 'Ventes — ' + (NOMS_TDB[cies[0]] || cies[0]) : 'Ventes par concession') + (moisNom ? ' — ' + moisNom : '') }), h('span.doux', 'Vendu = estimé des ventes vendues ce mois-ci · Comptabilisé = comptabilité des livrées')]),
       h('div.acc-tdbv-defile', [h('table.acc-tdbv', [
         h('thead', [h('tr', [h('th', '')].concat(cols.map(function (c) { return h('th.num' + (c.total ? '.total' : ''), [c.cie ? h('a', { href: AMX.lien('ventes', 'liste', { cie: c.cie }), text: c.nom }) : h('span', { text: c.nom })]); })))]),
         h('tbody', lignes.map(function (l) {
@@ -823,21 +823,36 @@
     this.chargerTdb(cie);
     var tuiles = this.tuilesTdb(cie);
     var aVentes = voit('ventes') && AMX.ventes;   /* v610 (14 déc., option D) : grande tuile Ventes du mois à gauche, tableau détaillé dessous */
-    return h('section.acc-tdb', [h('div.acc-tdb-grille', (aVentes ? [this.tuileVentes()] : []).concat(tuiles.map(function (t) {
+    return h('section.acc-tdb', [h('div.acc-tdb-grille', (aVentes ? [this.tuileVentes(cie)] : []).concat(tuiles.map(function (t) {
       return h('a.acc-tdb-tuile' + (t.ton ? '.' + t.ton : '') + (t.fort ? '.fort' : ''), { href: t.lien }, [
         h('span.t', { text: t.titre }),
         t.double ? h('span.dbl', t.double.map(function (x) { return h('span.dbl-c', [h('span.dl', { text: x.l }), h('span.dv', { text: x.v }), x.s ? h('span.s', { text: x.s }) : null]); }))
           : h('span.v' + (t.valeur === null ? '.attente' : ''), { text: t.valeur === null ? '…' : t.valeur }),
         !t.double && t.sous ? h('span.s', { text: t.sous }) : null
       ]);
-    }))), aVentes ? this.tableauVentes() : null]);
+    }))), aVentes ? this.tableauVentes(cie) : null]);
   };
-  Accueil.prototype.tuileVentes = function () {
-    var m = moisTdb(), auj = jourLocal(), cies = ciesTdb();
+  /* 14 déc. (v611, Maxime : « les tableaux doivent suivre la concession ») : une concession choisie en haut → seulement elle. */
+  function ciesVues(cie) { var l = ciesTdb(); return cie && l.indexOf(cie) >= 0 ? [cie] : l; }
+  Accueil.prototype.tuileVentes = function (cie) {
+    var m = moisTdb(), auj = jourLocal(), cies = ciesVues(cie);
     var reps = cies.map(function (c) { var g = TDB.ventes[c + '|' + m]; return g ? g.rep : null; });
     var xs = reps.map(function (r) { return r ? chiffresVentes([r], m, auj) : null; });
     var tous = reps.filter(Boolean), g = tous.length === reps.length && tous.length ? chiffresVentes(tous, m, auj) : null;
     var max = 1; xs.forEach(function (x) { if (x) max = Math.max(max, x.neuf.vendues + x.usage.vendues); });
+    if (cies.length === 1) {   /* une seule concession : barres Neuf / Usagé / Wholesale */
+      var x1 = xs[0], lignes = x1 ? [['Neuf', x1.neuf.vendues, 'bn'], ['Usagé', x1.usage.vendues, 'bu'], ['Wholesale', x1.wholesale.vendues, 'bw']] : [];
+      var mx = 1; lignes.forEach(function (l) { mx = Math.max(mx, l[1]); });
+      return h('a.acc-tdb-grande', { href: AMX.lien('ventes', 'liste', { cie: cies[0] }) }, [
+        h('span.t', { text: 'Ventes du mois — ' + (NOMS_TDB[cies[0]] || cies[0]) }),
+        h('span.gv', [h('span.v', { text: x1 ? fmtN(x1.neuf.vendues + x1.usage.vendues) : '…' }),
+          h('span.s', { text: x1 ? fmtN(x1.neuf.livrees + x1.usage.livrees) + ' livrées · RDR ' + (x1.rdr === null ? '—' : fmtN(x1.rdr)) : 'chargement…' })]),
+        h('span.barres', lignes.map(function (l) {
+          var piste = h('span.piste'), b = h('span.' + l[2]); b.style.width = (l[1] / mx * 100) + '%'; piste.appendChild(b);
+          return h('span.br', [h('span.nm', { text: l[0] }), piste, h('span.tt', { text: fmtN(l[1]) })]);
+        }))
+      ]);
+    }
     return h('a.acc-tdb-grande', { href: AMX.lien('ventes', 'liste') }, [
       h('span.t', { text: 'Ventes du mois' }),
       h('span.gv', [h('span.v', { text: g ? fmtN(g.neuf.vendues + g.usage.vendues) : '…' }),
@@ -869,7 +884,7 @@
       '.acc-tdb-grande .t { font-size: 15px; font-weight: 700; color: var(--encre-2); }',
       '.acc-tdb-grande .gv { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; } .acc-tdb-grande .v { font-size: 76px; font-weight: 800; line-height: 1; letter-spacing: -.03em; font-variant-numeric: tabular-nums; } .acc-tdb-grande .s { font-size: 15px; color: var(--encre-3); }',
       '.acc-tdb-grande .barres { display: flex; flex-direction: column; gap: 10px; margin-top: auto; } .acc-tdb-grande .br { display: grid; grid-template-columns: 140px minmax(0, 1fr) 44px; align-items: center; gap: 12px; font-size: 14px; }',
-      '.acc-tdb-grande .nm { color: var(--encre-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .acc-tdb-grande .piste { height: 12px; border-radius: 6px; background: var(--gris-bg); display: flex; overflow: hidden; } .acc-tdb-grande .bn { background: var(--vert); } .acc-tdb-grande .bu { background: var(--bleu); }',
+      '.acc-tdb-grande .nm { color: var(--encre-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .acc-tdb-grande .piste { height: 12px; border-radius: 6px; background: var(--gris-bg); display: flex; overflow: hidden; } .acc-tdb-grande .bn { background: var(--vert); } .acc-tdb-grande .bu { background: var(--bleu); } .acc-tdb-grande .bw { background: var(--gris); }',
       '.acc-tdb-grande .tt { text-align: right; font-weight: 800; font-variant-numeric: tabular-nums; } .acc-tdb-grande .leg { display: flex; gap: 16px; font-size: 12px; color: var(--encre-3); } .acc-tdb-grande .leg i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; } .acc-tdb-grande .leg .ln { background: var(--vert); } .acc-tdb-grande .leg .lu { background: var(--bleu); }',
       '.acc-tdb-ventes { margin-top: 14px; border-radius: 20px; box-shadow: none; }',
       '@media (max-width: 600px) { .acc-tdb-grande { grid-column: 1 / -1; grid-row: auto; } .acc-tdb-grande .v { font-size: 56px; } .acc-tdb-grande .br { grid-template-columns: 100px minmax(0, 1fr) 36px; } }',

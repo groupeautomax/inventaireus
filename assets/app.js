@@ -992,6 +992,9 @@
     return '{' + Object.keys(o).filter(function (k) { return !SWR_VOLATILS.test(k); }).sort().map(function (k) { return JSON.stringify(k) + ':' + swrCanon(o[k]); }).join(',') + '}';
   }
   function swrMontrer() {
+    /* 14 déc. (Maxime : « arrêter de mettre en haut que le site doit être actualisé, c'est tannant ») : plus de bande. Le script
+       principal a déjà republié la copie fraîche : la prochaine ouverture de page l'affiche, sans rien demander. */
+    return;
     if (swrBande || !document.body) return;
     swrBande = h('div.amx-version', { role: 'status' }, [
       h('span', { text: 'Données mises à jour.' }),
@@ -1334,6 +1337,8 @@
   /* ---------------------------- Sections -------------------------------- */
   // AMX.section('inventaire', { titre, icone, ordre, visible(), onglets: [{id, titre, compteur()}], monter(conteneur, ctx) })
   AMX.section = function (id, def) { def.id = id; AMX.sections[id] = def; };
+  /* 14 déc. : renouvellement.js (9 déc.) appelait AMX.dateIso, qui n'existait pas — l'Accueil plantait dès qu'il y avait des tâches de renouvellement. Date locale AAAA-MM-JJ. */
+  if (!AMX.dateIso) AMX.dateIso = function (d) { d = d instanceof Date ? d : new Date(d); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
   AMX.listeSections = function () {
     return Object.keys(AMX.sections).map(function (k) { return AMX.sections[k]; })
       .filter(function (s) { return !s.absorbee && (!s.visible || s.visible()); })
@@ -3376,6 +3381,9 @@
     function recharger() { try { sessionStorage.setItem('amx_version_vue', enLigne); } catch (e) {} location.reload(); }
     var ici = '', enLigne = '', nouvelle = false, dernier = 0, bande = null;
     function montrer() {
+      /* 14 déc. (Maxime : « arrêter de mettre en haut que le site doit être actualisé, c'est tannant ») : plus de bande ; la page
+         se recharge toute seule au prochain changement de page (hashchange plus bas), sans rien demander. */
+      return;
       if (bande || !document.body) return;
       bande = h('div.amx-version', { role: 'status' }, [
         h('span', { text: 'Une nouvelle version de ScanAutomax est prête.' }),

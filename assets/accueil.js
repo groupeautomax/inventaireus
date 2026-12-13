@@ -495,7 +495,7 @@
     }
     // 9 déc. : tâches de renouvellement (Relance › Équité) prévues aujourd'hui ou en retard — rouge si en retard
     if (AMX.renouvellement && (!AMX.voitOnglet || AMX.voitOnglet('relance', 'equite'))) {
-      var rv = AMX.renouvellement.aFaire(cie || '');
+      var rv = null; try { rv = AMX.renouvellement.aFaire(cie || ''); } catch (eRv) { rv = null; }   /* 14 déc. : une erreur d'un module ne vide plus l'Accueil */
       if (rv && rv.n) {
         var cieR = cie || Object.keys(rv.cies).sort(function (a, b) { return rv.cies[b] - rv.cies[a]; })[0];
         var dRv = [rv.moi ? rv.moi + ' à vous' : '', rv.retard ? rv.retard + ' en retard' : (rv.n - rv.retard) + ' pour aujourd\'hui'].filter(Boolean).join(' · ') + (!cie && Object.keys(rv.cies).length > 1 ? ' · ' + Object.keys(rv.cies).map(function (c) { return (COURT_CIE[c] || c) + ' ' + rv.cies[c]; }).join(', ') : '');
@@ -674,8 +674,142 @@
     }))]);
     var nouv = (AMX.AIDE_CONTENU && AMX.AIDE_CONTENU.nouveautes) ? AMX.AIDE_CONTENU.nouveautes[0] : null;
     var carteNouv = nouv ? h('section.carte.acc2-nouv', [h('h2', 'Nouveauté'), h('div.date', { text: nouv.date }), h('p', { text: nouv.titre }), AMX.sections.aide ? h('a', { href: AMX.lien('aide', 'nouveautes'), text: 'Toutes les nouveautés' }) : null]) : null;
-    this.el.appendChild(h('div.acc2-grille', [h('div.acc2-col', [carteAFaire, carteImports(cie)]), h('div.acc2-col.acc2-droite', [carteRac, carteBref, carteNouv])]));
+    /* 14 déc. (Maxime : « les composites les plus importants en grosses tuiles … on enlève tous les menus de droite ») :
+       le tableau de bord en haut, « À faire » pleine largeur ; Raccourcis, En bref, Nouveauté et la carte Imports sont retirés
+       (les imports deviennent une tuile verte ou rouge ; le reste est dans le menu et la recherche du haut). */
+    void carteRac; void carteBref; void carteNouv;
+    this.el.appendChild(this.tableauDeBord(cie));
+    this.el.appendChild(h('div.acc2-plein', [carteAFaire]));
   };
+
+  /* ------------------ 14 déc. : tableau de bord (grosses tuiles) ------------------ */
+  var TDB = { ventes: {}, evals: null, evalsQuand: 0, trx: null, trxQuand: 0, csi: null, csiQuand: 0, enVol: {} };
+  var REPRIS_TDB = { repris: 1, reprisWholesale: 1, wholesale: 1, depot: 1, inventaire: 1 };   /* mêmes reprises que le registre (evaluation.js) */
+  function moisTdb() { return jourLocal().slice(0, 7); }
+  function ilYaJours(n) { var d = new Date(Date.now() - n * 86400000); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+  function cieEval(r) { var c = String((r && r.concession) || 'stemarie').toLowerCase(); return (AMX.CONCESSION_COMPAGNIE && AMX.CONCESSION_COMPAGNIE[c]) || c.toUpperCase(); }
+  function cieAvis(a) { var c = String((a && a.concession) || ''); return (AMX.CONCESSION_COMPAGNIE && AMX.CONCESSION_COMPAGNIE[c.toLowerCase()]) || c.toUpperCase(); }
+  function vol(cle, f) { if (TDB.enVol[cle]) return; TDB.enVol[cle] = true; Promise.resolve().then(f).catch(function () {}).then(function () { delete TDB.enVol[cle]; }); }
+  function pctTxt(x, dec) { if (x === null || x === undefined || isNaN(x)) return '—'; var f = Math.pow(10, dec || 0); return (Math.round(x * f) / f).toLocaleString('fr-CA') + ' %'; }
+  Accueil.prototype.chargerTdb = function (cie) {
+    var self = this, sur = function () { self.sur(); }, m = moisTdb();
+    if (voit('ventes') && AMX.ventes && AMX.ventes.charger) {
+      var cv = (cie || '*') + '|' + m, gv = TDB.ventes[cv];
+      if (!gv || Date.now() - gv.quand > 120000) vol('v' + cv, function () { return AMX.ventes.charger(cie || '', m).then(function (d) { TDB.ventes[cv] = { rep: d, quand: Date.now() }; sur(); }); });
+    }
+    if ((voit('evalListe') || (AMX.voitEvaluations && AMX.voitEvaluations())) && Date.now() - TDB.evalsQuand > 180000) vol('ev', function () {
+      return AMX.get({ evaluations: 1 }, { copie: 'evaluations', secours: false, discret: true }).then(function (d) { if (d && d.ok) { TDB.evals = d.evaluations || []; TDB.evalsQuand = Date.now(); sur(); } });
+    });
+    if (voit('evalOpenlane') && AMX.openlane && AMX.openlane.charger) vol('ol', function () { return AMX.openlane.charger().then(sur); });
+    if (voit('board') && Date.now() - TDB.trxQuand > 600000) vol('trx', function () {
+      return AMX.get({ tractionKpi: 1 }, { secours: false, discret: true, delai: 60000 }).then(function (d) { TDB.trx = (d && d.tractionKpi) ? (d.kpi || {}) : {}; TDB.trxQuand = Date.now(); sur(); });
+    });
+    if (voit('avis') && AMX.avis && AMX.avis.charger) vol('avis', function () { return AMX.avis.charger().then(sur); });
+    if (voit('csi') && Date.now() - TDB.csiQuand > 600000) vol('csi', function () {
+      return AMX.get({ csi: 1 }, { copie: 'csi', secours: false, discret: true }).then(function (d) { if (d && d.ok !== false && !d.refuse) { TDB.csi = d; TDB.csiQuand = Date.now(); sur(); } });
+    });
+    if (voitImports() && !importsCache.promesse && Date.now() - importsCache.quand > 120000) chargerImports().then(sur, sur);
+  };
+  /** Les tuiles : { titre, valeur (null = en lecture), sous, ton (vert|rouge|ambre|''), lien }. */
+  Accueil.prototype.tuilesTdb = function (cie) {
+    var out = [], m = moisTdb(), auj = jourLocal();
+    var deCieV = function (v) { return !cie || String(v.compagnie || '').toUpperCase() === cie; };
+    /* Ventes et livraisons du mois (Livre des ventes) — vendues = date de vente dans le mois ; livrées = livrées dans le mois, jusqu'à aujourd'hui */
+    if (voit('ventes')) {
+      var gv = TDB.ventes[(cie || '*') + '|' + m], d = gv ? gv.rep : null;
+      var tout = d ? (d.ventes || []).concat(d.venduesAutres || []) : [];
+      var vendues = function (t) { return tout.filter(function (v) { return deCieV(v) && v.type === t && v.statut !== 'annulee' && String(v.dateVente || '').slice(0, 7) === m; }).length; };
+      var livrees = function (t) { return (d ? d.ventes || [] : []).filter(function (v) { var l = String(v.dateLivraison || '').slice(0, 10); return deCieV(v) && v.type === t && v.statut !== 'annulee' && /^\d{4}-\d{2}-\d{2}$/.test(l) && l.slice(0, 7) === m && l <= auj; }).length; };
+      var lienV = AMX.lien('ventes', 'liste');
+      out.push({ titre: 'Ventes neuf', valeur: d ? fmtN(vendues('neuf')) : null, sous: 'vendues ce mois-ci', lien: lienV });
+      out.push({ titre: 'Ventes usagé', valeur: d ? fmtN(vendues('usage')) : null, sous: d ? 'vendues ce mois-ci · ' + fmtN(vendues('wholesale')) + ' wholesale' : 'vendues ce mois-ci', lien: lienV });
+      out.push({ titre: 'Livraisons neuf', valeur: d ? fmtN(livrees('neuf')) : null, sous: 'livrées ce mois-ci', lien: lienV });
+      out.push({ titre: 'Livraisons usagé', valeur: d ? fmtN(livrees('usage')) : null, sous: 'livrées ce mois-ci', lien: lienV });
+      /* Profit moyen par unité et F&I moyen (ventes livrées ce mois-ci, montants COMPTABILISÉS seulement — Maxime, 14 déc.), neuf et usagé — seulement pour qui voit les montants */
+      if (d && AMX.ventes.profits && AMX.ventes.voitMontants && AMX.ventes.voitMontants(d)) ['neuf', 'usage'].forEach(function (t) {
+        var l = (d.ventes || []).filter(function (v) { var dl = String(v.dateLivraison || '').slice(0, 10); return deCieV(v) && v.type === t && v.statut !== 'annulee' && dl.slice(0, 7) === m && dl <= auj && (d.montants || !v.montantsMasques); });
+        var p = AMX.ventes.profits(l, true), nom = t === 'neuf' ? 'neuf' : 'usagé', arg = function (x) { return x === null || x === undefined ? '—' : AMX.fmtArgent(Math.round(x), 0); };
+        out.push({ titre: 'Profit moyen ' + nom, valeur: p ? arg(p.moyen) : '—', sous: p ? 'Front ' + arg(p.front) + ' · ' + p.n + ' comptabilisée' + (p.n > 1 ? 's' : '') : 'aucune vente comptabilisée ce mois-ci', lien: lienV });
+        out.push({ titre: 'F&I moyen ' + nom, valeur: p ? arg(p.fi) : '—', sous: p ? 'par unité comptabilisée ce mois-ci' : 'aucune vente comptabilisée ce mois-ci', lien: lienV });
+      });
+      out.push({ titre: 'RDR manufacturier', valeur: d && d.rdr ? fmtN(d.rdr.n) : (d ? '—' : null), sous: d && d.rdr ? (d.rdr.sansRdr ? d.rdr.sansRdr + ' livrée' + (d.rdr.sansRdr > 1 ? 's' : '') + ' sans RDR' : 'déclarés ce mois-ci') : 'déclarés ce mois-ci', ton: d && d.rdr && d.rdr.sansRdr ? 'ambre' : '', lien: lienV });
+    }
+    /* Évaluations des 30 derniers jours : look-to-book et écart avec OpenLane */
+    if (voit('evalListe') || (AMX.voitEvaluations && AMX.voitEvaluations())) {
+      var dep = ilYaJours(30), evs = TDB.evals ? TDB.evals.filter(function (r) {
+        var le = String(r.creeLe || r.enregistreLe || r.dateMaj || '').slice(0, 10);
+        return le >= dep && (!cie || cieEval(r) === cie) && (r.statut !== 'auto' || (r.suivi && r.suivi.client));
+      }) : null;
+      var nRep = evs ? evs.filter(function (r) { return r.suivi && REPRIS_TDB[r.suivi.statut]; }).length : 0;
+      out.push({ titre: 'Look to book', valeur: evs ? (evs.length ? pctTxt(nRep / evs.length * 100) : '—') : null, sous: evs ? nRep + ' reprise' + (nRep > 1 ? 's' : '') + ' sur ' + evs.length + ' évaluations (30 j)' : 'évaluations des 30 derniers jours', lien: AMX.lien('evalListe', '') });
+      if (voit('evalOpenlane') && AMX.evalOpenlane && AMX.evalOpenlane.calcul) {
+        var pcts = [];
+        if (evs && AMX.openlane && AMX.openlane.enCache && AMX.openlane.enCache()) evs.forEach(function (r) { try { var x = AMX.evalOpenlane.calcul(r, 'interne'); if (x && x.pct !== null && isFinite(x.pct)) pcts.push(x.pct); } catch (e) {} });
+        var moy = pcts.length ? pcts.reduce(function (a, b) { return a + b; }, 0) / pcts.length : null;
+        out.push({ titre: 'Évaluations vs OpenLane', valeur: evs && AMX.openlane.enCache && AMX.openlane.enCache() ? (moy === null ? '—' : (moy > 0 ? '+' : '') + pctTxt(moy, 1)) : null,
+          sous: pcts.length ? (moy > 0 ? 'au-dessus' : 'sous') + ' d\'OpenLane · ' + pcts.length + ' comparées (30 j)' : 'aucune comparaison (30 j)', ton: moy === null ? '' : (moy > 5 ? 'rouge' : (moy < -5 ? 'vert' : '')), lien: AMX.lien('evalOpenlane', '') });
+      }
+    }
+    /* Taux de closing Traction (leads des 30 derniers jours → vendus) */
+    if (voit('board')) {
+      var k = TDB.trx, ret = 0, vend = 0;
+      if (k) Object.keys(k).forEach(function (c) { if (!cie || c === cie) { ret += Number(k[c].retenus) || 0; vend += Number(k[c].vendus) || 0; } });
+      out.push({ titre: 'Closing Traction', valeur: k ? (ret ? pctTxt(vend / ret * 100) : '—') : null, sous: k ? vend + ' vendus sur ' + ret + ' leads (30 j)' : 'leads des 30 derniers jours', lien: AMX.lien('board', '') });
+    }
+    /* Avis Google des 7 derniers jours (moyenne des étoiles) */
+    if (voit('avis') && AMX.avis) {
+      var da = AMX.avis.enCache ? AMX.avis.enCache() : null, d7 = ilYaJours(7);
+      var av = da ? (da.avis || []).filter(function (a) { return a.enLigne !== false && a.etoiles > 0 && String(a.creeLe || '').slice(0, 10) >= d7 && (!cie || cieAvis(a) === cie); }) : null;
+      var moyA = av && av.length ? av.reduce(function (t, a) { return t + Number(a.etoiles); }, 0) / av.length : null;
+      out.push({ titre: 'Avis Google (7 j)', valeur: av ? (moyA === null ? '—' : moyA.toLocaleString('fr-CA', { maximumFractionDigits: 1 }) + ' ★') : null, sous: av ? av.length + ' avis cette semaine' : 'moyenne des 7 derniers jours', ton: moyA === null ? '' : (moyA < 4.5 ? 'ambre' : 'vert'), lien: AMX.lien('avis', 'apercu') });
+    }
+    /* CSI des 7 derniers jours (NPS des sondages reçus : % 9-10 moins % 0-6) */
+    if (voit('csi')) {
+      var dc = TDB.csi, d7c = ilYaJours(7);
+      var so = dc ? (dc.sondages || []).filter(function (x) { var n = Number(x.nps); return x.nps !== null && x.nps !== '' && !isNaN(n) && n >= 0 && n <= 10 && String(x.completeLe || '').slice(0, 10) >= d7c && (!cie || x.compagnie === cie); }) : null;
+      var nps = so && so.length ? Math.round((so.filter(function (x) { return Number(x.nps) >= 9; }).length - so.filter(function (x) { return Number(x.nps) <= 6; }).length) / so.length * 100) : null;
+      out.push({ titre: 'CSI (7 j)', valeur: so ? (nps === null ? '—' : 'NPS ' + nps) : null, sous: so ? so.length + ' sondage' + (so.length > 1 ? 's' : '') + ' cette semaine' : 'sondages des 7 derniers jours', ton: nps === null ? '' : (nps < 70 ? 'ambre' : 'vert'), lien: AMX.lien('csi', '') });
+    }
+    /* Imports à faire : vert = tout est fait, rouge = au moins un à faire */
+    if (voitImports()) {
+      var li = importsCache.d ? lignesImports(cie) : null, nR = li ? nRougesImports(li) : 0;
+      out.push({ titre: 'Imports', valeur: li ? (nR ? nR + ' à faire' : 'À jour') : null, sous: li ? (nR ? 'cliquez pour les faire' : 'tous les imports sont faits') : 'lecture de l\'état…', ton: li ? (nR ? 'rouge' : 'vert') : '', fort: true, lien: AMX.lien('outils', 'imports') });
+    }
+    return out;
+  };
+  Accueil.prototype.tableauDeBord = function (cie) {
+    injecterCssTdb();
+    this.chargerTdb(cie);
+    var tuiles = this.tuilesTdb(cie);
+    return h('section.acc-tdb', [h('div.acc-tdb-grille', tuiles.map(function (t) {
+      return h('a.acc-tdb-tuile' + (t.ton ? '.' + t.ton : '') + (t.fort ? '.fort' : ''), { href: t.lien }, [
+        h('span.t', { text: t.titre }),
+        h('span.v' + (t.valeur === null ? '.attente' : ''), { text: t.valeur === null ? '…' : t.valeur }),
+        t.sous ? h('span.s', { text: t.sous }) : null
+      ]);
+    }))]);
+  };
+  function injecterCssTdb() {
+    if (document.getElementById('css-accueil-tdb')) return;
+    var s = document.createElement('style'); s.id = 'css-accueil-tdb';
+    s.textContent = [
+      '.acc-tdb { margin: 6px 0 18px; }',
+      '.acc-tdb-grille { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px; }',
+      '.acc-tdb-tuile { position: relative; display: flex; flex-direction: column; gap: 4px; padding: 16px 18px 16px 20px; min-height: 118px; background: var(--carte); border: 1px solid var(--ligne); border-radius: 14px; box-shadow: var(--ombre); color: var(--encre); text-decoration: none; overflow: hidden; transition: transform .12s, box-shadow .12s; }',
+      '.acc-tdb-tuile::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 5px; background: var(--ligne-forte); }',
+      '.acc-tdb-tuile:hover { transform: translateY(-2px); box-shadow: 0 8px 22px rgba(0,0,0,.08); }',
+      '.acc-tdb-tuile .t { font-size: 15px; font-weight: 700; color: var(--encre-2); }',
+      '.acc-tdb-tuile .v { font-size: 38px; font-weight: 800; line-height: 1.1; font-variant-numeric: tabular-nums; letter-spacing: -.01em; }',
+      '.acc-tdb-tuile .v.attente { color: var(--encre-3); }',
+      '.acc-tdb-tuile .s { font-size: 13px; color: var(--encre-3); }',
+      '.acc-tdb-tuile.vert::before { background: var(--vert); } .acc-tdb-tuile.rouge::before { background: var(--rouge); } .acc-tdb-tuile.ambre::before { background: var(--ambre, #D99A00); }',
+      '.acc-tdb-tuile.fort.rouge { background: #FDECEC; border-color: #F3B6B6; } .acc-tdb-tuile.fort.rouge .v { color: var(--rouge); }',
+      '.acc-tdb-tuile.fort.vert { background: #E8F6EE; border-color: #B7E2C6; } .acc-tdb-tuile.fort.vert .v { color: var(--vert); }',
+      '.acc2-plein { max-width: none; }',
+      '@media (max-width: 600px) { .acc-tdb-grille { grid-template-columns: 1fr 1fr; gap: 8px; } .acc-tdb-tuile { min-height: 100px; padding: 12px 12px 12px 16px; } .acc-tdb-tuile .v { font-size: 28px; } .acc-tdb-tuile .t { font-size: 13px; } }'
+    ].join('\n');
+    document.head.appendChild(s);
+  }
 
   var ETOILE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1.1 5.9L12 16.9l-5.3 2.8 1.1-5.9-4.3-4.1 5.9-.8z"/></svg>';
   var ETOILE_PLEINE = '<svg viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1.1 5.9L12 16.9l-5.3 2.8 1.1-5.9-4.3-4.1 5.9-.8z"/></svg>';

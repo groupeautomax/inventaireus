@@ -145,8 +145,9 @@
     v = Math.max(p.prix * 0.25, Math.min(haut, v));
     return { valeur: Math.round(v), vente: p, taux: t.taux, tauxSource: t.source, ajustement: Math.round(v - p.prix), n: ventes.length };
   }
+  var SANS_DETAIL = false;   /* 14 déc. : la tuile de l'Accueil ne lance aucune lecture OpenLane */
   function demanderDetail(vin) {
-    if (DETAILS[vin]) return;
+    if (SANS_DETAIL || DETAILS[vin]) return;
     DETAILS[vin] = 'attente'; DETAIL_FILE.push(vin); pomperDetails();
   }
   function pomperDetails() {
@@ -792,6 +793,8 @@
 
   /* 10 déc. : Einstein lance une relecture par dates sans la page (AMX.evalOpenlane.relire). Mêmes règles que relireParDate. */
   AMX.evalOpenlane = {
+    /* 14 déc. : le même calcul que la page (écart avec OpenLane au km), pour la tuile de l'Accueil */
+    calcul: function (r, base) { SANS_DETAIL = true; try { return calcul(r, base || 'interne'); } finally { SANS_DETAIL = false; } },
     relire: function (o) {
       o = o || {};
       var conc = o.compagnie ? (AMX.COMPAGNIE_CONCESSION || {})[o.compagnie] || '' : '';

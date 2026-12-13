@@ -2101,13 +2101,16 @@
     var cCherche = champ('e-client-cherche', 'Ce que le client cherche', { placeholder: 'VUS 2024, 400 $ / mois…' });
     var cValeur = champ('e-valeur-client', 'Valeur offerte au client ($)', { type: 'number', inputmode: 'numeric', placeholder: 'Montant annoncé au client' });
     var cRelance = champ('e-relance', 'Relancer le', { type: 'date' });
+    /* 14 déc. (S9FECFBC25A, Frederic Beauvais) : la destination prévue suit le véhicule jusqu'à l'inventaire (pastille) et la demande au service. */
+    var cDestination = listeChoix('e-destination', 'Destination prévue', [['detail', 'Détail'], ['wholesale', 'Wholesale'], ['adecider', 'À décider']]);
+    this.elDestination = cDestination.input;
     this.elClient = cNom.input; this.elClientTel = cTel.input; this.elClientCourriel = cCourriel.input;
     this.elOrigine = cOrigine.input; this.elTransaction = cTransaction.input; this.elConseiller = cConseiller.input;
     this.elCherche = cCherche.input; this.elValeurClient = cValeur.input; this.elRelance = cRelance.input;
     this.elTypeClient = cTypeClient.input; this.elLangue = cLangue.input;
     this.elEcartClient = h('div.eval-suivi-ecart#eval-ecart-client');
     this.elSuiviCarte = carte(h('div.titre', [h('h2', 'Client et suivi'), this.elSuiviInfo]), [
-      h('div.grille.eval-grille-suivi', [cNom.el, cTel.el, cCourriel.el, cTypeClient.el, cLangue.el, cOrigine.el, cTransaction.el, cConseiller.el, cCherche.el, cValeur.el, cRelance.el]),
+      h('div.grille.eval-grille-suivi', [cNom.el, cTel.el, cCourriel.el, cTypeClient.el, cLangue.el, cOrigine.el, cTransaction.el, cConseiller.el, cCherche.el, cValeur.el, cRelance.el, cDestination.el]),
       this.elEcartClient, this.elConseillers
     ], h('div.droite', [this.elSuiviSegment]));
     this.elSuiviCarte.id = 'sec-suivi';
@@ -2182,7 +2185,7 @@
     [this.elClient, this.elClientTel, this.elClientCourriel, this.elConseiller, this.elCherche, this.elValeurClient, this.elRelance,
       this.elCarrosserie, this.elVoyants, this.elSoldePret, this.elEtatNotes, this.elCouleurExt, this.elCouleurInt, this.elPneusDim, this.elAccidentMontant, this.elGarantieFin, this.elGarantieKm, this.elGarantiePar].forEach(function (el) { el.addEventListener('input', function () { self.suiviModifie(); }); });
     [this.elOrigine, this.elTransaction, this.elEtatGeneral, this.elPneusEte, this.elPneusHiver, this.elPareBrise, this.elAccident, this.elRelance,
-      this.elTypeClient, this.elLangue, this.elCles, this.elFinancement, this.elTransmission, this.elPneusEtePouces, this.elPneusEteType, this.elPneusHiverPouces, this.elPneusHiverType, this.elGarantieFin].forEach(function (el) { el.addEventListener('change', function () { self.suiviModifie(); }); });
+      this.elTypeClient, this.elLangue, this.elDestination, this.elCles, this.elFinancement, this.elTransmission, this.elPneusEtePouces, this.elPneusEteType, this.elPneusHiverPouces, this.elPneusHiverType, this.elGarantieFin].forEach(function (el) { el.addEventListener('change', function () { self.suiviModifie(); }); });
     this.elAccident.addEventListener('change', function () { self.majChampsEtat(); });
     [this.elAchat, this.elFrais].forEach(function (el) { el.addEventListener('input', function () { self.rendreEcartClient(); }); });
     this.rendreSuiviStatut();
@@ -2283,6 +2286,12 @@
       transaction: t(this.elTransaction), cherche: t(this.elCherche), conseiller: t(this.elConseiller),
       valeurClient: t(this.elValeurClient), relanceLe: t(this.elRelance), typeClient: t(this.elTypeClient), langue: t(this.elLangue)
     };
+    /* 14 déc. : destination prévue, avec qui l'a choisie et quand (gardés tant qu'elle ne change pas) */
+    var dest = t(this.elDestination);
+    if (dest) {
+      if (dest !== this.suiviDest) { this.suiviDest = dest; this.suiviDestLe = new Date().toISOString(); this.suiviDestPar = (AMX.session && (AMX.session.nom || AMX.session.courriel)) || ''; }
+      suivi.destination = dest; suivi.destinationLe = this.suiviDestLe || ''; suivi.destinationPar = this.suiviDestPar || '';
+    } else this.suiviDest = '';
     var etat = {
       general: t(this.elEtatGeneral), pneusEte: t(this.elPneusEte), pneusHiver: t(this.elPneusHiver), pareBrise: t(this.elPareBrise),
       accident: t(this.elAccident), carrosserie: t(this.elCarrosserie), voyants: t(this.elVoyants), soldePret: t(this.elSoldePret), notes: t(this.elEtatNotes),
@@ -2319,6 +2328,7 @@
     this.elConseiller.value = v(s.conseiller); this.elCherche.value = v(s.cherche);
     this.elValeurClient.value = v(s.valeurClient); this.elRelance.value = v(s.relanceLe).slice(0, 10);
     poserChoix(this.elTypeClient, s.typeClient); poserChoix(this.elLangue, s.langue);
+    poserChoix(this.elDestination, s.destination); this.suiviDest = v(s.destination); this.suiviDestLe = v(s.destinationLe); this.suiviDestPar = v(s.destinationPar);   /* 14 déc. */
     this.suiviStatut = statutSuivi(s.statut) ? s.statut : '';
     this.suiviStatutLe = this.suiviStatut ? v(s.statutLe) : ''; this.suiviStatutPar = this.suiviStatut ? v(s.statutPar) : '';
     poserChoix(this.elEtatGeneral, e.general); poserChoix(this.elPneusEte, e.pneusEte); poserChoix(this.elPneusHiver, e.pneusHiver);
@@ -2576,6 +2586,19 @@
     if (!this.analyses[this.pays] && !this.enCours[this.pays] && this.parametresPrets()) this.analyser(this.pays, false);
     else this.rendreMarche();
   };
+  /* 14 déc. (SCCEC35D238, Louis Prassinos : « si pas assez d'inventaire, ajouter une année de plus ») : au clic, l'analyse cherche
+     aussi l'année d'avant et d'après (Marche.gs, p.annees) ; un 2e clic revient à l'année seule. Proposé sous 15 annonces. */
+  Evaluation.prototype.boutonAnnees = function (a, pays, n) {
+    var self = this, on = !!a.anneesPlus;
+    if (!on && n >= 15) return null;
+    var an = Number(a.annee) || Number(this.elAnnee.value) || 0;
+    return h('p.eval-note', [
+      h('span', { text: on ? 'Années ' + (a.annees || [an - 1, an, an + 1]).join(', ') + ' comprises (années voisines). ' : 'Peu d\'annonces pour ' + (an || 'cette année') + '. ' }),
+      h('button.btn.fantome.petit', { type: 'button', text: on ? 'Revenir à l\'année ' + (an || 'seule') : '+ 1 an (' + (an ? (an - 1) + ' et ' + (an + 1) : 'années voisines') + ')', onclick: function () {
+        self.plusAnnees = self.plusAnnees || {}; self.plusAnnees[pays] = !on; self.plusAnnees.sig = self.signatureSaisie(); self.analyser(pays, true);
+      } })
+    ]);
+  };
   Evaluation.prototype.parametresPrets = function () {
     return !!(nombre(this.elAnnee.value) && this.elMarque.value.trim() && this.elModele.value.trim());
   };
@@ -2590,6 +2613,7 @@
     if (this.portee[pays] === 'etat') p.etat = this.etats[pays];
     if (/^[A-HJ-NPR-Z0-9]{17}$/.test(vin)) p.vin = vin;
     p.ia = 1;   /* 24 nov. : + les annonces disparues des 90 derniers jours et le MDS (Marche.gs) */
+    if (this.plusAnnees && this.plusAnnees[pays] && this.plusAnnees.sig === this.signatureSaisie()) p.annees = 1;   /* 14 déc. (SCCEC35D238) : + l'année d'avant et d'après, au clic */
     if (this.rayonIa && this.portee[pays] === 'local') p.rayonKm = this.rayonIa;
     return p;
   };
@@ -2909,7 +2933,8 @@
         mini('Prix moyen', fmt(act.prix && act.prix.moyenne), act.prix ? fmt(act.prix.min) + ' – ' + fmt(act.prix.max) : ''),
         mini('Jours affichés', fmtJ(act.jours && act.jours.moyenne), act.jours ? fmtJ(act.jours.min) + ' – ' + fmtJ(act.jours.max) : '')
       ]),
-      a.versionElargie ? h('p.eval-note', { text: 'Trop peu d\'annonces pour la version « ' + (a.version || this.elVersion.value) + ' » : la recherche a été élargie à tout le modèle.' }) : null
+      a.versionElargie ? h('p.eval-note', { text: 'Trop peu d\'annonces pour la version « ' + (a.version || this.elVersion.value) + ' » : la recherche a été élargie à tout le modèle.' }) : null,
+      this.boutonAnnees(a, pays, act.n || 0)
     ]);
     var statVen = h('div.eval-stat', [
       h('h3', [h('span.n', { text: String(ven.n90 || 0) }), 'ventes déduites en 90 jours', h('span.mini.doux', { text: ven.parMois !== undefined && ven.parMois !== null ? ' · ≈ ' + ven.parMois + ' par mois' : '' })]),

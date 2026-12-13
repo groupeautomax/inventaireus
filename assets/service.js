@@ -1130,11 +1130,21 @@
           return h('label.case', [cb, h('span', { text: x.nom || x.courriel })]);
         }))]);
     }
+    /* 14 déc. (S9FECFBC25A, Frederic Beauvais : « ne pas lancer l'auto en préparation pour rien ») : la destination prévue à
+       l'évaluation est rappelée ; un véhicule prévu en Wholesale est signalé en rouge (rien n'est bloqué). */
+    var elDestPrevue = h('div');
+    if (AMX.evalDestinations && s.vin) AMX.evalDestinations.charger().then(function () {
+      var x = AMX.evalDestinations.de(s.vin); if (!x) return;
+      var ws = x.cle === 'wholesale';
+      elDestPrevue.appendChild(h('div.alerte-bloc' + (ws ? '.erreur' : ''), { style: { marginBottom: '10px' } }, [h('span', { html: I.alerte }),
+        h('div', { text: (ws ? 'Prévu en WHOLESALE à l\'évaluation' : AMX.evalDestinations.libelle(x.cle) + ' (évaluation)') + (x.par ? ' — ' + x.par : '') + (ws ? '. Vérifiez avant de lancer lavage, huile ou photos.' : '.') })]));
+    }).catch(function () {});
     var corps = h('div', [
       h('p', { style: { margin: '0 0 12px', color: 'var(--encre-2)', lineHeight: '1.5' }, text: (s.modele || '') + ' · ' + s.vin + (s.stock ? ' · # ' + s.stock : '') + (retouche
         ? ' — véhicule déjà prêt à vendre : le service reçoit un courriel et inscrit le numéro du bon de travail. Le suivi de mise en marché n\'est pas rouvert.'
         : ' — le service reçoit un courriel avec un lien : il inscrit le numéro du bon de travail, l\'étape « BT ouvert » se remplit et l\'icône passe au vert.' + (existante ? '' : ((s.autorisation && s.autorisation.decision === 'accepte') ? '' : ' Le véhicule est accepté au détail du même coup.'))) }),
       existante && existante.etat === 'retournee' ? h('div.alerte-bloc.erreur', { style: { marginBottom: '10px' } }, [h('span', { html: I.alerte }), h('div', { text: 'Question du service : ' + (existante.commentaire || '') })]) : null,
+      elDestPrevue,   /* 14 déc. (S9FECFBC25A) */
       elVersQui,
       h('div.champ', [h('label', 'Travaux demandés'), cases, champAutre]),
       h('div.grille.c2', { style: { marginTop: '10px' } }, [h('div.champ', [h('label', 'Budget autorisé ($)'), budget]), h('div.champ', [h('label', 'Urgence'), urgence])]),

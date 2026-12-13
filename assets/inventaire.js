@@ -159,6 +159,30 @@
       return h('a.puce.alerte.vendu-livre', { href: AMX.lien('ventes', 'liste', { id: x[0] }), text: 'VENDU au livre', title: 'Vente ' + genre + ' ' + x[0] + ' inscrite au Livre des ventes' + (x[3] ? ' — livraison ' + AMX.fmtDate(x[3]) : '') + '. Ne pas préparer ce véhicule pour un autre client. Cliquez pour ouvrir la vente.', onclick: function (e) { e.stopPropagation(); } });
     }
   };
+  /* 14 déc. (S9FECFBC25A, Frederic Beauvais, VW : « voir sur la ligne d'inventaire la destination prévue dès l'évaluation — ne pas
+     lancer l'auto en préparation pour rien ») : ?evalDestinations=1 = la « Destination prévue » de l'évaluation (Détail, Wholesale,
+     À décider). Pastille sur la ligne d'un véhicule pas encore vendu ; la demande au service (service.js) avertit pour un Wholesale. */
+  var destEval = { d: null, le: 0, p: null };
+  var DEST_LIB = { detail: 'Prévu : Détail', wholesale: 'Prévu : WHOLESALE', adecider: 'Prévu : à décider' };
+  AMX.evalDestinations = {
+    charger: function (force) {
+      if (!force && destEval.d && Date.now() - destEval.le < 300000) return Promise.resolve(destEval.d);
+      if (destEval.p) return destEval.p;
+      destEval.p = AMX.get({ evalDestinations: 1 }, { secours: false, delai: 30000, discret: true }).then(function (d) {
+        destEval.p = null;
+        if (d && d.ok !== false && d.parVin) { destEval.d = d.parVin; destEval.le = Date.now(); try { document.dispatchEvent(new CustomEvent('amx:evalDestinations')); } catch (e) {} }
+        return destEval.d;
+      }, function () { destEval.p = null; return destEval.d; });
+      return destEval.p;
+    },
+    de: function (vin) { var x = destEval.d && vin ? destEval.d[String(vin).toUpperCase()] : null; return x ? { cle: x[0], le: x[2], par: x[3] } : null; },
+    libelle: function (cle) { return DEST_LIB[cle] || ''; },
+    puce: function (v) {
+      if (!v || v.statut === 'arrive' || v.statut === 'comptabilise') return null;
+      var x = AMX.evalDestinations.de(v.vin); if (!x) return null;
+      return h('span.puce' + (x.cle === 'wholesale' ? '.attention' : '') + '.dest-prevue', { text: DEST_LIB[x.cle] || x.cle, title: 'Destination prévue à l\'évaluation' + (x.par ? ' par ' + x.par : '') + (x.le ? ' le ' + AMX.fmtDate(x.le) : '') + (x.cle === 'wholesale' ? ' — ne pas lancer de préparation (lavage, huile, photos) sans vérifier.' : '.') });
+    }
+  };
   var photosSite = { d: null, le: 0, promesse: null, frais: null, copieLue: false };
   /* 16 nov. : le nombre de photos lu par le favori D2C avant le 16 nov. était doublé (les chiffres de la cellule collés deux fois :
      « 1919 » = 19). À partir de 100, deux moitiés pareilles = la moitié. Plus bas (« 11 ») on garde le nombre : une photo de
@@ -506,7 +530,8 @@
     if (AMX.demandes) { AMX.demandes.charger().then(function () { if (!self.detruit) self.rendre(); }).catch(function () {}); document.addEventListener('amx:demandes', this.surCarfax); }
     if (AMX.achatsAuto) { AMX.achatsAuto.charger().then(function () { if (!self.detruit) self.rendre(); }).catch(function () {}); document.addEventListener('amx:achatsAuto', this.surCarfax); }
     if (AMX.photosD2c) { AMX.photosD2c.charger().then(function () { if (!self.detruit) self.rendre(); }).catch(function () {}); document.addEventListener('amx:photosD2c', this.surCarfax); }
-    AMX.ventesVendus.charger().catch(function () {}); document.addEventListener('amx:ventesVendus', this.surCarfax);   // 12 déc. : pastille « VENDU au livre »
+    AMX.ventesVendus.charger().catch(function () {}); document.addEventListener('amx:ventesVendus', this.surCarfax);
+    AMX.evalDestinations.charger().catch(function () {}); document.addEventListener('amx:evalDestinations', this.surCarfax);   // 14 déc. : destination prévue   // 12 déc. : pastille « VENDU au livre »
     if (AMX.provenance) { AMX.provenance.charger().then(function () { if (!self.detruit) self.rendre(); }).catch(function () {}); document.addEventListener('amx:provenance', this.surCarfax); }
     if (AMX.exportUS && AMX.exportUS.peutVoir()) { AMX.exportUS.charger().then(function () { if (!self.detruit) self.rendre(); }).catch(function () {}); document.addEventListener('amx:exportUS', this.surCarfax); }   // 2 déc. : load d'exportation É.-U.
     if (AMX.coutsDms && voitCouts()) { AMX.coutsDms.charger().catch(function () {}); document.addEventListener('amx:coutsDms', this.surCarfax); }
@@ -534,7 +559,7 @@
     document.removeEventListener('amx:openlane', this.surCarfax);
     document.removeEventListener('amx:achatsAuto', this.surCarfax);
     document.removeEventListener('amx:contrats', this.surCarfax);
-    document.removeEventListener('amx:photosD2c', this.surCarfax); document.removeEventListener('amx:ventesVendus', this.surCarfax);
+    document.removeEventListener('amx:photosD2c', this.surCarfax); document.removeEventListener('amx:ventesVendus', this.surCarfax); document.removeEventListener('amx:evalDestinations', this.surCarfax);
     document.removeEventListener('amx:provenance', this.surCarfax); document.removeEventListener('amx:exportUS', this.surCarfax);
     document.removeEventListener('amx:coutsDms', this.surCarfax);
     document.removeEventListener('amx:compagnie', this.surCie);
@@ -1133,7 +1158,7 @@
         // un clic le copie), # stock, compagnie, origine, importateur ; la date d'achat est sous le statut.
         h('div.sous', [h('span.vin', { text: v.vin, title: 'Copier le NIV', onclick: function (e) { e.stopPropagation(); AMX.copier(v.vin, 'NIV copié'); } }), v.stock ? h('span.puce.mono', { text: v.stock }) : null, h('span.puce', { text: v.compagnie || '—' }), (AMX.provenance ? AMX.provenance.puce(v) : (v.origine ? h('span.puce', { text: v.origine }) : null)), autreRegistre ? h('span.puce.registre-autre', { text: 'Registre ' + AMX.inventaire.nomFeuille(autreRegistre), title: 'Ce véhicule est dans un autre registre — cliquez pour l\'ouvrir là-bas.' }) : null])
       ]),
-      h('div.cell.statut', [h('span.l', 'Statut'), h('span', [h('span.badge.' + st.couleur, { text: st.libelle }), pucePhoto, AMX.ventesVendus.puce(v)]),
+      h('div.cell.statut', [h('span.l', 'Statut'), h('span', [h('span.badge.' + st.couleur, { text: st.libelle }), pucePhoto, AMX.ventesVendus.puce(v), AMX.evalDestinations.puce(v)]),
         v.statut === 'transit' ? h('span.jours.attention', { text: 'Expédié depuis ' + AMX.joursDepuis(v.maj) + ' j' }) : h('span.jours' + (retardA ? '.attention' : ''), { text: 'Acheté le ' + AMX.fmtDate(v.dateAjout) + ' · ' + jours + ' j' })]),
       h('div.cell.maj', [h('span.l', 'Mise à jour'), h('span.v', { text: AMX.fmtDate(v.maj, true) })]),
       h('div.cell.indic', [h('span.l', 'Suivi'), h('div.indicateurs', indicateurs)]),

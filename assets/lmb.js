@@ -807,7 +807,7 @@
     var reprendreCoord = function () { montrerLoc(); var n = AMX.texteCherche(ch.client.value || ''); var x = n && self.actives().filter(function (a) { return a.f.coord && AMX.texteCherche(a.f.loueA || '') === n; })[0]; if (x) COORD.forEach(function (k) { if (x.f.coord[k[0]]) ch[k[0]].value = x.f.coord[k[0]]; }); };
     ch.client.addEventListener('change', reprendreCoord); montrerLoc();
     var corps = h('div', [l ? null : h('label.champ', [h('span', { text: 'Choisir un stock d\'une concession' }), inStock]), sugg, elOrigine, h('h3.lmb-nl-titre', { text: 'Locataire' }), l ? null : segL, zPermis, zS, zP, zC, zCoord, h('h3.lmb-nl-titre', { text: 'Location' }), seg,
-      h('div.lmb-nl-grille', [champ('vin', 'NIV', { maxlength: '17', placeholder: 'NIV (17 caractères)', value: f0.vin || '' }), champ('modele', 'Véhicule', { placeholder: 'GMC SIERRA 1500 2026', value: f0.modele || '' }), champ('date', 'Date du contrat', { type: 'date', value: f0.contrat || (l ? '' : aujourdhui()) }), champ('plaque', 'Plaque', { value: f0.plaque || '' }), champ('coutant', 'Coûtant', { inputmode: 'decimal', value: fmtSaisie(f0.coutant) }), champ('note', 'Note', { value: f0.note || '' })]), dl,
+      h('div.lmb-nl-grille', [champ('stock', '# stock', { maxlength: '20', placeholder: l ? '' : 'Vide = LOC suivant', value: f0.stock || '', title: 'Votre numéro de stock. Laissé vide, ScanAutomax met le LOC suivant.' }), champ('vin', 'NIV', { maxlength: '17', placeholder: 'NIV (17 caractères)', value: f0.vin || '' }), champ('modele', 'Véhicule', { placeholder: 'GMC SIERRA 1500 2026', value: f0.modele || '' }), champ('date', 'Date du contrat', { type: 'date', value: f0.contrat || (l ? '' : aujourdhui()) }), champ('plaque', 'Plaque', { value: f0.plaque || '' }), champ('coutant', 'Coûtant', { inputmode: 'decimal', value: fmtSaisie(f0.coutant) }), champ('note', 'Note', { value: f0.note || '' })]), dl,
       simple = h('div.lmb-nl-grille', { hidden: long }, [champ('montant', 'Montant par mois', { inputmode: 'decimal', value: fmtSaisie(f0.cout) })]), zone, res, avis]);
     var CALC = ['prix', 'depot', 'echange', 'residuelle', 'duree', 'taux', 'jour', 'km'];
     [['prix', 'Prix avant taxes'], ['depot', 'Dépôt'], ['echange', 'Échange'], ['residuelle', 'Valeur résiduelle'], ['duree', 'Durée (mois)'], ['taux', 'Taux annuel %'], ['jour', 'Jour de prélèvement'], ['km', 'Kilométrage']].forEach(function (x) { zone.appendChild(champ(x[0], x[1], { inputmode: 'decimal', value: fmtSaisie(c0[x[0]]), disabled: maitre ? true : undefined })); });
@@ -834,7 +834,7 @@
       var coord = null; if (!dansCie && COORD.some(function (k) { return k[0] !== 'province' && ch[k[0]].value.trim(); })) { coord = {}; COORD.forEach(function (k) { coord[k[0]] = ch[k[0]].value.trim(); }); }
       envoi = true; AMX.vider(avis); avis.appendChild(h('p.doux', { text: 'Enregistrement…' }));
       var fini = function (e) { envoi = false; AMX.vider(avis); if (e) avis.appendChild(h('div.lmb-erreur-source', { text: e })); };
-      var b = { op: 'location', forcer: !!forcer, client: nom, locataire: mode, vin: ch.vin.value, modele: ch.modele.value, date: ch.date.value, plaque: ch.plaque.value, note: ch.note.value, coutant: ch.coutant.value, origine: origine, stockDetail: stockDetail };
+      var b = { op: 'location', forcer: !!forcer, stock: ch.stock.value.trim(), client: nom, locataire: mode, vin: ch.vin.value, modele: ch.modele.value, date: ch.date.value, plaque: ch.plaque.value, note: ch.note.value, coutant: ch.coutant.value, origine: origine, stockDetail: stockDetail };
       if (coord) b.coord = coord;
       if (l) b.id = f0.baseId; else b.genre = long ? 'LEASE' : (concession(nom) ? 'RENTAL' : 'LEASE');
       if (long) { if (!maitre) b.calcul = calcul(); } else b.montant = ch.montant.value;
@@ -852,6 +852,16 @@
     var self = this, d = h('input.saisie', { type: 'date', value: aujourdhui() }), k = h('input.saisie', { type: 'text', inputmode: 'numeric' });
     AMX.modale({ titre: 'Véhicule revenu — ' + (l.f.stock || l.f.modele || ''), corps: h('div.lmb-nl-grille', [h('label.champ', [h('span', { text: 'Date de retour' }), d]), h('label.champ', [h('span', { text: 'Km au retour' }), k])]),
       boutons: [{ texte: 'Annuler' }, { texte: 'Terminer la location', classe: 'primaire', action: function () { return envoyer({ op: 'fermer', id: l.f.baseId, date: d.value, km: k.value }).then(function () { AMX.toast('Location terminée', 'ok'); self.charger(true); return true; }, function (e) { AMX.toast(AMX.erreurTexte(e), 'erreur'); return false; }); } }] });
+  };
+  /* 12 déc. (S6037D0C192, Marie-Émilie) : une location inscrite par erreur sort des listes et des totaux. Rien n'est effacé
+     dans la feuille du script (la ligne garde qui, quand et pourquoi) ; refusé si un contrat est signé. */
+  Lmb.prototype.supprimer = function (l) {
+    var self = this, raison = h('input.saisie', { type: 'text', maxlength: '200', placeholder: 'Ex. : inscrite deux fois' });
+    AMX.modale({ titre: 'Supprimer ' + (l.f.stock || 'la location'), corps: h('div', [h('p', { text: (l.f.modele || '') + (l.f.loueA ? ' — ' + l.f.loueA : '') }), h('p.doux', { text: 'À faire seulement pour une location inscrite par erreur. Elle disparaît des listes et des totaux. Pour un véhicule rendu, utilisez plutôt « Véhicule revenu ».' }), h('label.champ', [h('span', { text: 'Pourquoi' }), raison])]),
+      boutons: [{ texte: 'Annuler' }, { texte: 'Supprimer la location', classe: 'danger', action: function () {
+        if (!raison.value.trim()) { AMX.toast('Écrivez pourquoi.', 'erreur'); return false; }
+        return envoyer({ op: 'supprimer', id: l.f.baseId, raison: raison.value.trim() }).then(function () { AMX.toast((l.f.stock || 'Location') + ' supprimée', 'ok'); self.charger(true); return true; }, function (e) { AMX.toast(AMX.erreurTexte(e), 'erreur'); return false; });
+      } }] });
   };
   Lmb.prototype.rouvrir = function (l) {
     var self = this; envoyer({ op: 'rouvrir', id: l.f.baseId }).then(function () { AMX.toast('Location rouverte', 'ok'); self.charger(true); }, function (e) { AMX.toast(AMX.erreurTexte(e), 'erreur'); });
@@ -1284,6 +1294,7 @@
         s.base && !estMaitre ? [
           l.f.retour || l.f.retourTexte ? { texte: 'Rouvrir', action: function () { self.rouvrir(l); return true; } } : { texte: 'Véhicule revenu', action: function () { self.terminer(l); return true; } },
           { texte: 'Modifier', action: function () { self.nouvelle(l); return true; } },
+          { texte: 'Supprimer', action: function () { self.supprimer(l); return true; } },
           { texte: 'Faire le contrat', classe: 'primaire', action: function () { self.contrat(l); return true; } }
         ] : lien ? [{ texte: estMaitre ? 'Ouvrir dans le fichier maître' : 'Ouvrir la ligne dans Google Sheets', classe: 'primaire', action: function () { window.open(lien, '_blank', 'noopener'); return false; } }] : []) });
   };

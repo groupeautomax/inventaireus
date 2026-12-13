@@ -133,6 +133,32 @@
   /* 27 oct. (Maxime : « prends ton data de photo de D2C ») : le nombre de photos de chaque occasion sur le site de la concession,
      lu par l'import D2C du matin (GET ?photosD2c=1). nb(vin) = null quand D2C ne connaît pas le véhicule (on retombe sur les photos
      prises dans l'app). */
+  /* 12 déc. (S8040BC82B9, Frederic Beauvais : « une mention VENDU quand la vente est au livre — évitez de travailler sur un
+     véhicule déjà vendu ») : ?ventesVendus=1 donne les NIV et # stock d'une vente vivante (120 derniers jours). Une ligne encore
+     active (pas « Vendu » ni « Comptabilisé ») qui y est porte une pastille rouge « VENDU au livre » ; un clic ouvre la vente. */
+  var vendusLivre = { d: null, le: 0, p: null };
+  AMX.ventesVendus = {
+    charger: function (force) {
+      if (!force && vendusLivre.d && Date.now() - vendusLivre.le < 300000) return Promise.resolve(vendusLivre.d);
+      if (vendusLivre.p) return vendusLivre.p;
+      vendusLivre.p = AMX.get({ ventesVendus: 1 }, { secours: false, delai: 30000, discret: true }).then(function (d) {
+        vendusLivre.p = null;
+        if (d && d.ok !== false && d.parVin) { vendusLivre.d = d; vendusLivre.le = Date.now(); try { document.dispatchEvent(new CustomEvent('amx:ventesVendus')); } catch (e) {} }
+        return vendusLivre.d;
+      }, function () { vendusLivre.p = null; return vendusLivre.d; });
+      return vendusLivre.p;
+    },
+    de: function (v) {
+      var d = vendusLivre.d; if (!d || !v) return null;
+      return d.parVin[String(v.vin || '').toUpperCase()] || (v.stock && v.compagnie ? (d.parStock || {})[String(v.compagnie).toUpperCase() + '|' + String(v.stock).replace(/\s+/g, '').toUpperCase()] : null) || null;
+    },
+    puce: function (v) {
+      if (!v || v.statut === 'arrive' || v.statut === 'comptabilise') return null;
+      var x = AMX.ventesVendus.de(v); if (!x) return null;
+      var genre = x[1] === 'wholesale' ? 'wholesale' : (x[1] === 'neuf' ? 'neuf' : 'détail');
+      return h('a.puce.alerte.vendu-livre', { href: AMX.lien('ventes', 'liste', { id: x[0] }), text: 'VENDU au livre', title: 'Vente ' + genre + ' ' + x[0] + ' inscrite au Livre des ventes' + (x[3] ? ' — livraison ' + AMX.fmtDate(x[3]) : '') + '. Ne pas préparer ce véhicule pour un autre client. Cliquez pour ouvrir la vente.', onclick: function (e) { e.stopPropagation(); } });
+    }
+  };
   var photosSite = { d: null, le: 0, promesse: null, frais: null, copieLue: false };
   /* 16 nov. : le nombre de photos lu par le favori D2C avant le 16 nov. était doublé (les chiffres de la cellule collés deux fois :
      « 1919 » = 19). À partir de 100, deux moitiés pareilles = la moitié. Plus bas (« 11 ») on garde le nombre : une photo de
@@ -480,6 +506,7 @@
     if (AMX.demandes) { AMX.demandes.charger().then(function () { if (!self.detruit) self.rendre(); }).catch(function () {}); document.addEventListener('amx:demandes', this.surCarfax); }
     if (AMX.achatsAuto) { AMX.achatsAuto.charger().then(function () { if (!self.detruit) self.rendre(); }).catch(function () {}); document.addEventListener('amx:achatsAuto', this.surCarfax); }
     if (AMX.photosD2c) { AMX.photosD2c.charger().then(function () { if (!self.detruit) self.rendre(); }).catch(function () {}); document.addEventListener('amx:photosD2c', this.surCarfax); }
+    AMX.ventesVendus.charger().catch(function () {}); document.addEventListener('amx:ventesVendus', this.surCarfax);   // 12 déc. : pastille « VENDU au livre »
     if (AMX.provenance) { AMX.provenance.charger().then(function () { if (!self.detruit) self.rendre(); }).catch(function () {}); document.addEventListener('amx:provenance', this.surCarfax); }
     if (AMX.exportUS && AMX.exportUS.peutVoir()) { AMX.exportUS.charger().then(function () { if (!self.detruit) self.rendre(); }).catch(function () {}); document.addEventListener('amx:exportUS', this.surCarfax); }   // 2 déc. : load d'exportation É.-U.
     if (AMX.coutsDms && voitCouts()) { AMX.coutsDms.charger().catch(function () {}); document.addEventListener('amx:coutsDms', this.surCarfax); }
@@ -507,7 +534,7 @@
     document.removeEventListener('amx:openlane', this.surCarfax);
     document.removeEventListener('amx:achatsAuto', this.surCarfax);
     document.removeEventListener('amx:contrats', this.surCarfax);
-    document.removeEventListener('amx:photosD2c', this.surCarfax);
+    document.removeEventListener('amx:photosD2c', this.surCarfax); document.removeEventListener('amx:ventesVendus', this.surCarfax);
     document.removeEventListener('amx:provenance', this.surCarfax); document.removeEventListener('amx:exportUS', this.surCarfax);
     document.removeEventListener('amx:coutsDms', this.surCarfax);
     document.removeEventListener('amx:compagnie', this.surCie);
@@ -1106,7 +1133,7 @@
         // un clic le copie), # stock, compagnie, origine, importateur ; la date d'achat est sous le statut.
         h('div.sous', [h('span.vin', { text: v.vin, title: 'Copier le NIV', onclick: function (e) { e.stopPropagation(); AMX.copier(v.vin, 'NIV copié'); } }), v.stock ? h('span.puce.mono', { text: v.stock }) : null, h('span.puce', { text: v.compagnie || '—' }), (AMX.provenance ? AMX.provenance.puce(v) : (v.origine ? h('span.puce', { text: v.origine }) : null)), autreRegistre ? h('span.puce.registre-autre', { text: 'Registre ' + AMX.inventaire.nomFeuille(autreRegistre), title: 'Ce véhicule est dans un autre registre — cliquez pour l\'ouvrir là-bas.' }) : null])
       ]),
-      h('div.cell.statut', [h('span.l', 'Statut'), h('span', [h('span.badge.' + st.couleur, { text: st.libelle }), pucePhoto]),
+      h('div.cell.statut', [h('span.l', 'Statut'), h('span', [h('span.badge.' + st.couleur, { text: st.libelle }), pucePhoto, AMX.ventesVendus.puce(v)]),
         v.statut === 'transit' ? h('span.jours.attention', { text: 'Expédié depuis ' + AMX.joursDepuis(v.maj) + ' j' }) : h('span.jours' + (retardA ? '.attention' : ''), { text: 'Acheté le ' + AMX.fmtDate(v.dateAjout) + ' · ' + jours + ' j' })]),
       h('div.cell.maj', [h('span.l', 'Mise à jour'), h('span.v', { text: AMX.fmtDate(v.maj, true) })]),
       h('div.cell.indic', [h('span.l', 'Suivi'), h('div.indicateurs', indicateurs)]),

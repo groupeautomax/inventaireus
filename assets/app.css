@@ -1297,3 +1297,23 @@ html.ui2 .agencement:not(.sans-rail).avec-panneau { grid-template-columns: minma
 .pg-coche { display: inline-block; width: 16px; color: var(--vert-fonce); font-weight: 700; }
 @media (max-width: 640px) { .page-nav { padding: 10px 10px 0; gap: 4px 10px; } }
 @media print { .page-nav { display: none; } }
+
+/* =========================================================================
+   v610 (14 déc. 2026) — Nouveau visuel, étape 1 (choix de Maxime : option D,
+   « menu de côté » + Accueil en tuiles, clair). Plus calme : fond gris très
+   pâle, cartes à plat aux coins arrondis, une seule couleur de marque.
+   ========================================================================= */
+:root { --fond: #F4F6F8; --ligne: #E5E7EB; --rayon: 14px; --rayon-s: 9px; --ombre: 0 1px 2px rgba(16, 24, 40, .04); }
+.barre::before { content: none; }
+.carte { box-shadow: none; }
+.hub-tuile { border-radius: 18px; box-shadow: none; min-height: 170px; }
+.hub-tuile::before { content: none; }
+.hub-tuile:hover, .hub-tuile:focus-visible { transform: none; box-shadow: 0 6px 18px rgba(16, 24, 40, .07); }
+.hub-tuile .ic { width: 46px; height: 46px; border-radius: 12px; }
+.hub-tuile .ic svg { width: 24px; height: 24px; }
+.hub-tuile h2 { font-size: 19px; }
+.hub-tuile .ouvrir { color: var(--vert-fonce); }
+.hub-tuile .haut .n { background: var(--encre); }
+html.ui2 .cote { padding: 16px 12px 12px; gap: 2px; }
+.cote-titre { min-height: 42px; border-radius: 10px; }
+.cote-onglets a { border-radius: 9px; }

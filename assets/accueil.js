@@ -822,23 +822,57 @@
     injecterCssTdb();
     this.chargerTdb(cie);
     var tuiles = this.tuilesTdb(cie);
-    return h('section.acc-tdb', [voit('ventes') && AMX.ventes ? this.tableauVentes() : null, h('div.acc-tdb-grille', tuiles.map(function (t) {
+    var aVentes = voit('ventes') && AMX.ventes;   /* v610 (14 déc., option D) : grande tuile Ventes du mois à gauche, tableau détaillé dessous */
+    return h('section.acc-tdb', [h('div.acc-tdb-grille', (aVentes ? [this.tuileVentes()] : []).concat(tuiles.map(function (t) {
       return h('a.acc-tdb-tuile' + (t.ton ? '.' + t.ton : '') + (t.fort ? '.fort' : ''), { href: t.lien }, [
         h('span.t', { text: t.titre }),
         t.double ? h('span.dbl', t.double.map(function (x) { return h('span.dbl-c', [h('span.dl', { text: x.l }), h('span.dv', { text: x.v }), x.s ? h('span.s', { text: x.s }) : null]); }))
           : h('span.v' + (t.valeur === null ? '.attente' : ''), { text: t.valeur === null ? '…' : t.valeur }),
         !t.double && t.sous ? h('span.s', { text: t.sous }) : null
       ]);
-    }))]);
+    }))), aVentes ? this.tableauVentes() : null]);
+  };
+  Accueil.prototype.tuileVentes = function () {
+    var m = moisTdb(), auj = jourLocal(), cies = ciesTdb();
+    var reps = cies.map(function (c) { var g = TDB.ventes[c + '|' + m]; return g ? g.rep : null; });
+    var xs = reps.map(function (r) { return r ? chiffresVentes([r], m, auj) : null; });
+    var tous = reps.filter(Boolean), g = tous.length === reps.length && tous.length ? chiffresVentes(tous, m, auj) : null;
+    var max = 1; xs.forEach(function (x) { if (x) max = Math.max(max, x.neuf.vendues + x.usage.vendues); });
+    return h('a.acc-tdb-grande', { href: AMX.lien('ventes', 'liste') }, [
+      h('span.t', { text: 'Ventes du mois' }),
+      h('span.gv', [h('span.v', { text: g ? fmtN(g.neuf.vendues + g.usage.vendues) : '…' }),
+        h('span.s', { text: g ? fmtN(g.neuf.vendues) + ' neuf · ' + fmtN(g.usage.vendues) + ' usagé · ' + fmtN(g.wholesale.vendues) + ' wholesale' : 'chargement des 5 concessions…' })]),
+      h('span.barres', cies.map(function (c, i) {
+        var x = xs[i], n = x ? x.neuf.vendues : 0, u = x ? x.usage.vendues : 0;
+        var piste = h('span.piste'), bn = h('span.bn'), bu = h('span.bu');
+        bn.style.width = (n / max * 100) + '%'; bu.style.width = (u / max * 100) + '%';
+        piste.appendChild(bn); piste.appendChild(bu);
+        return h('span.br', [h('span.nm', { text: NOMS_TDB[c] || c }), piste, h('span.tt', { text: x ? fmtN(n + u) : '…' })]);
+      })),
+      h('span.leg', [h('span', [h('i.ln'), document.createTextNode('Neuf')]), h('span', [h('i.lu'), document.createTextNode('Usagé')])])
+    ]);
   };
   function injecterCssTdb() {
-    if (document.getElementById('css-accueil-tdb2')) return;
-    var s = document.createElement('style'); s.id = 'css-accueil-tdb2';
+    if (document.getElementById('css-accueil-tdb3')) return;
+    var s = document.createElement('style'); s.id = 'css-accueil-tdb3';
     s.textContent = [
       '.acc-tdb { margin: 6px 0 18px; }',
       '.acc-tdb-grille { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px; }',
       '.acc-tdb-tuile { position: relative; display: flex; flex-direction: column; gap: 4px; padding: 16px 18px 16px 20px; min-height: 118px; background: var(--carte); border: 1px solid var(--ligne); border-radius: 14px; box-shadow: var(--ombre); color: var(--encre); text-decoration: none; overflow: hidden; transition: transform .12s, box-shadow .12s; }',
-      '.acc-tdb-tuile::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 5px; background: var(--ligne-forte); }',
+      '.acc-tdb-tuile::before { content: none; }',
+      '.acc-tdb-grille { grid-auto-flow: dense; gap: 14px; } .acc-tdb-tuile { border-radius: 20px; box-shadow: none; padding: 18px 20px; min-height: 140px; }',
+      '.acc-tdb-tuile .s { margin-top: auto; }',
+      '.acc-tdb-tuile.ambre, .acc-tdb-tuile.fort.ambre { background: #FEF6E7; border-color: #F6DEA8; } .acc-tdb-tuile.ambre .v { color: var(--ambre); }',
+      '.acc-tdb-tuile.rouge { background: #FEF3F2; border-color: #F9C7C2; } .acc-tdb-tuile.rouge .v { color: var(--rouge); }',
+      '.acc-tdb-grande { grid-column: span 2; grid-row: span 2; display: flex; flex-direction: column; gap: 14px; padding: 22px 24px; background: var(--carte); border: 1px solid var(--ligne); border-radius: 20px; color: var(--encre); text-decoration: none; min-width: 0; }',
+      '.acc-tdb-grande:hover { text-decoration: none; border-color: var(--ligne-forte); }',
+      '.acc-tdb-grande .t { font-size: 15px; font-weight: 700; color: var(--encre-2); }',
+      '.acc-tdb-grande .gv { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; } .acc-tdb-grande .v { font-size: 76px; font-weight: 800; line-height: 1; letter-spacing: -.03em; font-variant-numeric: tabular-nums; } .acc-tdb-grande .s { font-size: 15px; color: var(--encre-3); }',
+      '.acc-tdb-grande .barres { display: flex; flex-direction: column; gap: 10px; margin-top: auto; } .acc-tdb-grande .br { display: grid; grid-template-columns: 140px minmax(0, 1fr) 44px; align-items: center; gap: 12px; font-size: 14px; }',
+      '.acc-tdb-grande .nm { color: var(--encre-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .acc-tdb-grande .piste { height: 12px; border-radius: 6px; background: var(--gris-bg); display: flex; overflow: hidden; } .acc-tdb-grande .bn { background: var(--vert); } .acc-tdb-grande .bu { background: var(--bleu); }',
+      '.acc-tdb-grande .tt { text-align: right; font-weight: 800; font-variant-numeric: tabular-nums; } .acc-tdb-grande .leg { display: flex; gap: 16px; font-size: 12px; color: var(--encre-3); } .acc-tdb-grande .leg i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; } .acc-tdb-grande .leg .ln { background: var(--vert); } .acc-tdb-grande .leg .lu { background: var(--bleu); }',
+      '.acc-tdb-ventes { margin-top: 14px; border-radius: 20px; box-shadow: none; }',
+      '@media (max-width: 600px) { .acc-tdb-grande { grid-column: 1 / -1; grid-row: auto; } .acc-tdb-grande .v { font-size: 56px; } .acc-tdb-grande .br { grid-template-columns: 100px minmax(0, 1fr) 36px; } }',
       '.acc-tdb-tuile:hover { transform: translateY(-2px); box-shadow: 0 8px 22px rgba(0,0,0,.08); }',
       '.acc-tdb-tuile .t { font-size: 15px; font-weight: 700; color: var(--encre-2); }',
       '.acc-tdb-tuile .v { font-size: 38px; font-weight: 800; line-height: 1.1; font-variant-numeric: tabular-nums; letter-spacing: -.01em; }',

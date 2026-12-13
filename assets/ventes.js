@@ -357,8 +357,8 @@
     /* 14 déc. (Accueil, Maxime : « profit moyen, profit F&I neuf et usagé ») : le même calcul que la tuile « Profit moyen par unité »
        du livre — comptable quand la comptabilité est inscrite, sinon estimé. null = aucun montant. */
     profits: function (liste, comptableSeul) {   /* comptableSeul (Maxime : « prendre la moyenne comptabilisée ») : jamais l'estimé */
-      var cp = cumulProfits(liste || []), compta = !!cp.nComptable;
-      if (comptableSeul && !compta) return null;
+      var cp = cumulProfits(liste || []), compta = comptableSeul === 'estime' ? false : !!cp.nComptable;   /* 'estime' : l'estimé seulement (vendu) */
+      if (comptableSeul && comptableSeul !== 'estime' && !compta) return null;
       var moy = function (q) { return compta ? (q.nComptable ? q.comptable / q.nComptable : null) : (q.nEstime ? q.estime / q.nEstime : null); };
       var tot = moy(cp); if (tot === null) return null;
       return { moyen: tot, front: moy(cp.front), fi: moy(cp.fi), comptable: compta, n: compta ? cp.nComptable : cp.nEstime };

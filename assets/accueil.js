@@ -725,12 +725,21 @@
       out.push({ titre: 'Ventes usagé', valeur: d ? fmtN(vendues('usage')) : null, sous: d ? 'vendues ce mois-ci · ' + fmtN(vendues('wholesale')) + ' wholesale' : 'vendues ce mois-ci', lien: lienV });
       out.push({ titre: 'Livraisons neuf', valeur: d ? fmtN(livrees('neuf')) : null, sous: 'livrées ce mois-ci', lien: lienV });
       out.push({ titre: 'Livraisons usagé', valeur: d ? fmtN(livrees('usage')) : null, sous: 'livrées ce mois-ci', lien: lienV });
-      /* Profit moyen par unité et F&I moyen (ventes livrées ce mois-ci, montants COMPTABILISÉS seulement — Maxime, 14 déc.), neuf et usagé — seulement pour qui voit les montants */
+      /* Profit moyen et F&I moyen, neuf et usagé (Maxime, 14 déc. : « une case profit moyen vendu et profit moyen comptabilisé ») :
+         Vendu = estimé des ventes vendues ce mois-ci ; Comptabilisé = montants comptables des ventes livrées ce mois-ci.
+         Seulement pour qui voit les montants. */
       if (d && AMX.ventes.profits && AMX.ventes.voitMontants && AMX.ventes.voitMontants(d)) ['neuf', 'usage'].forEach(function (t) {
-        var l = (d.ventes || []).filter(function (v) { var dl = String(v.dateLivraison || '').slice(0, 10); return deCieV(v) && v.type === t && v.statut !== 'annulee' && dl.slice(0, 7) === m && dl <= auj && (d.montants || !v.montantsMasques); });
-        var p = AMX.ventes.profits(l, true), nom = t === 'neuf' ? 'neuf' : 'usagé', arg = function (x) { return x === null || x === undefined ? '—' : AMX.fmtArgent(Math.round(x), 0); };
-        out.push({ titre: 'Profit moyen ' + nom, valeur: p ? arg(p.moyen) : '—', sous: p ? 'Front ' + arg(p.front) + ' · ' + p.n + ' comptabilisée' + (p.n > 1 ? 's' : '') : 'aucune vente comptabilisée ce mois-ci', lien: lienV });
-        out.push({ titre: 'F&I moyen ' + nom, valeur: p ? arg(p.fi) : '—', sous: p ? 'par unité comptabilisée ce mois-ci' : 'aucune vente comptabilisée ce mois-ci', lien: lienV });
+        var vis = function (v) { return deCieV(v) && v.type === t && v.statut !== 'annulee' && (d.montants || !v.montantsMasques); };
+        var lv = tout.filter(function (v) { return vis(v) && String(v.dateVente || '').slice(0, 7) === m; });
+        var lc = (d.ventes || []).filter(function (v) { var dl = String(v.dateLivraison || '').slice(0, 10); return vis(v) && dl.slice(0, 7) === m && dl <= auj; });
+        var pv = AMX.ventes.profits(lv, 'estime'), pc = AMX.ventes.profits(lc, true), nom = t === 'neuf' ? 'neuf' : 'usagé';
+        var arg = function (x) { return x === null || x === undefined ? '—' : AMX.fmtArgent(Math.round(x), 0); };
+        out.push({ titre: 'Profit moyen ' + nom, double: [
+          { l: 'Vendu', v: pv ? arg(pv.moyen) : '—', s: pv ? pv.n + ' vente' + (pv.n > 1 ? 's' : '') : 'aucune' },
+          { l: 'Comptabilisé', v: pc ? arg(pc.moyen) : '—', s: pc ? pc.n + ' vente' + (pc.n > 1 ? 's' : '') : 'aucune' }], lien: lienV });
+        out.push({ titre: 'F&I moyen ' + nom, double: [
+          { l: 'Vendu', v: pv ? arg(pv.fi) : '—', s: 'estimé' },
+          { l: 'Comptabilisé', v: pc ? arg(pc.fi) : '—', s: 'comptable' }], lien: lienV });
       });
       out.push({ titre: 'RDR manufacturier', valeur: d && d.rdr ? fmtN(d.rdr.n) : (d ? '—' : null), sous: d && d.rdr ? (d.rdr.sansRdr ? d.rdr.sansRdr + ' livrée' + (d.rdr.sansRdr > 1 ? 's' : '') + ' sans RDR' : 'déclarés ce mois-ci') : 'déclarés ce mois-ci', ton: d && d.rdr && d.rdr.sansRdr ? 'ambre' : '', lien: lienV });
     }
@@ -784,14 +793,15 @@
     return h('section.acc-tdb', [h('div.acc-tdb-grille', tuiles.map(function (t) {
       return h('a.acc-tdb-tuile' + (t.ton ? '.' + t.ton : '') + (t.fort ? '.fort' : ''), { href: t.lien }, [
         h('span.t', { text: t.titre }),
-        h('span.v' + (t.valeur === null ? '.attente' : ''), { text: t.valeur === null ? '…' : t.valeur }),
-        t.sous ? h('span.s', { text: t.sous }) : null
+        t.double ? h('span.dbl', t.double.map(function (x) { return h('span.dbl-c', [h('span.dl', { text: x.l }), h('span.dv', { text: x.v }), x.s ? h('span.s', { text: x.s }) : null]); }))
+          : h('span.v' + (t.valeur === null ? '.attente' : ''), { text: t.valeur === null ? '…' : t.valeur }),
+        !t.double && t.sous ? h('span.s', { text: t.sous }) : null
       ]);
     }))]);
   };
   function injecterCssTdb() {
-    if (document.getElementById('css-accueil-tdb')) return;
-    var s = document.createElement('style'); s.id = 'css-accueil-tdb';
+    if (document.getElementById('css-accueil-tdb2')) return;
+    var s = document.createElement('style'); s.id = 'css-accueil-tdb2';
     s.textContent = [
       '.acc-tdb { margin: 6px 0 18px; }',
       '.acc-tdb-grille { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px; }',
@@ -806,6 +816,7 @@
       '.acc-tdb-tuile.fort.rouge { background: #FDECEC; border-color: #F3B6B6; } .acc-tdb-tuile.fort.rouge .v { color: var(--rouge); }',
       '.acc-tdb-tuile.fort.vert { background: #E8F6EE; border-color: #B7E2C6; } .acc-tdb-tuile.fort.vert .v { color: var(--vert); }',
       '.acc2-plein { max-width: none; }',
+      '.acc-tdb-tuile .dbl { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 2px; } .acc-tdb-tuile .dbl-c { display: flex; flex-direction: column; } .acc-tdb-tuile .dl { font-size: 12px; font-weight: 700; color: var(--encre-3); text-transform: uppercase; letter-spacing: .04em; } .acc-tdb-tuile .dv { font-size: 21px; font-weight: 800; font-variant-numeric: tabular-nums; line-height: 1.2; white-space: nowrap; }',
       '@media (max-width: 600px) { .acc-tdb-grille { grid-template-columns: 1fr 1fr; gap: 8px; } .acc-tdb-tuile { min-height: 100px; padding: 12px 12px 12px 16px; } .acc-tdb-tuile .v { font-size: 28px; } .acc-tdb-tuile .t { font-size: 13px; } }'
     ].join('\n');
     document.head.appendChild(s);

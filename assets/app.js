@@ -1760,13 +1760,19 @@
     if (vis.length < 2) { z.hidden = true; this.majNav(); return; }
     z.hidden = false; z.setAttribute('aria-label', 'Vues de ' + o.titre);
     var rang = h('div.vues-page-rang', { role: 'tablist' });
-    vis.forEach(function (v) {
+    /* 14 déc. (v612, option I choisie par Maxime) : au plus 3 vues en boutons ; les autres dans « Plus ». */
+    var montrees = vis.length <= 3 ? vis : vis.filter(function (v, i) { return i < 2 || v.id === vue; });
+    var autres = vis.filter(function (v) { return montrees.indexOf(v) < 0; });
+    var lienVue = function (v) { var p = {}; Object.keys(params).forEach(function (k) { if (k !== 'vue') p[k] = params[k]; }); p.vue = v.id; return AMX.lien(t.id, o.id, p); };
+    montrees.forEach(function (v) {
       var s = sourceDeVue(o, v), c = s.de ? compteurSource(AMX.sources[s.de] || AMX.sections[s.de], s.onglet) : '';
-      var p = {}; Object.keys(params).forEach(function (k) { if (k !== 'vue') p[k] = params[k]; }); p.vue = v.id;
       var ici = v.id === vue;
-      rang.appendChild(h('a' + (ici ? '.actif' : ''), { href: AMX.lien(t.id, o.id, p), 'data-vue': v.id, role: 'tab', 'aria-selected': ici ? 'true' : 'false' },
+      rang.appendChild(h('a' + (ici ? '.actif' : ''), { href: lienVue(v), 'data-vue': v.id, role: 'tab', 'aria-selected': ici ? 'true' : 'false' },
         [h('span', { text: v.titre }), (c !== '' && c !== null && c !== undefined) ? h('span.compteur', { text: String(c) }) : null]));
     });
+    if (autres.length) rang.appendChild(h('span.vues-plus', [AMX.menuActions(autres.map(function (v) {
+      return { texte: v.titre, action: function () { location.hash = lienVue(v); } };
+    }), { texte: 'Plus', titre: 'Autres vues de ' + o.titre })]));
     z.appendChild(rang);
     this.majNav();
   };

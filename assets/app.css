@@ -1317,3 +1317,31 @@ html.ui2 .agencement:not(.sans-rail).avec-panneau { grid-template-columns: minma
 html.ui2 .cote { padding: 16px 12px 12px; gap: 2px; }
 .cote-titre { min-height: 42px; border-radius: 10px; }
 .cote-onglets a { border-radius: 9px; }
+
+/* v612 (14 déc. 2026) — onglets du haut, option I : pas de « ‹ Section / Page ▾ » sur ordinateur (le menu de gauche le
+   remplace), les vues en un petit sélecteur gris (au plus 3, le reste dans « Plus »). */
+.page-nav { border-bottom: 0; align-items: center; padding-top: 16px; gap: 8px 14px; margin-bottom: 0; }
+@media (min-width: 861px) { html.ui2 .page-nav .hub-fil { display: none; } }
+.page-nav .vues-page-rang { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 3px; background: #E9ECF0; border: 0; border-radius: 11px; }
+.page-nav .vues-page a { margin: 0; padding: 7px 13px; border: 0; border-radius: 9px; font-size: 14px; font-weight: 600; color: var(--encre-3); }
+.page-nav .vues-page a:hover { background: rgba(255, 255, 255, .65); color: var(--encre); }
+.page-nav .vues-page a.actif { background: #fff; color: var(--encre); box-shadow: 0 1px 2px rgba(16, 24, 40, .08); font-weight: 700; }
+.page-nav .vues-page a .compteur { background: transparent; padding: 0; }
+.page-nav .vues-page a.actif .compteur { background: var(--vert-clair); color: var(--vert-fonce); padding: 1px 7px; }
+.page-nav .vues-plus .menu-actions-bouton { border: 0; background: transparent; box-shadow: none; padding: 7px 12px; min-height: 0; font-size: 14px; font-weight: 600; color: var(--encre-3); }
+.page-nav .vues-plus .menu-actions-bouton:hover { background: rgba(255, 255, 255, .65); color: var(--encre); }
+/* v612 — Livre des ventes : type, marché (wholesale) et mois sur une seule rangée compacte (ventes.js .ventes-barre-i). */
+.ventes-page .ventes-barre-i { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; margin: 4px 0 14px; }
+.ventes-page .ventes-barre-i .ventes-onglets-type { display: inline-flex; flex: 0 0 auto; gap: 2px; margin: 0; padding: 3px; background: #fff; border: 1px solid var(--ligne); border-radius: 12px; }
+.ventes-page .ventes-barre-i .ventes-onglet-type { flex: 0 0 auto; min-height: 0; height: auto; padding: 8px 14px; border: 0; border-radius: 9px; background: transparent; box-shadow: none; color: var(--encre-2); }
+.ventes-page .ventes-barre-i .ventes-onglet-type .nom { font-size: 14px; font-weight: 600; }
+.ventes-page .ventes-barre-i .ventes-onglet-type:hover { background: var(--gris-bg); }
+.ventes-page .ventes-barre-i .ventes-onglet-type.actif { background: var(--vert); color: #fff; }
+.ventes-page .ventes-barre-i .ventes-marches { flex: 0 0 auto; margin: 0; padding: 0; gap: 4px; background: transparent; border: 0; }
+.ventes-page .ventes-barre-i .ventes-marche { flex: 0 0 auto; min-height: 0; padding: 7px 12px; border: 1px solid var(--ligne); border-radius: 999px; background: #fff; font-size: 13px; font-weight: 600; color: var(--encre-2); }
+.ventes-page .ventes-barre-i .ventes-marche.actif { background: var(--vert-clair); border-color: #B7E2C6; color: var(--vert-fonce); box-shadow: none; }
+.ventes-page .ventes-barre-i .barre-cies { flex: 1 1 320px; margin: 0; justify-content: flex-end; }
+.ventes-page .ventes-barre-i .barre-cies, .ventes-page .ventes-barre-i .ventes-mois { flex-wrap: nowrap; }
+.ventes-page .ventes-barre-i .ventes-mois { gap: 8px; align-items: center; }
+.ventes-page .ventes-barre-i .ventes-mois label[for="ventes-mois"] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+@media (max-width: 640px) { .ventes-page .ventes-barre-i .ventes-onglets-type { overflow-x: auto; max-width: 100%; } .ventes-page .ventes-barre-i .barre-cies, .ventes-page .ventes-barre-i .ventes-mois { flex-wrap: wrap; } }

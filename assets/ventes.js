@@ -686,7 +686,8 @@
     /* v138 : les filtres d'abord, puis ce sur quoi portent les chiffres, les chiffres, la liste. */
     this.elVueListe = h('div.ventes-vue-liste', [this.elFiltres, this.elPortee, this.elKpis, this.elListe]);
     this.elVueRecap = h('div.ventes-recap');
-    page.appendChild(this.elTypes); page.appendChild(this.elMarches); page.appendChild(this.elCies); page.appendChild(this.elFi); page.appendChild(this.elVueListe); page.appendChild(this.elVueRecap);
+    /* 14 déc. (v612, option I) : type, Canada / É.-U. et mois sur une seule rangée (.ventes-barre-i, styles dans app.css). */
+    page.appendChild(h('div.ventes-barre-i', [this.elTypes, this.elMarches, this.elCies])); page.appendChild(this.elFi); page.appendChild(this.elVueListe); page.appendChild(this.elVueRecap);
     this.conteneur.appendChild(page);
     this.rendreEntete();
     this.rendreCies();

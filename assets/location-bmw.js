@@ -2132,6 +2132,146 @@
     sec.appendChild(rech); sec.appendChild(lst); dessiner();
     return sec;
   };
+  /* ======================= Fiches D2C (14 déc. 2026) — extension « Automax ← Imports » 3.4 et plus =======================
+     Maxime : « pour les offres au site il faut pouvoir en envoyer plusieurs à la fois ». Chaque offre cochée va dans sa fiche de
+     l'admin D2C : « - Location 654 $/mois | Lease $654/mo » à la fin du titre (un seul titre chez D2C) et un paragraphe de location au
+     début des descriptions française et anglaise. L'extension ouvre la fiche par # stock, remplace le paragraphe (jamais en double),
+     enregistre et relit. Le texte reste en windows-1252 (D2C enlève le tiret long et les espaces insécables). Mémoire de ce qui a été
+     envoyé : localStorage amx_d2c_loc_v1 (par navigateur) — sert à dire « fiche D2C pas à jour » quand le paiement change. */
+  var D2C_MEMO = 'amx_d2c_loc_v1', EXT_D2C_MIN = [3, 4, 0];
+  var MOIS_LONG = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
+  var MONTHS_EN = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  function extVersion() { try { return document.documentElement.getAttribute('data-amx-ext') || ''; } catch (e) { return ''; } }
+  function extD2cOk() {
+    var v = extVersion().split('.').map(function (x) { return Number(x) || 0; });
+    if (!extVersion()) return false;
+    for (var i = 0; i < 3; i++) { if ((v[i] || 0) !== EXT_D2C_MIN[i]) return (v[i] || 0) > EXT_D2C_MIN[i]; }
+    return true;
+  }
+  function n1252(n, d, loc) { return Number(n).toLocaleString(loc, { minimumFractionDigits: d, maximumFractionDigits: d }).replace(/[  ]/g, ' '); }
+  function dateLongue(iso, en) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || '')); if (!m) return '';
+    var j = Number(m[3]), mo = Number(m[2]) - 1;
+    return en ? MONTHS_EN[mo] + ' ' + j + ', ' + m[1] : (j === 1 ? '1er' : j) + ' ' + MOIS_LONG[mo] + ' ' + m[1];
+  }
+  function stockOffre(o) { var x = (o && o.d) || {}; return String(x.stock || (o && o.stock) || '').trim().toUpperCase(); }
+  /** Le titre et les paragraphes à mettre dans la fiche D2C de cette offre (null : pas d'offre utilisable). */
+  function textesD2c(o) {
+    var x = (o && o.d) || {}, stock = stockOffre(o), p = Number(x.avantTaxes);
+    if (!stock || !(p > 0) || !x.terme) return null;
+    var r = Math.round(p), km = Number(x.kmAn) || 24000, taux = Number(x.taux), prix = Number(x.prix), ok = function (v) { return v !== null && v !== undefined && v !== '' && !isNaN(v); };
+    return {
+      stock: stock,
+      suffixe: 'Location ' + n1252(r, 0, 'fr-CA') + ' $/mois | Lease $' + n1252(r, 0, 'en-CA') + '/mo',
+      fr: 'LOCATION : ' + n1252(p, 2, 'fr-CA') + ' $ par mois avant taxes, 0 $ comptant, ' + x.terme + ' mois, ' + n1252(km, 0, 'fr-CA') + ' km par année'
+        + (ok(x.taux) ? ', taux de ' + n1252(taux, 2, 'fr-CA') + ' %' : '') + (prix > 0 ? ', prix de vente de ' + n1252(prix, 0, 'fr-CA') + ' $' : '')
+        + '. Offre de BMW Services Financiers' + (x.valideAu ? ' valide jusqu\'au ' + dateLongue(x.valideAu) : '') + ', sous réserve de l\'approbation du crédit.',
+      en: 'LEASE: $' + n1252(p, 2, 'en-CA') + ' per month before taxes, $0 down, ' + x.terme + ' months, ' + n1252(km, 0, 'en-CA') + ' km per year'
+        + (ok(x.taux) ? ', ' + n1252(taux, 2, 'en-CA') + '% rate' : '') + (prix > 0 ? ', selling price of $' + n1252(prix, 0, 'en-CA') : '')
+        + '. BMW Financial Services offer' + (x.valideAu ? ' valid until ' + dateLongue(x.valideAu, true) : '') + ', on approved credit.'
+    };
+  }
+  function sigD2c(t) { return t ? t.suffixe + '|' + t.fr + '|' + t.en : ''; }
+  function lireMemoD2c() { try { return JSON.parse(localStorage.getItem(D2C_MEMO) || '{}') || {}; } catch (e) { return {}; } }
+  function ecrireMemoD2c(m) { try { localStorage.setItem(D2C_MEMO, JSON.stringify(m)); } catch (e) {} }
+  /** ajour : la fiche a ce texte-là ; vieux : envoyé, mais l'offre a changé depuis ; jamais ; impossible (pas de paiement). */
+  VueLocation.prototype.etatD2c = function (o) {
+    var t = textesD2c(o); if (!t) return { t: null, etat: 'impossible' };
+    var m = lireMemoD2c()[t.stock];
+    return { t: t, etat: !m ? 'jamais' : m.sig === sigD2c(t) ? 'ajour' : 'vieux', le: m && m.le };
+  };
+  VueLocation.prototype.choisiD2c = function (o) {
+    var e = this.etatD2c(o); if (!e.t) return false;
+    var c = (this.d2cChoix || {})[o.vin];
+    return c === undefined ? e.etat !== 'ajour' : !!c;
+  };
+  VueLocation.prototype.barreD2c = function (offres, redessiner) {
+    var self = this, box = h('div.lbm-ofl-section.lbm-d2c', [h('h3', 'Fiches D2C des véhicules')]);
+    if (!this.d2cChoix) this.d2cChoix = {};
+    var choisies = function () { return offres.filter(function (o) { return self.choisiD2c(o); }); };
+    var etats = offres.map(function (o) { return self.etatD2c(o).etat; });
+    var nb = function (e) { return etats.filter(function (x) { return x === e; }).length; };
+    box.appendChild(h('p.doux', { text: 'Chaque véhicule coché reçoit dans sa fiche de l\'admin D2C « - Location … $/mois | Lease $…/mo » à la fin du titre et un paragraphe de location au début des descriptions française et anglaise (paiement, 0 $ comptant, durée, km, taux, prix, date de fin). Le texte est remplacé, jamais ajouté en double. « Enlever de D2C » le retire. ' + (nb('ajour') ? nb('ajour') + ' fiche' + (nb('ajour') > 1 ? 's' : '') + ' déjà à jour (décochée' + (nb('ajour') > 1 ? 's' : '') + ').' : '') }));
+    if (nb('vieux')) box.appendChild(h('div.lbm-avis.ambre', { text: nb('vieux') + ' fiche' + (nb('vieux') > 1 ? 's' : '') + ' D2C pas à jour : le paiement ou le prix a changé depuis l\'envoi. Elles sont cochées : « Envoyer à D2C » les remet à jour.' }));
+    if (!extD2cOk()) {
+      box.appendChild(h('div.lbm-avis.ambre', { text: extVersion()
+        ? 'L\'extension Chrome « Automax ← Imports » de ce Chrome est la ' + extVersion() + ' : il faut la 3.4 ou plus. Dans chrome://extensions, cliquez « Actualiser » sur l\'extension, puis rechargez cette page.'
+        : 'Il faut l\'extension Chrome « Automax ← Imports » (3.4 ou plus) dans ce Chrome pour envoyer aux fiches D2C. Une fois installée, rechargez cette page.' }));
+    }
+    var bTout = h('button.btn.petit.fantome', { type: 'button' }), bEnv = h('button.btn.petit.primaire', { type: 'button' }), bEnl = h('button.btn.petit.fantome', { type: 'button' });
+    this.majBarreD2c = function () {
+      var n = choisies().length, occ = !!self.d2cOccupe, ext = extD2cOk(), possibles = offres.filter(function (o) { return !!textesD2c(o); }).length;
+      if (!occ) bEnv.textContent = 'Envoyer à D2C (' + n + ')';
+      bEnv.disabled = !n || occ || !ext;
+      bEnl.textContent = 'Enlever de D2C (' + n + ')'; bEnl.disabled = !n || occ || !ext;
+      bTout.textContent = n && n === possibles ? 'Tout décocher' : 'Tout cocher'; bTout.disabled = occ || !possibles;
+    };
+    bTout.addEventListener('click', function () {
+      var tous = choisies().length !== offres.filter(function (o) { return !!textesD2c(o); }).length;
+      offres.forEach(function (o) { self.d2cChoix[o.vin] = tous; });
+      redessiner();
+    });
+    bEnv.addEventListener('click', function (e) { self.envoyerD2c(choisies(), false, redessiner, e.currentTarget); });
+    bEnl.addEventListener('click', function (e) {
+      var l = choisies(), b = e.currentTarget;
+      A.confirmer('Enlever le texte de location de D2C ?', l.length + ' fiche' + (l.length > 1 ? 's' : '') + ' D2C : le « - Location … » du titre et le paragraphe de location des descriptions seront enlevés. Les offres restent sur la page des offres.', { ok: 'Enlever', danger: true })
+        .then(function (oui) { if (oui) self.envoyerD2c(l, true, redessiner, b); });
+    });
+    box.appendChild(h('div.lbm-ofl-boutons', [bTout, bEnv, bEnl]));
+    var bi = this.d2cBilan;
+    if (bi && (bi.erreur || bi.ko.length || bi.avis.length)) {
+      box.appendChild(h('div.lbm-avis.' + (bi.erreur || bi.ko.length ? 'rouge' : 'ambre'), [
+        bi.erreur ? h('div', { text: 'Envoi à D2C arrêté : ' + bi.erreur + '.' }) : null,
+        bi.ko.length || bi.avis.length ? h('ul', bi.ko.map(function (r) { return h('li', { text: '# ' + r.stock + ' : ' + r.erreur + '.' }); })
+          .concat(bi.avis.map(function (r) { return h('li', { text: '# ' + r.stock + ' : ' + r.avis + '.' }); }))) : null]));
+    }
+    this.majBarreD2c();
+    return box;
+  };
+  /** Envoie les offres choisies à l'extension (fiches D2C). enlever = retirer le texte de location. */
+  VueLocation.prototype.envoyerD2c = function (liste, enlever, apres, b) {
+    var self = this;
+    var items = liste.map(function (o) {
+      if (enlever) { var s = stockOffre(o); return s ? { stock: s, suffixe: '', fr: '', en: '' } : null; }
+      return textesD2c(o);
+    }).filter(Boolean);
+    if (!items.length) return Promise.resolve();
+    if (!extD2cOk()) { A.toast('Il faut l\'extension Chrome « Automax ← Imports » 3.4 ou plus dans ce Chrome.', 'attention'); return Promise.resolve(); }
+    if (this.d2cOccupe) { A.toast('Un envoi vers D2C est déjà en cours.', 'attention'); return Promise.resolve(); }
+    var id = 'd2c' + Date.now();
+    this.d2cOccupe = true; if (this.majBarreD2c) this.majBarreD2c();
+    if (b) b.textContent = 'D2C : ouverture…';
+    A.toast((enlever ? 'Retrait' : 'Envoi') + ' de ' + items.length + ' fiche' + (items.length > 1 ? 's' : '') + ' D2C : l\'admin D2C s\'ouvre dans un onglet en arrière-plan, laissez-le travailler.', 'info');
+    return new Promise(function (res) {
+      var minut = setTimeout(function () { fin({ fini: true, erreur: 'pas de réponse de l\'extension après 10 minutes' }); }, 600000);
+      function ecoute(ev) {
+        var d = ev.data || {};
+        if (ev.source !== window || ev.origin !== location.origin || d.type !== 'amx:d2cLocationEtat' || d.id !== id) return;
+        if (!d.fini) { if (b && document.body.contains(b)) b.textContent = 'D2C ' + (d.i || 0) + ' / ' + (d.n || items.length) + '…'; return; }
+        fin(d);
+      }
+      function fin(d) {
+        clearTimeout(minut); window.removeEventListener('message', ecoute); self.d2cOccupe = false;
+        var rs = d.resultats || [], ok = rs.filter(function (r) { return r.ok; }), ko = rs.filter(function (r) { return !r.ok; });
+        var m = lireMemoD2c();
+        ok.forEach(function (r) {
+          var t = items.filter(function (i) { return i.stock === r.stock; })[0];
+          if (enlever) delete m[r.stock]; else if (t) m[r.stock] = { sig: sigD2c(t), le: new Date().toISOString() };
+        });
+        ecrireMemoD2c(m);
+        if (self.d2cChoix) ok.forEach(function (r) { liste.forEach(function (o) { if (stockOffre(o) === r.stock) delete self.d2cChoix[o.vin]; }); });
+        self.d2cBilan = { erreur: d.erreur || '', ko: ko, avis: rs.filter(function (r) { return r.avis; }) };
+        var pl = ok.length > 1 ? 's' : '';
+        A.toast(d.erreur ? 'D2C : ' + d.erreur + (ok.length ? ' (' + ok.length + ' fiche' + pl + ' faite' + pl + ' avant l\'arrêt)' : '') + '.'
+          : ok.length + ' fiche' + pl + ' D2C ' + (enlever ? 'nettoyée' : 'mise') + pl + (enlever ? '' : ' à jour') + (ko.length ? ' ; ' + ko.length + ' en erreur (voir la liste).' : '. Le site de la concession suit en quelques minutes.'),
+          d.erreur || ko.length ? 'attention' : 'ok');
+        if (apres) apres();
+        res(d);
+      }
+      window.addEventListener('message', ecoute);
+      window.postMessage({ type: 'amx:d2cLocation', id: id, concession: 'BMW Sherbrooke', items: items }, location.origin);
+    });
+  };
   VueLocation.prototype.ouvrirOffres = function () {
     var self = this, corps = h('div.lbm-ofl');
     var m = A.modale({ titre: 'Offres de location sur bmwsherbrooke.com', corps: corps, large: true, classe: 'lbm-ofl-voile', proteger: false, boutons: [{ texte: 'Fermer' }] });
@@ -2192,6 +2332,8 @@
         h('button.btn.petit.primaire', { type: 'button', text: 'Tout recalculer', disabled: !self.prog() || !self.neufData, onclick: function (e) { toutRecalculer(e, aRefaire); } })]));
       /* 3. Les offres */
       if (!offres.length) corps.appendChild(h('p.lbm-vide', { text: ecrit ? 'Choisissez les véhicules plus bas : « Ajouter » met l\'offre sur la page.' : 'Aucune offre pour l\'instant.' }));
+      /* 14 déc. : envoyer plusieurs offres d'un coup dans les fiches D2C (cases à cocher + « Envoyer à D2C ») */
+      if (ecrit && offres.length) corps.appendChild(self.barreD2c(offres, dessiner));
       var liste = h('div.lbm-ofl-liste');
       offres.forEach(function (o, i) {
         var x = o.d || {}, nf = x.neuf || {}, eco = Math.floor((nf.avantTaxes || 0) - (x.avantTaxes || 0));
@@ -2205,14 +2347,24 @@
           ecrit ? h('button.btn.petit.danger', { type: 'button', text: 'Retirer', onclick: function () { self.retirerOffre(o, dessiner); } }) : null
         ]);
         var aj = x.ajuste, echec = self.recalcEchecs && self.recalcEchecs[o.vin];
+        var ed = self.etatD2c(o), ck = null;
+        if (ecrit && ed.t) {
+          ck = h('input.lbm-d2c-ck', { type: 'checkbox', title: 'Cocher pour envoyer cette offre à sa fiche D2C', 'aria-label': 'Envoyer à D2C', style: { marginRight: '8px', verticalAlign: 'middle' } });
+          ck.checked = self.choisiD2c(o);
+          ck.addEventListener('change', function () { if (!self.d2cChoix) self.d2cChoix = {}; self.d2cChoix[o.vin] = ck.checked; if (self.majBarreD2c) self.majBarreD2c(); });
+        }
+        var koD2c = self.d2cBilan ? self.d2cBilan.ko.filter(function (r) { return r.stock === stockOffre(o); })[0] : null;
         liste.appendChild(h('div.lbm-ofl-ligne' + (o.ok ? '' : '.pb'), [ph, h('div.lbm-ofl-txt', [
-          h('div.lbm-veh-titre', { text: (i + 1) + '. ' + (x.titre || o.vin) }),
+          h('div.lbm-veh-titre', [ck, h('span', { text: (i + 1) + '. ' + (x.titre || o.vin) })]),
           h('div.lbm-ofl-chiffres', [h('b', { text: '0 $ comptant' }), h('b', { text: argent(x.avantTaxes, 2) + ' par mois avant taxes' }), h('b.eco', { text: argent(eco, 0) + ' de moins par mois que le neuf' })]),
           h('div.lbm-veh-sous', { text: [argent(x.prix, 0), x.terme + ' mois', A.fmtNombre(x.kmAn) + ' km/an', 'taux ' + pct(x.taux), 'neuf : ' + (nf.titre || '') + (nf.source === 'manufacturier' ? ' (manufacturier)' : '') + ' ' + argent(nf.avantTaxes, 2), 'valide au ' + dateFr(x.valideAu), x.stock ? '# stock ' + x.stock : ''].filter(Boolean).join(' · ') }),
           x.plusBas ? h('div.lbm-veh-sous', { text: 'Plus petit paiement : ' + argent(x.plusBas.avantTaxes, 2) + ' par mois sur ' + x.plusBas.terme + ' mois' }) : null,
           aj && aj.le ? h('div.lbm-veh-sous', { text: 'Prix du site passé de ' + argent(aj.de, 0) + ' à ' + argent(aj.a, 0) + ' ' + quandFr(aj.le) + ' : paiement recalculé tout seul (' + argent(aj.paieDe, 2) + ' → ' + argent(aj.paieA, 2) + ' par mois).' }) : null,
           o.ok ? null : h('div.lbm-ofl-pb', { text: 'Pas sur la page : ' + o.problemes.join(' ; ') + '.' }),
-          echec ? h('div.lbm-ofl-pb', { text: 'Recalcul impossible : ' + echec + ' « Ajuster » l\'ouvre dans le calculateur.' }) : null
+          echec ? h('div.lbm-ofl-pb', { text: 'Recalcul impossible : ' + echec + ' « Ajuster » l\'ouvre dans le calculateur.' }) : null,
+          koD2c ? h('div.lbm-ofl-pb', { text: 'Fiche D2C : ' + koD2c.erreur + '.' })
+            : ed.etat === 'ajour' ? h('div.lbm-veh-sous', { text: 'Fiche D2C à jour' + (ed.le ? ' (envoyée ' + quandFr(ed.le) + ')' : '') + '.' })
+            : ed.etat === 'vieux' ? h('div.lbm-ofl-pb', { text: 'Fiche D2C pas à jour : le paiement a changé depuis l\'envoi' + (ed.le ? ' du ' + quandFr(ed.le, true) : '') + '.' }) : null
         ]), actions]));
       });
       corps.appendChild(liste);
@@ -2271,9 +2423,14 @@
   };
   VueLocation.prototype.retirerOffre = function (o, apres) {
     var self = this, x = o.d || {};
-    A.confirmer('Retirer cette offre ?', (x.titre || o.vin) + ' ne sera plus sur la page des offres (' + (this.pageAuto() ? 'd\'ici 10 minutes' : 'après la prochaine publication avec le favori') + ').', { ok: 'Retirer', danger: true }).then(function (oui) {
+    A.confirmer('Retirer cette offre ?', (x.titre || o.vin) + ' ne sera plus sur la page des offres (' + (this.pageAuto() ? 'd\'ici 10 minutes' : 'après la prochaine publication avec le favori') + ')' + (stockOffre(o) && lireMemoD2c()[stockOffre(o)] ? ', et son texte de location sera enlevé de sa fiche D2C' : '') + '.', { ok: 'Retirer', danger: true }).then(function (oui) {
       if (!oui) return;
-      return A.post({ action: 'offresLocationRetirer', compagnie: 'BMW', vin: o.vin }).then(function (r) { A.verifier(r); A.toast('Offre retirée.', 'ok'); return self.chargerOffres(true); }).then(apres);
+      return A.post({ action: 'offresLocationRetirer', compagnie: 'BMW', vin: o.vin }).then(function (r) {
+        A.verifier(r); A.toast('Offre retirée.', 'ok');
+        /* 14 déc. : son texte de location sort aussi de la fiche D2C, pour ne pas laisser un vieux paiement en ligne. */
+        if (extD2cOk() && stockOffre(o) && lireMemoD2c()[stockOffre(o)]) self.envoyerD2c([o], true, null, null);
+        return self.chargerOffres(true);
+      }).then(apres);
     }).catch(function (e) { A.toast(A.erreurTexte(e), 'erreur'); });
   };
 

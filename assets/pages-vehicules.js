@@ -44,7 +44,7 @@
   function argent(n) { return n > 0 ? A.fmtArgent ? A.fmtArgent(n) : Math.round(n) + ' $' : ''; }
   function km(n) { return n > 0 ? String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ') + ' km' : ''; }
   function slug(s) { return String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 70); }
-  var EXEMPLES = ['Tous nos camions 4x4 neufs, les moins chers d\'abord', 'Les occasions de moins de 30 000 $ pour un premier achat', 'Nos VUS électriques et hybrides', 'Les véhicules en stock depuis plus de 60 jours'];
+  var EXEMPLES = ['Tous nos camions 4x4 neufs, les moins chers d\'abord', 'Les occasions de moins de 30 000 $ pour un premier achat', 'Prix des employés GM sur nos Tahoe, Suburban et Yukon, les plus gros rabais d\'abord', 'Nos VUS électriques et hybrides', 'Les véhicules en stock depuis plus de 60 jours'];
   function demanderEinstein(cie, demande, page) {
     return poster({ action: 'pagesVehiculesEinstein', compagnie: cie, demande: demande, page: page || null }, 290000).then(function (r) {
       if (!r.brouillon) throw new Error(SCRIPT_PAS_A_JOUR);
@@ -172,6 +172,40 @@
     var contenu = JSON.parse(JSON.stringify((src && src.contenu) || { sections: [], faq: [] }));
     contenu.sections = contenu.sections || []; contenu.faq = contenu.faq || [];
     var zoneC = h('div.pgv-contenu');
+    /* 15 déc. — page de promotion : la case « JE VEUX ÉCONOMISER » de chaque véhicule montre le rabais du constructeur lu sur sa fiche */
+    var promo = JSON.parse(JSON.stringify((src && src.promo) || { actif: false, motif: 'employ', bandeau: '', bandeauEn: '', sous: '', sousEn: '', modeles: [], fin: '' }));
+    var cPromo = h('input', { type: 'checkbox' }); cPromo.checked = !!promo.actif;
+    var inMotif = h('input.saisie', { value: promo.motif || '', placeholder: 'ex. employ (vide = tous les rabais)' });
+    var inBan = h('input.saisie', { value: promo.bandeau || '', placeholder: 'ex. Prix des employés GM' });
+    var inBanE = h('input.saisie', { value: promo.bandeauEn || '', placeholder: 'ex. GM Employee Pricing' });
+    var inSous = h('input.saisie', { value: promo.sous || '', placeholder: 'Une phrase sous le titre (facultatif)' });
+    var inSousE = h('input.saisie', { value: promo.sousEn || '', placeholder: 'In English (optional)' });
+    var inMod = h('input.saisie', { value: (promo.modeles || []).join(', '), placeholder: 'ex. Tahoe, Suburban, Yukon' });
+    var inFin = h('input.saisie', { type: 'date', value: promo.fin || '' });
+    function lirePromo() {
+      return { actif: cPromo.checked, motif: inMotif.value.trim(), bandeau: inBan.value, bandeauEn: inBanE.value, sous: inSous.value, sousEn: inSousE.value,
+        modeles: inMod.value.split(/[,;]+/).map(function (x) { return x.trim(); }).filter(Boolean), fin: inFin.value };
+    }
+    function rabaisDe(x) {
+      var m = String(inMotif.value || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''), t = 0;
+      (x.rabais || []).forEach(function (r) { var n = String((r.nom || '') + ' ' + (r.nomEn || '')).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); if (r.montant > 0 && (!m || n.indexOf(m) >= 0)) t += r.montant; });
+      return t;
+    }
+    function modeleOk(x) {
+      var mods = lirePromo().modeles; if (!mods.length) return true;
+      var t = ' ' + String((x.modele || '') + ' ' + (x.nom || '')).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ') + ' ';
+      return mods.some(function (m) { m = m.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim(); return m && t.indexOf(' ' + m + ' ') >= 0; });
+    }
+    var zoneP = h('div.pgv-bloc', { style: { display: cPromo.checked ? '' : 'none' } }, [
+      h('p', { style: { margin: '0 0 8px', fontSize: '13px', color: 'var(--encre-3)' }, text: 'Grand bandeau « Jusqu\'à … de rabais » et, sur chaque véhicule, la case « JE VEUX ÉCONOMISER » avec le rabais affiché sur sa fiche du site (le formulaire va au CRM, comme Location BMW). Sans véhicule choisi, la page prend d\'elle-même tous les véhicules de ces modèles qui ont le rabais.' }),
+      h('div.pgv-form', [h('label', ['Rabais à montrer (mot du nom)', inMotif]), h('label', ['Modèles', inMod]), h('label', ['Étiquette du bandeau', inBan]), h('label', ['Étiquette (anglais)', inBanE]),
+        h('label', ['Phrase sous le titre', inSous]), h('label', ['Phrase (anglais)', inSousE]), h('label', ['Fin de l\'offre (facultatif)', inFin])]),
+      h('button.btn', { type: 'button', text: 'Choisir tous les véhicules de ces modèles avec le rabais', onclick: function () {
+        choisis = vs.filter(function (x) { return x.montrable && modeleOk(x) && rabaisDe(x) > 0; }).sort(function (a, b) { return rabaisDe(b) - rabaisDe(a); }).map(function (x) { return x.vin; }).slice(0, d.max || 60);
+        A.toast(choisis.length + ' véhicule(s) choisi(s).', choisis.length ? 'ok' : 'attention'); dessiner(); } })
+    ]);
+    cPromo.addEventListener('change', function () { zoneP.style.display = cPromo.checked ? '' : 'none'; dessiner(); });
+    inMotif.addEventListener('input', function () { dessiner(); });
     function champ(obj, cle, etiq, long) {
       var el = h(long ? 'textarea.saisie' : 'input.saisie', { placeholder: etiq }); el.value = obj[cle] || '';
       el.addEventListener('input', function () { obj[cle] = el.value; });
@@ -218,7 +252,7 @@
         var b = h('button.pgv-v' + (i >= 0 ? '.choisi' : '') + (x.montrable ? '' : '.nope'), { type: 'button', title: x.montrable ? '' : 'Sans prix ou sans photo sur le site : pas montré' }, [
           i >= 0 ? h('span.rang', String(i + 1)) : null,
           x.photo ? h('img', { src: x.photo, alt: '', loading: 'lazy' }) : h('div', { style: { aspectRatio: '4/3', background: '#eee' } }),
-          h('div.t', [h('span.n', { text: x.nom || [x.annee, x.marque, x.modele].join(' ') }), h('span.d', { text: [genreTxt(x.genre), x.stock ? '# ' + x.stock : '', x.genre !== 'neuf' ? km(x.km) : ''].filter(Boolean).join(' · ') }), h('span.p', { text: argent(x.prix) || 'Sans prix' })])
+          h('div.t', [h('span.n', { text: x.nom || [x.annee, x.marque, x.modele].join(' ') }), h('span.d', { text: [genreTxt(x.genre), x.stock ? '# ' + x.stock : '', x.genre !== 'neuf' ? km(x.km) : ''].filter(Boolean).join(' · ') }), h('span.p', { text: argent(x.prix) || 'Sans prix' }), cPromo.checked && rabaisDe(x) > 0 ? h('span.d', { style: { color: '#0b5cad', fontWeight: 'bold' }, text: 'Rabais ' + argent(rabaisDe(x)) }) : null])
         ]);
         b.onclick = function () {
           if (!x.montrable && i < 0) { A.toast('Ce véhicule n\'a pas de prix ou de photo sur le site : il ne serait pas montré.', 'attention'); return; }
@@ -236,12 +270,14 @@
     eBtn.onclick = function () {
       var dem = eTa.value.trim(); if (dem.length < 4) { eTa.focus(); return; }
       eBtn.disabled = true; eBtn.textContent = 'Einstein cherche et écrit… (jusqu\'à 4 min)';
-      demanderEinstein(cie, dem, { titre: inT.value, titreEn: inTe.value, intro: inI.value, introEn: inIe.value, slug: inS.value, slugEn: inSe.value, vins: choisis, contenu: contenu }).then(function (r) {
+      demanderEinstein(cie, dem, { titre: inT.value, titreEn: inTe.value, intro: inI.value, introEn: inIe.value, slug: inS.value, slugEn: inSe.value, vins: choisis, contenu: contenu, promo: lirePromo() }).then(function (r) {
         var b = r.brouillon; eBtn.disabled = false; eBtn.textContent = 'Demander à Einstein';
         inT.value = b.titre; inTe.value = b.titreEn; inI.value = b.intro; inIe.value = b.introEn;
         if (!p) { inS.value = b.slug; inSe.value = b.slugEn; }
         if (b.vins.length) choisis = b.vins.slice();
         if (b.contenu) { contenu = JSON.parse(JSON.stringify(b.contenu)); dessinerContenu(); }
+        if (b.promo) { cPromo.checked = !!b.promo.actif; zoneP.style.display = cPromo.checked ? '' : 'none'; inMotif.value = b.promo.motif || ''; inBan.value = b.promo.bandeau || ''; inBanE.value = b.promo.bandeauEn || '';
+          inSous.value = b.promo.sous || ''; inSousE.value = b.promo.sousEn || ''; inMod.value = (b.promo.modeles || []).join(', '); if (b.promo.fin) inFin.value = b.promo.fin; }
         eRep.className = 'pgv-ein-rep' + (b.vins.length ? '' : ' erreur'); eRep.textContent = 'Einstein : ' + texteRep(r); eRep.style.display = '';
         eTa.value = ''; dessiner();
       }).catch(function (e) { eBtn.disabled = false; eBtn.textContent = 'Demander à Einstein'; eRep.className = 'pgv-ein-rep erreur'; eRep.textContent = A.erreurTexte ? A.erreurTexte(e) : String(e.message || e); eRep.style.display = ''; });
@@ -254,6 +290,8 @@
         h('label', ['Introduction', inI]), h('label', ['Introduction en anglais', inIe]),
         h('label', ['Adresse de la page (français)', inS]), h('label', ['Adresse de la page (anglais)', inSe])
       ]),
+      h('label', { style: { display: 'flex', gap: '8px', alignItems: 'center', margin: '10px 0 6px', fontWeight: 'bold' } }, [cPromo, 'Page de promotion (rabais du constructeur, « JE VEUX ÉCONOMISER »)']),
+      zoneP,
       h('div.pgv-choix-barre', [rech, selGenre, compte, h('button.btn.fantome', { type: 'button', text: 'Tout enlever', onclick: function () { choisis = []; dessiner(); } })]),
       h('p', { style: { margin: '0 0 6px', fontSize: '13px', color: 'var(--encre-3)' }, text: 'Cliquez les véhicules dans l\'ordre voulu sur la page. Les prix, photos et km viennent du site ; un véhicule vendu sort tout seul.' }),
       grille,
@@ -263,9 +301,10 @@
     A.modale({ titre: p ? 'Modifier ' + p.id : (br ? 'Page préparée par Einstein — ' : 'Nouvelle page — ') + ((d.sites || []).filter(function (s) { return s.cie === cie; })[0] || {}).nom, corps: corps, large: true,
       boutons: [{ texte: 'Annuler', action: function (f) { f(); return false; } },
         { texte: 'Enregistrer', classe: 'primaire', action: function (f, b) {
-          if (!choisis.length) { A.toast('Choisissez au moins un véhicule.', 'attention'); return false; }
+          var pr = lirePromo();
+          if (!choisis.length && !(pr.actif && pr.modeles.length)) { A.toast('Choisissez au moins un véhicule (ou des modèles pour une page de promotion).', 'attention'); return false; }
           b.disabled = true; b.textContent = 'Enregistrement…';
-          poster({ action: 'pagesVehiculesEnregistrer', page: { id: p ? p.id : '', compagnie: cie, titre: inT.value, titreEn: inTe.value, intro: inI.value, introEn: inIe.value, slug: inS.value, slugEn: inSe.value, vins: choisis, contenu: contenu } })
+          poster({ action: 'pagesVehiculesEnregistrer', page: { id: p ? p.id : '', compagnie: cie, titre: inT.value, titreEn: inTe.value, intro: inI.value, introEn: inIe.value, slug: inS.value, slugEn: inSe.value, vins: choisis, contenu: contenu, promo: pr } })
             .then(function (r) { f(); A.toast(r.page.id + ' enregistrée — ' + r.page.montres + ' véhicule(s). ' + (r.page.enLigne && r.page.enLigne.installe ? 'La page du site se met à jour d\'ici 10 minutes.' : 'Pour la mettre en ligne : « Publier dans D2C ».'), 'ok', 9000); self.charger(); })
             .catch(function (e) { b.disabled = false; b.textContent = 'Enregistrer'; A.toast(A.erreurTexte ? A.erreurTexte(e) : String(e.message || e), 'erreur', 10000); });
           return false;

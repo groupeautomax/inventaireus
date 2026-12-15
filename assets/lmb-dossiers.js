@@ -16,6 +16,7 @@
   var st = document.createElement('style'); st.textContent = [
     '.lmbf { display: flex; align-items: center; gap: 12px; border-top: 1px solid var(--ligne); padding-right: 14px; }',
     '.lmbf:first-child { border-top: 0; }',
+    '.lmbf.complet { background: var(--vert-bg); box-shadow: inset 5px 0 0 var(--vert); } .lmbf .puce.complet { background: var(--vert); color: #fff; } .lmbf-fini { background: var(--vert-bg); border-left: 5px solid var(--vert); border-radius: 6px; padding: 9px 12px; margin: 0 0 10px; font-weight: 600; }',
     '.lmbf-ouvrir { flex: 1; min-width: 0; text-align: left; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; padding: 12px 16px; display: grid; gap: 3px; }',
     '.lmbf-ouvrir:hover { background: var(--carte-2, var(--ligne)); }',
     '.lmbf-ouvrir span { font-size: 13px; color: var(--encre-2); overflow-wrap: anywhere; }',
@@ -51,7 +52,15 @@
       (p.retire ? o.retires : o.docs).push(p);
     });
     d.signes.concat(d.attente || []).forEach(function (c) { var cle = c.locId ? 'L:' + c.locId : 'C:' + c.id, o = par[cle] || mettre(cle, { titre: c.vehicule || c.id, client: c.nom, etat: 'finie', de: { client: c.nom, vehicule: c.vehicule }, mots: [c.nom, c.vehicule], date: String(c.signeLe || c.envoyeLe).slice(0, 10) }); (c.signe === false ? o.attente : o.signes).push(c); });
-    return Object.keys(par).map(function (k) { return par[k]; });
+    return Object.keys(par).map(function (k) {
+      var o = par[k];
+      /* Un envoi resté sans signature ne compte plus quand le même contrat a été signé après pour la même location. */
+      o.attente.forEach(function (c) { c.remplace = (o.signes.filter(function (x) { return x.type === c.type && String(x.signeLe) > String(c.envoyeLe); })[0] || {}).id || ''; });
+      o.remplaces = o.attente.filter(function (c) { return c.remplace; }); o.attente = o.attente.filter(function (c) { return !c.remplace; });
+      /* Vert (Maxime, 15 déc. : « mettre en vert quand le dossier est terminé et signé ») : un contrat signé en ligne ou un contrat papier, et rien en attente de signature. */
+      o.complet = !o.attente.length && (o.signes.some(function (c) { return c.type !== 'dpa'; }) || o.docs.some(function (p) { return p.type === 'contrat' || p.type === 'dossier'; }));
+      return o;
+    });
   }
   function nb(o) { return o.docs.length + o.signes.length; }
   function genre(t) { return (cache.d && cache.d.types[t]) || t; }
@@ -83,9 +92,9 @@
     var max = this.nDossiers || PAR_PAGE;
     this.elCorps.appendChild(h('div.carte', liste.slice(0, max).map(function (o) {
       var n = nb(o), genres = {}; o.docs.forEach(function (p) { genres[genre(p.type)] = (genres[genre(p.type)] || 0) + 1; }); if (o.signes.length) genres['Signé en ligne'] = o.signes.length;
-      return h('div.lmbf', [h('button.lmbf-ouvrir', { type: 'button', onclick: function () { self.ouvrirDossier(o.cle); } }, [
+      return h('div.lmbf' + (o.complet ? '.complet' : ''), [h('button.lmbf-ouvrir', { type: 'button', onclick: function () { self.ouvrirDossier(o.cle); } }, [
         h('b', { text: o.titre }), h('span', { text: [o.client, o.date ? O.dateCourte(o.date) : '', o.etat === 'finie' ? 'terminée ou vendue' : ''].filter(Boolean).join(' · ') || 'Assurances, permis de la compagnie, ententes…' }),
-        n || o.attente.length ? h('span.lmbf-puces', Object.keys(genres).map(function (g) { return h('span.puce.ok', { text: g + (genres[g] > 1 ? ' ×' + genres[g] : '') }); }).concat(o.attente.length ? [h('span.puce.attention', { text: 'Pas signé' + (o.attente.length > 1 ? ' ×' + o.attente.length : '') })] : [])) : h('span.lmbf-puces', [h('span.puce' + (o.etat === 'active' ? '.attention' : ''), { text: 'Aucun papier' })])
+        n || o.attente.length ? h('span.lmbf-puces', (o.complet ? [h('span.puce.complet', { text: '✓ Terminé et signé' })] : []).concat(Object.keys(genres).map(function (g) { return h('span.puce.ok', { text: g + (genres[g] > 1 ? ' ×' + genres[g] : '') }); }).concat(o.attente.length ? [h('span.puce.attention', { text: 'Pas signé' + (o.attente.length > 1 ? ' ×' + o.attente.length : '') })] : []))) : h('span.lmbf-puces', [h('span.puce' + (o.etat === 'active' ? '.attention' : ''), { text: 'Aucun papier' })])
       ]), h('button.btn.petit', { type: 'button', text: '+ Ajouter', 'aria-label': 'Ajouter des papiers à ' + o.titre, onclick: function () { self.ajouterPapiers(o); } })]);
     })));
     if (liste.length > max) this.elCorps.appendChild(h('p', { style: { textAlign: 'center' } }, [h('button.btn', { type: 'button', text: 'Voir les suivants (' + AMX.fmtNombre(liste.length - max) + ')', onclick: function () { self.nDossiers = max + PAR_PAGE * 2; self.rendreDossiers(); } })]));
@@ -108,8 +117,9 @@
     var dessiner = function () {
       var o = trouver(); AMX.vider(corps); if (!o) return;
       corps.appendChild(h('p.doux', { text: [o.client, o.de.vin ? 'NIV ' + o.de.vin : '', pl(nb(o), 'papier'), o.attente.length ? o.attente.length + ' pas signé' + (o.attente.length > 1 ? 's' : '') : ''].filter(Boolean).join(' · ') }));
-      var lignes = o.signes.concat(o.attente).map(function (c) {
-        return { tri: c.signeLe || c.envoyeLe, el: h('li', [h('div.g', [h('b', { text: nomSigne(c) }), h('span', { text: (c.signe === false ? 'Envoyé le ' + O.dateCourte(String(c.envoyeLe).slice(0, 10)) : 'Signé en ligne le ' + O.dateCourte(String(c.signeLe).slice(0, 10))) + ' · ' + c.id }), c.signe === false ? h('span.puce.attention', { text: 'Pas signé' }) : null]), h('div.d', [
+      if (o.complet) corps.appendChild(h('div.lmbf-fini', { text: '✓ Dossier terminé et signé' }));
+      var lignes = o.signes.concat(o.attente, o.remplaces).map(function (c) {
+        return { tri: c.signeLe || c.envoyeLe, el: h('li', [h('div.g', [h('b', { text: nomSigne(c) }), h('span', { text: (c.signe === false ? 'Envoyé le ' + O.dateCourte(String(c.envoyeLe).slice(0, 10)) : 'Signé en ligne le ' + O.dateCourte(String(c.signeLe).slice(0, 10))) + ' · ' + c.id }), c.remplace ? h('span', { text: 'Pas signé, remplacé par ' + c.remplace }) : c.signe === false ? h('span', [h('span.puce.attention', { text: 'Pas signé' })]) : null]), h('div.d', [
           h('button.btn.petit.primaire', { type: 'button', text: 'Ouvrir', onclick: function () { ouvrirFichier(O.envoyer({ op: 'contratPdf', id: c.id })); } }), h('button.btn.petit', { type: 'button', text: 'Télécharger', onclick: function () { ouvrirFichier(O.envoyer({ op: 'contratPdf', id: c.id }), true); } })])]) };
       }).concat(o.docs.map(function (p) { return { tri: p.date || p.le, el: ligne(p) }; })).sort(function (a, b) { return String(a.tri) < String(b.tri) ? 1 : -1; });
       corps.appendChild(lignes.length ? h('ul.lmbf-docs', lignes.map(function (x) { return x.el; })) : h('div.lmb-vide', { text: 'Aucun papier dans ce dossier.' }));

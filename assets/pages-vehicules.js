@@ -28,6 +28,12 @@
     '.pgv-v .rang { position: absolute; top: 8px; left: 8px; background: var(--vert, #0F7B4F); color: #fff; border-radius: 999px; min-width: 28px; height: 28px; display: flex; align-items: center; justify-content: center; font-weight: 700; }',
     '.pgv-apercu { width: 100%; height: 560px; border: 1px solid var(--ligne); border-radius: 10px; background: #fff; }',
     '.pgv-code { width: 100%; min-height: 90px; font-family: ui-monospace, monospace; font-size: 12px; }',
+    '.pgv-ein { border: 1px solid #D9CCF2; background: #F7F2FE; border-radius: 14px; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }',
+    '.pgv-ein h3 { margin: 0; font-size: 18px; display: flex; align-items: center; gap: 8px; } .pgv-ein p { margin: 0; color: var(--encre-3); font-size: 14px; }',
+    '.pgv-ein textarea { min-height: 70px; font-size: 15px; } .pgv-ein .b { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }',
+    '.pgv-ein .ex { display: flex; flex-wrap: wrap; gap: 6px; } .pgv-ein .ex button { font-size: 13px; }',
+    '.pgv-ein-rep { background: #fff; border: 1px solid #E4DAF5; border-radius: 10px; padding: 8px 12px; font-size: 14px; }',
+    '.pgv-ein-rep.erreur { border-color: #F2C4C4; color: #9B1C1C; }',
     '@media (max-width: 640px) { .pgv-form { grid-template-columns: 1fr; } .pgv-apercu { height: 440px; } }'
   ].join('\n');
   function css() { if (!document.getElementById('css-pgv')) { var s = document.createElement('style'); s.id = 'css-pgv'; s.textContent = CSS; document.head.appendChild(s); } }
@@ -37,6 +43,19 @@
   function argent(n) { return n > 0 ? A.fmtArgent ? A.fmtArgent(n) : Math.round(n) + ' $' : ''; }
   function km(n) { return n > 0 ? String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ') + ' km' : ''; }
   function slug(s) { return String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 70); }
+  var EXEMPLES = ['Tous nos camions 4x4 neufs, les moins chers d\'abord', 'Les occasions de moins de 30 000 $ pour un premier achat', 'Nos VUS électriques et hybrides', 'Les véhicules en stock depuis plus de 60 jours'];
+  function demanderEinstein(cie, demande, page) {
+    return poster({ action: 'pagesVehiculesEinstein', compagnie: cie, demande: demande, page: page || null }, 180000).then(function (r) {
+      if (!r.brouillon) throw new Error(SCRIPT_PAS_A_JOUR);
+      return r;
+    });
+  }
+  function texteRep(r) {
+    var b = r.brouillon || {}, t = b.remarque || (b.vins.length + ' véhicule(s) choisi(s).');
+    if (b.retire) t += ' ' + b.retire;
+    if (b.inconnus > 0) t += ' (' + b.inconnus + ' véhicule(s) inconnu(s) ignoré(s).)';
+    return t;
+  }
   function genreTxt(g) { return g === 'neuf' ? 'Neuf' : g === 'demo' ? 'Démo' : g === 'occasion' ? 'Occasion' : ''; }
 
   function lire(cie, force) {
@@ -47,8 +66,8 @@
       return d;
     });
   }
-  function poster(corps) {
-    return A.post(corps, { secours: false, delai: 90000 }).then(function (r) {
+  function poster(corps, delai) {
+    return A.post(corps, { secours: false, delai: delai || 90000 }).then(function (r) {
       if (!r || r.refuse || r.ok === false) throw new Error((r && r.erreur) || 'Refusé.');
       if (r.vehicules && !r.page) throw new Error(SCRIPT_PAS_A_JOUR);
       return r;
@@ -90,11 +109,36 @@
     A.vider(this.elCorps);
     var montrables = (d.vehicules || []).filter(function (x) { return x.montrable; }).length;
     this.elCorps.appendChild(h('p', { style: { margin: 0, color: 'var(--encre-3)' }, text: (d.vehicules || []).length + ' véhicules sur le site (' + montrables + ' avec prix et photo)' + (d.siteLuLe ? ' · site lu le ' + A.fmtDate(d.siteLuLe, true) : '') + '.' }));
+    this.elCorps.appendChild(this.carteEinstein());
     if (!(d.pages || []).length) {
-      this.elCorps.appendChild(h('div.pgv-vide', [h('p', { text: 'Aucune page encore pour ce site.' }), h('button.btn.primaire', { type: 'button', text: 'Créer la première page', onclick: function () { self.editer(null); } })]));
+      this.elCorps.appendChild(h('div.pgv-vide', [h('p', { text: 'Aucune page encore pour ce site : demandez-la à Einstein ci-dessus, ou créez-la à la main.' }), h('button.btn', { type: 'button', text: 'Créer à la main', onclick: function () { self.editer(null); } })]));
       return;
     }
     d.pages.forEach(function (p) { self.elCorps.appendChild(self.carte(p)); });
+  };
+  Vue.prototype.carteEinstein = function () {
+    var self = this, d = this.rep;
+    var ta = h('textarea.saisie', { placeholder: 'Décrivez la page voulue. Ex. : « Une page avec nos Silverado 1500 neufs, du moins cher au plus cher, texte pour l\'hiver »' });
+    var rep = h('div.pgv-ein-rep', { style: { display: 'none' } });
+    var btn = h('button.btn.primaire', { type: 'button', text: 'Créer la page avec Einstein' });
+    btn.onclick = function () {
+      var dem = ta.value.trim(); if (dem.length < 4) { ta.focus(); A.toast('Écrivez ce que vous voulez sur la page.', 'attention'); return; }
+      btn.disabled = true; btn.textContent = 'Einstein prépare la page…'; rep.style.display = 'none';
+      demanderEinstein(d.compagnie, dem).then(function (r) {
+        btn.disabled = false; btn.textContent = 'Créer la page avec Einstein';
+        if (!r.brouillon.vins.length) { rep.className = 'pgv-ein-rep erreur'; rep.textContent = texteRep(r); rep.style.display = ''; return; }
+        self.editer(null, r.brouillon, texteRep(r), dem);
+      }).catch(function (e) { btn.disabled = false; btn.textContent = 'Créer la page avec Einstein'; rep.className = 'pgv-ein-rep erreur'; rep.textContent = A.erreurTexte ? A.erreurTexte(e) : String(e.message || e); rep.style.display = ''; });
+    };
+    ta.addEventListener('keydown', function (e) { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) btn.onclick(); });
+    return h('div.pgv-ein', [
+      h('h3', [A.maxai && A.maxai.avatar ? A.maxai.avatar(28) : null, h('span', 'Demandez à Einstein')]),
+      h('p', { text: 'Dites ce que vous voulez : Einstein choisit les véhicules du site, écrit le titre et le texte en français et en anglais. Vous voyez le résultat avant d\'enregistrer.' }),
+      ta,
+      h('div.ex', EXEMPLES.map(function (x) { return h('button.btn.petit.fantome', { type: 'button', text: x, onclick: function () { ta.value = x; ta.focus(); } }); })),
+      h('div.b', [btn]),
+      rep
+    ]);
   };
   Vue.prototype.carte = function (p) {
     var self = this, el = p.enLigne || {}, ret = p.etat === 'retiree';
@@ -105,23 +149,24 @@
       h('div.s', { text: p.montres + ' véhicule' + (p.montres > 1 ? 's' : '') + ' sur la page' + (manquent.length ? ' · ' + manquent.length + ' plus montré' + (manquent.length > 1 ? 's' : '') + ' (vendu ou plus sur le site)' : '') }),
       p.adresse ? h('div.s', [h('a', { href: p.adresse, target: '_blank', rel: 'noopener', text: p.adresse })]) : null,
       h('div.b', [
-        h('button.btn', { type: 'button', text: 'Modifier', onclick: function () { self.editer(p); } }),
+        h('button.btn', { type: 'button', text: 'Modifier (avec Einstein)', onclick: function () { self.editer(p); } }),
         h('button.btn', { type: 'button', text: 'Aperçu', onclick: function () { self.apercu(p); } }),
-        h('button.btn', { type: 'button', text: 'Mettre dans D2C', onclick: function () { self.d2c(p); } }),
+        h('button.btn', { type: 'button', text: 'Publier dans D2C', onclick: function () { self.d2c(p); } }),
         h('button.btn', { type: 'button', text: 'Vérifier en ligne', onclick: function (e) { self.verifier(p, e.target); } }),
         h('button.btn.fantome', { type: 'button', text: ret ? 'Remettre' : 'Retirer', onclick: function () { self.retirer(p, ret); } })
       ])
     ]);
   };
-  Vue.prototype.editer = function (p) {
-    var self = this, d = this.rep, cie = d.compagnie, choisis = (p ? p.vins : []).slice(), filtre = '', genre = '';
-    var inT = h('input.saisie', { value: p ? p.titre : '', placeholder: 'ex. Camions Silverado en vedette' });
-    var inTe = h('input.saisie', { value: p ? p.titreEn : '', placeholder: 'ex. Featured Silverado trucks' });
-    var inI = h('textarea.saisie', { placeholder: 'Une ou deux phrases (facultatif)' }); inI.value = p ? p.intro : '';
-    var inIe = h('textarea.saisie', { placeholder: 'In English (optional)' }); inIe.value = p ? p.introEn : '';
-    var inS = h('input.saisie', { value: p ? p.slug : '', placeholder: 'se remplit avec le titre' });
-    var inSe = h('input.saisie', { value: p ? p.slugEn : '', placeholder: 'se remplit avec le titre anglais' });
-    var sAuto = !p, seAuto = !p;
+  Vue.prototype.editer = function (p, br, remarque, demande) {
+    var self = this, d = this.rep, cie = d.compagnie, choisis = (br ? br.vins : p ? p.vins : []).slice(), filtre = '', genre = '';
+    var src = br || p || null;
+    var inT = h('input.saisie', { value: src ? src.titre : '', placeholder: 'ex. Camions Silverado en vedette' });
+    var inTe = h('input.saisie', { value: src ? src.titreEn : '', placeholder: 'ex. Featured Silverado trucks' });
+    var inI = h('textarea.saisie', { placeholder: 'Une ou deux phrases (facultatif)' }); inI.value = src ? src.intro : '';
+    var inIe = h('textarea.saisie', { placeholder: 'In English (optional)' }); inIe.value = src ? src.introEn : '';
+    var inS = h('input.saisie', { value: (p && p.slug) || (br ? br.slug : ''), placeholder: 'se remplit avec le titre' });
+    var inSe = h('input.saisie', { value: (p && p.slugEn) || (br ? br.slugEn : ''), placeholder: 'se remplit avec le titre anglais' });
+    var sAuto = !p && !br, seAuto = !p && !br;
     inT.addEventListener('input', function () { if (sAuto) inS.value = slug(inT.value); });
     inTe.addEventListener('input', function () { if (seAuto) inSe.value = slug(inTe.value); });
     inS.addEventListener('input', function () { sAuto = false; }); inSe.addEventListener('input', function () { seAuto = false; });
@@ -157,7 +202,24 @@
     }
     rech.addEventListener('input', function () { filtre = rech.value.trim(); dessiner(); });
     selGenre.addEventListener('change', function () { genre = selGenre.value; dessiner(); });
+    var eTa = h('textarea.saisie', { placeholder: 'Demandez un changement. Ex. : « ajoute les Equinox », « texte plus court », « les moins chers en premier »' });
+    var eRep = h('div.pgv-ein-rep', { style: { display: remarque ? '' : 'none' }, text: remarque ? 'Einstein : ' + remarque : '' });
+    var eBtn = h('button.btn.primaire', { type: 'button', text: 'Demander à Einstein' });
+    eBtn.onclick = function () {
+      var dem = eTa.value.trim(); if (dem.length < 4) { eTa.focus(); return; }
+      eBtn.disabled = true; eBtn.textContent = 'Einstein travaille…';
+      demanderEinstein(cie, dem, { titre: inT.value, titreEn: inTe.value, intro: inI.value, introEn: inIe.value, slug: inS.value, slugEn: inSe.value, vins: choisis }).then(function (r) {
+        var b = r.brouillon; eBtn.disabled = false; eBtn.textContent = 'Demander à Einstein';
+        inT.value = b.titre; inTe.value = b.titreEn; inI.value = b.intro; inIe.value = b.introEn;
+        if (!p) { inS.value = b.slug; inSe.value = b.slugEn; }
+        if (b.vins.length) choisis = b.vins.slice();
+        eRep.className = 'pgv-ein-rep' + (b.vins.length ? '' : ' erreur'); eRep.textContent = 'Einstein : ' + texteRep(r); eRep.style.display = '';
+        eTa.value = ''; dessiner();
+      }).catch(function (e) { eBtn.disabled = false; eBtn.textContent = 'Demander à Einstein'; eRep.className = 'pgv-ein-rep erreur'; eRep.textContent = A.erreurTexte ? A.erreurTexte(e) : String(e.message || e); eRep.style.display = ''; });
+    };
+    eTa.addEventListener('keydown', function (e) { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) eBtn.onclick(); });
     var corps = h('div', [
+      h('div.pgv-ein', { style: { marginBottom: '12px' } }, [h('h3', [A.maxai && A.maxai.avatar ? A.maxai.avatar(24) : null, h('span', 'Einstein')]), eRep, eTa, h('div.b', [eBtn])]),
       h('div.pgv-form', [
         h('label', ['Titre', inT]), h('label', ['Titre en anglais', inTe]),
         h('label', ['Introduction', inI]), h('label', ['Introduction en anglais', inIe]),
@@ -168,13 +230,13 @@
       grille
     ]);
     dessiner();
-    A.modale({ titre: p ? 'Modifier ' + p.id : 'Nouvelle page — ' + ((d.sites || []).filter(function (s) { return s.cie === cie; })[0] || {}).nom, corps: corps, large: true,
+    A.modale({ titre: p ? 'Modifier ' + p.id : (br ? 'Page préparée par Einstein — ' : 'Nouvelle page — ') + ((d.sites || []).filter(function (s) { return s.cie === cie; })[0] || {}).nom, corps: corps, large: true,
       boutons: [{ texte: 'Annuler', action: function (f) { f(); return false; } },
         { texte: 'Enregistrer', classe: 'primaire', action: function (f, b) {
           if (!choisis.length) { A.toast('Choisissez au moins un véhicule.', 'attention'); return false; }
           b.disabled = true; b.textContent = 'Enregistrement…';
           poster({ action: 'pagesVehiculesEnregistrer', page: { id: p ? p.id : '', compagnie: cie, titre: inT.value, titreEn: inTe.value, intro: inI.value, introEn: inIe.value, slug: inS.value, slugEn: inSe.value, vins: choisis } })
-            .then(function (r) { f(); A.toast(r.page.id + ' enregistrée — ' + r.page.montres + ' véhicule(s). ' + (r.page.enLigne && r.page.enLigne.installe ? 'La page du site se met à jour d\'ici 10 minutes.' : 'Pour la mettre en ligne : « Mettre dans D2C ».'), 'ok', 9000); self.charger(); })
+            .then(function (r) { f(); A.toast(r.page.id + ' enregistrée — ' + r.page.montres + ' véhicule(s). ' + (r.page.enLigne && r.page.enLigne.installe ? 'La page du site se met à jour d\'ici 10 minutes.' : 'Pour la mettre en ligne : « Publier dans D2C ».'), 'ok', 9000); self.charger(); })
             .catch(function (e) { b.disabled = false; b.textContent = 'Enregistrer'; A.toast(A.erreurTexte ? A.erreurTexte(e) : String(e.message || e), 'erreur', 10000); });
           return false;
         } }] });
@@ -196,14 +258,58 @@
     }).catch(function (e) { A.vider(corps); corps.appendChild(h('div.pgv-vide', { text: String(e.message || e) })); });
     return m;
   };
+  /* 15 déc. (3.7.0) : « Publier dans D2C » par l'extension Automax ← Imports ; sinon, le favori. */
+  function versionExt() { var v = document.documentElement.getAttribute('data-amx-ext') || ''; var m = /^(\d+)\.(\d+)/.exec(v); return m ? Number(m[1]) * 1000 + Number(m[2]) : 0; }
+  function extPages() { return versionExt() >= 3007; }
   Vue.prototype.d2c = function (p) {
+    var self = this, hote = (p.siteBase || '').replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '');
+    if (!extPages()) return self.d2cFavori(p, hote);
+    var etat = h('p', { text: 'L\'extension ouvre D2C (' + hote + ') en arrière-plan, crée la page ' + (p.slug ? '/' + p.slug + '.html' : '') + ' et y met le texte en français et en anglais. Une seule fois : après, la page se met à jour toute seule.' });
+    var detail = h('div.pgv-ein-rep');
+    var lancer = h('button.btn.primaire', { type: 'button', text: 'Publier dans D2C' });
+    var corps = h('div', [etat, detail, h('p', [lancer]), h('p.legende', { text: 'Il faut être connecté à admin.d2cmedia.ca dans Chrome, sur le site ' + hote + ' (My Sites).' })]);
+    var m = A.modale({ titre: 'Publier ' + p.id + ' dans D2C', corps: corps, proteger: false, boutons: [{ texte: 'Fermer', action: function (f) { f(); return false; } }] });
+    lancer.onclick = function () {
+      lancer.disabled = true; lancer.textContent = 'Lecture de la page…';
+      A.get({ pagesVehiculesAPublier: '1' }, { delai: 90000, secours: false, lectures: false }).then(function (r) {
+        var pages = (r && r.pages || []).filter(function (x) { return x.id === p.id; });
+        if (!pages.length) throw new Error('Page introuvable ou retirée (le script est-il à jour ?).');
+        var id = 'pv' + Date.now();
+        var fin = function (d) {
+          window.removeEventListener('message', ecoute);
+          lancer.disabled = false; lancer.textContent = 'Publier dans D2C';
+          if (d.erreur) { detail.className = 'pgv-ein-rep erreur'; detail.textContent = 'D2C : ' + d.erreur; return; }
+          var res = d.resultat || {}, notes = (res.notes || []).join(' · ');
+          detail.className = 'pgv-ein-rep'; detail.textContent = (res.n ? 'Enregistré dans D2C. ' : 'Rien d\'enregistré. ') + notes + (res.n ? ' Vérification en ligne dans une minute…' : '');
+          if (!res.n) return;
+          setTimeout(function () {
+            poster({ action: 'pagesVehiculesVerifier', id: p.id }).then(function (v) {
+              var el = (v.page || {}).enLigne || {};
+              detail.textContent = el.installe ? 'En ligne : ' + el.url + ' — elle se met maintenant à jour toute seule.' : 'Enregistrée dans D2C ; le site ne la montre pas encore (D2C prend parfois quelques minutes). « Vérifier en ligne » plus tard.';
+              self.charger();
+            }).catch(function () { self.charger(); });
+          }, 60000);
+        };
+        var ecoute = function (ev) {
+          var d = ev.data || {};
+          if (ev.source !== window || d.type !== 'amx:d2cPagesEtat' || d.id !== id) return;
+          if (d.fini) fin(d); else if (d.etape) { detail.className = 'pgv-ein-rep'; detail.textContent = d.etape; }
+        };
+        window.addEventListener('message', ecoute);
+        lancer.textContent = 'Publication…'; detail.textContent = 'Ouverture de D2C…';
+        window.postMessage({ type: 'amx:d2cPages', id: id, pages: pages }, location.origin);
+      }).catch(function (e) { lancer.disabled = false; lancer.textContent = 'Publier dans D2C'; detail.className = 'pgv-ein-rep erreur'; detail.textContent = String(e.message || e); });
+    };
+    return m;
+  };
+  Vue.prototype.d2cFavori = function (p, hote) {
     var corps = h('div', [
-      h('p', { text: 'Une seule fois : après, la page se met à jour toute seule.' }),
+      h('p', { text: 'Une seule fois : après, la page se met à jour toute seule. Avec l\'extension « Automax ← Imports » 3.7.0, un seul bouton suffit ; sinon :' }),
       h('ol', [
-        h('li', { text: 'Ouvrez admin.d2cmedia.ca, site ' + (p.siteBase || '').replace(/^https?:\/\/(www\.)?/, '') + ', Configurator › Custom Pages.' }),
+        h('li', { text: 'Ouvrez admin.d2cmedia.ca, site ' + hote + ', Configurator › Custom Pages.' }),
         h('li', { text: 'Cliquez le favori « Automax → D2C (pages) » : il crée la page ' + (p.slug ? '/' + p.slug + '.html' : '') + ', y met le texte en français et en anglais, puis vérifie.' })
       ]),
-      A.signets && A.signets.d2cpages ? h('p', [h('a.btn.petit.primaire', { href: A.signets.d2cpages.code, draggable: 'true', title: 'Glissez ce bouton dans votre barre de favoris', text: A.signets.d2cpages.nom, onclick: function (e) { e.preventDefault(); A.toast('Glissez ce bouton dans votre barre de favoris, puis cliquez-le dans D2C.', 'info'); } }), h('span', { text: '  ← à glisser dans la barre de favoris (déjà fait si vous publiez des pages du Générateur de contenu).' })]) : null
+      A.signets && A.signets.d2cpages ? h('p', [h('a.btn.petit.primaire', { href: A.signets.d2cpages.code, draggable: 'true', title: 'Glissez ce bouton dans votre barre de favoris', text: A.signets.d2cpages.nom, onclick: function (e) { e.preventDefault(); A.toast('Glissez ce bouton dans votre barre de favoris, puis cliquez-le dans D2C.', 'info'); } }), h('span', { text: '  ← à glisser dans la barre de favoris.' })]) : null
     ]);
     A.modale({ titre: 'Mettre ' + p.id + ' dans D2C', corps: corps, proteger: false, boutons: [{ texte: 'Fermer', action: function (f) { f(); return false; } }] });
   };

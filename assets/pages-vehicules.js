@@ -77,6 +77,8 @@
     });
   }
 
+  /* 15 déc. : un geste d'Einstein (créer une page, la publier dans D2C) ouvre cette page et la fait avancer ; la personne confirme. */
+  var DEMANDE = null, VUE = null;
   function Vue(conteneur) {
     css();
     var self = this;
@@ -91,12 +93,13 @@
     this.elCies = h('div.pgv-cies'); conteneur.appendChild(this.elCies);
     this.elCorps = h('div.pgv-page'); conteneur.appendChild(this.elCorps);
     var choix = A.compagnieChoisie ? A.compagnieChoisie('inventaire') : '';
-    this.cie = choix || (A.memo && A.memo.lire('pgv_cie', '')) || 'HAWKS';
+    this.cie = (DEMANDE && DEMANDE.compagnie) || choix || (A.memo && A.memo.lire('pgv_cie', '')) || 'HAWKS';
+    VUE = this;
     this.surCie = function (e) { var c = e.detail && e.detail.compagnie; if (c && c !== self.cie) { self.cie = c; self.charger(); } };
     document.addEventListener('amx:compagnie', this.surCie);
     this.charger();
   }
-  Vue.prototype.demonter = function () { this.detruit = true; document.removeEventListener('amx:compagnie', this.surCie); };
+  Vue.prototype.demonter = function () { this.detruit = true; if (VUE === this) VUE = null; document.removeEventListener('amx:compagnie', this.surCie); };
   Vue.prototype.charger = function () {
     var self = this;
     A.vider(this.elCorps); this.elCorps.appendChild(A.chargeur('Pages de véhicules'));
@@ -113,6 +116,7 @@
     var montrables = (d.vehicules || []).filter(function (x) { return x.montrable; }).length;
     this.elCorps.appendChild(h('p', { style: { margin: 0, color: 'var(--encre-3)' }, text: (d.vehicules || []).length + ' véhicules sur le site (' + montrables + ' avec prix et photo)' + (d.siteLuLe ? ' · site lu le ' + A.fmtDate(d.siteLuLe, true) : '') + '.' }));
     this.elCorps.appendChild(this.carteEinstein());
+    if (DEMANDE) setTimeout(function () { self.faireDemande(); }, 0);
     if (!(d.pages || []).length) {
       this.elCorps.appendChild(h('div.pgv-vide', [h('p', { text: 'Aucune page encore pour ce site : demandez-la à Einstein ci-dessus, ou créez-la à la main.' }), h('button.btn', { type: 'button', text: 'Créer à la main', onclick: function () { self.editer(null); } })]));
       return;
@@ -134,6 +138,7 @@
       }).catch(function (e) { btn.disabled = false; btn.textContent = 'Créer la page avec Einstein'; rep.className = 'pgv-ein-rep erreur'; rep.textContent = A.erreurTexte ? A.erreurTexte(e) : String(e.message || e); rep.style.display = ''; });
     };
     ta.addEventListener('keydown', function (e) { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) btn.onclick(); });
+    this.einTa = ta; this.einBtn = btn;
     return h('div.pgv-ein', [
       h('h3', [A.maxai && A.maxai.avatar ? A.maxai.avatar(28) : null, h('span', 'Demandez à Einstein')]),
       h('p', { text: 'Dites ce que vous voulez : Einstein choisit les véhicules du site, écrit le titre et le texte en français et en anglais. Vous voyez le résultat avant d\'enregistrer.' }),
@@ -396,7 +401,34 @@
     if (remettre) go(); else A.confirmer('Retirer ' + p.id + ' ?', 'La page du site ne montrera plus de véhicules (elle invitera à voir l\'inventaire). Vous pourrez la remettre.').then(function (ok) { if (ok) go(); });
   };
 
-  AMX.pagesVehicules = { peutVoir: peutVoir };
+  Vue.prototype.faireDemande = function () {
+    var dm = DEMANDE, d = this.rep || {}; if (!dm || this.detruit) return;
+    if (dm.compagnie && d.compagnie && dm.compagnie !== d.compagnie) { this.cie = dm.compagnie; this.charger(); return; }
+    DEMANDE = null;
+    if (dm.type === 'creer') {
+      if (!this.einTa) return;
+      this.einTa.value = dm.demande || ''; this.einTa.scrollIntoView({ block: 'center' });
+      if ((dm.demande || '').trim().length >= 4) this.einBtn.onclick();
+      return;
+    }
+    if (dm.type === 'publier') {
+      var p = (d.pages || []).filter(function (x) { return x.id === dm.id; })[0];
+      if (!p) { A.toast('Page ' + dm.id + ' introuvable pour ' + (d.compagnie || 'cette concession') + '.', 'erreur', 8000); return; }
+      this.d2c(p);
+    }
+  };
+  function demander(dm) {
+    DEMANDE = dm;
+    if (VUE && !VUE.detruit) { if (dm.compagnie && dm.compagnie !== VUE.cie) { VUE.cie = dm.compagnie; VUE.charger(); } else VUE.faireDemande(); return; }
+    location.hash = '#/marketing/pages';
+  }
+  AMX.pagesVehicules = {
+    peutVoir: peutVoir,
+    /* Einstein : { compagnie, demande } → Einstein prépare la page, la personne relit et enregistre. */
+    creer: function (o) { demander({ type: 'creer', compagnie: o.compagnie, demande: o.demande }); },
+    /* Einstein : { id, compagnie } → la fenêtre « Publier dans D2C » de cette page s'ouvre ; la personne clique. */
+    publier: function (o) { demander({ type: 'publier', compagnie: o.compagnie, id: o.id }); }
+  };
   AMX.section('pagesVehicules', {
     titre: 'Pages de véhicules', icone: 'marketing', ordre: 38,
     visible: function () { return peutVoir(); },

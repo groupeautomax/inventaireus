@@ -217,9 +217,10 @@
     suivi_service: function () { return '#/service/suivi'; },
     rendez_vous: function () { return '#/service/rendezvous'; },
     avis: function () { return '#/relance/avis'; },
-    equite: function (a) { return '#/relance/equite' + (a.compagnie ? '?cie=' + a.compagnie : ''); }
+    equite: function (a) { return '#/relance/equite' + (a.compagnie ? '?cie=' + a.compagnie : ''); },
+    pages_vehicules: function () { return '#/marketing/pages'; }
   };
-  var NOMS_ACTION = { relire_openlane: 'Lancer la relecture', ouvrir_page: 'Ouvrir', demande_evaluation: 'Ouvrir la demande remplie', inscrire_vente: 'Ouvrir la vente remplie', fiche_achat: 'Ouvrir la fiche d\'achat', changer_statut: 'Confirmer le changement', dossier_renouvellement: 'Confirmer', modifier: 'Confirmer', demande_code: 'Envoyer au développeur' };
+  var NOMS_ACTION = { relire_openlane: 'Lancer la relecture', ouvrir_page: 'Ouvrir', demande_evaluation: 'Ouvrir la demande remplie', inscrire_vente: 'Ouvrir la vente remplie', fiche_achat: 'Ouvrir la fiche d\'achat', changer_statut: 'Confirmer le changement', dossier_renouvellement: 'Confirmer', page_vehicules: 'Préparer la page', publier_page_d2c: 'Ouvrir la publication', modifier: 'Confirmer', demande_code: 'Envoyer au développeur' };
   function executerAction(a) {
     if (a.type === 'ouvrir_page') {
       if (a.page === 'historique' && AMX.historique && AMX.historique.ouvrir) { AMX.historique.ouvrir(a.vin || a.stock || a.q || ''); return Promise.resolve(); }
@@ -230,6 +231,12 @@
     if (a.type === 'relire_openlane') {
       if (!AMX.evalOpenlane || !AMX.evalOpenlane.relire) return Promise.reject(new Error('Rechargez le site pour avoir la relecture OpenLane.'));
       return AMX.evalOpenlane.relire(a).then(function (n) { a.lancees = n; AMX.toast(n ? 'Relecture OpenLane lancée : ' + n + ' évaluation' + (n > 1 ? 's' : '') + ' (bande en bas à gauche).' : 'Aucune évaluation à relire pour ces dates.', n ? 'ok' : 'attention'); });
+    }
+    if (a.type === 'page_vehicules' || a.type === 'publier_page_d2c') {
+      if (!AMX.pagesVehicules || !AMX.pagesVehicules.creer) return Promise.reject(new Error('Rechargez le site pour avoir les pages de véhicules.'));
+      if (a.type === 'page_vehicules') AMX.pagesVehicules.creer({ compagnie: a.compagnie, demande: a.demande || a.resume });
+      else AMX.pagesVehicules.publier({ compagnie: a.compagnie, id: a.id });
+      return Promise.resolve();
     }
     if (a.type === 'demande_evaluation') {
       if (!AMX.evalDemandes || !AMX.evalDemandes.demander) return Promise.reject(new Error('Page des évaluations pas chargée.'));

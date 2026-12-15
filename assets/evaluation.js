@@ -4100,9 +4100,35 @@
     if (AMX.ficheDe) AMX.ficheDe(vin).catch(function () {});
     var pre = EVAL_PRE[vin]; delete EVAL_PRE[vin];
     var lecture = (pre && Date.now() - pre.t < EVAL_PRE_TTL) ? pre.p.catch(function () { return AMX.get({ evalVin: vin }); }) : AMX.get({ evalVin: vin });
+    /* 15 déc. (vitesse — Maxime : « trouve d'autres moyens ») : la dernière copie de cette évaluation gardée sur l'appareil
+       s'affiche tout de suite (« Copie du … — mise à jour… »), le serveur la remplace dès qu'il répond. Si on a commencé à
+       taper entre les deux et que le serveur a autre chose, on ne touche pas à ce qui est tapé : un avis propose de recharger. */
+    var copieCle = 'evalVin_' + vin, serveurArrive = false, copieMontree = null, touche = false;
+    var surSaisie = function (e) { if (copieMontree && e && e.isTrusted) touche = true; };
+    if (this.el) this.el.addEventListener('input', surSaisie, true);
+    if (AMX.cacheLocal && AMX.cacheLocal.lireGz) AMX.cacheLocal.lireGz(copieCle, 14 * 86400000).then(function (c) {
+      if (!c || serveurArrive || gen !== self.generation || !c.donnees || !c.donnees.trouve) return;
+      copieMontree = JSON.stringify(c.donnees.donnees || {});
+      self.remplir(c.donnees.donnees || {});
+      self.etat('Copie du ' + AMX.fmtDate(new Date(c.quand).toISOString(), true) + ' — mise à jour…');
+    }).catch(function () {});
     return lecture.then(function (d) {
+      serveurArrive = true;
+      if (self.el) self.el.removeEventListener('input', surSaisie, true);
       if (gen !== self.generation) return;
       if (d && d.refuse) throw new Error(d.erreur || d.message || 'Accès refusé');
+      if (d && d.trouve && AMX.cacheLocal && AMX.cacheLocal.ecrireGz) AMX.cacheLocal.ecrireGz(copieCle, d);
+      if (d && d.trouve && copieMontree !== null) {
+        var pareil = JSON.stringify(d.donnees || {}) === copieMontree;
+        if (pareil || touche) {
+          if (!pareil) AMX.toast('Cette évaluation a changé sur le serveur pendant que vous tapiez : ce que vous avez tapé est gardé.', 'attention', 15000, { texte: 'Recharger', action: function () { self.charger(vin); } });
+          self.etat(d.dateMaj ? 'Évaluation du ' + AMX.fmtDate(d.dateMaj, true) : 'Évaluation chargée');
+          if (!touche && (!self.parametresPrets() || !self.elVersion.value.trim())) self.decoder(vin).then(function () { if (gen === self.generation && self.parametresPrets() && !(d.donnees || {}).marche) self.analyser(self.pays, false); });
+          poserAdresse(self, self.paramsAdresse(vin));
+          return;
+        }
+      }
+      if (!(d && d.trouve) && copieMontree !== null) self.reinitialiser();
       if (d && d.trouve) {
         self.remplir(d.donnees || {});
         self.etat(d.dateMaj ? 'Évaluation du ' + AMX.fmtDate(d.dateMaj, true) : 'Évaluation chargée');

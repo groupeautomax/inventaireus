@@ -941,13 +941,30 @@
     this.btnCharger.classList.add('occupe');
     this.etat('Recherche de la fiche…');
     this.verrouiller(false);
+    /* 15 déc. (vitesse, S6647ADBEE2) : la dernière copie de cette fiche gardée sur l'appareil s'affiche tout de suite
+       (« Copie du … — mise à jour… ») ; le serveur la remplace dès qu'il répond. Ce qui est tapé entre les deux est gardé
+       si le serveur a autre chose (un avis propose de recharger). */
+    var copieCle = 'ficheVin_' + vin.toUpperCase(), serveurArrive = false, copieMontree = null, touche = false, racine = this.elPage;
+    var surSaisie = function (e) { if (copieMontree && e && e.isTrusted) touche = true; };
+    if (racine) racine.addEventListener('input', surSaisie, true);
+    if (AMX.cacheLocal && AMX.cacheLocal.lireGz) AMX.cacheLocal.lireGz(copieCle, 14 * 86400000).then(function (c) {
+      if (!c || serveurArrive || gen !== self.generation || !c.donnees || !c.donnees.trouve) return;
+      copieMontree = JSON.stringify(c.donnees.donnees || {});
+      self.viderFormulaire(); self.remplir(c.donnees.donnees || {});
+      self.etat('Copie du ' + AMX.fmtDate(new Date(c.quand).toISOString(), true) + ' — mise à jour…');
+    }).catch(function () {});
     return AMX.get('ficheVin=' + encodeURIComponent(vin)).then(function (d) {
+      serveurArrive = true;
+      if (racine) racine.removeEventListener('input', surSaisie, true);
       if (gen !== self.generation) return;
       if (d && d.refuse) throw new Error(d.erreur || d.message || 'Accès refusé');
+      if (d && d.trouve && AMX.cacheLocal && AMX.cacheLocal.ecrireGz) AMX.cacheLocal.ecrireGz(copieCle, d);
       var changement = self.vinCourant && self.vinCourant !== vin;
+      var garderSaisie = !!(d && d.trouve && copieMontree !== null && touche);
+      if (garderSaisie && JSON.stringify(d.donnees || {}) !== copieMontree) AMX.toast('Cette fiche a changé sur le serveur pendant que vous tapiez : ce que vous avez tapé est gardé.', 'attention', 15000, { texte: 'Recharger', action: function () { self.charger(vin); } });
+      if (!(d && d.trouve) && copieMontree !== null) self.viderFormulaire();
       if (d && d.trouve) {
-        self.viderFormulaire();
-        self.remplir(d.donnees || {});
+        if (!garderSaisie) { self.viderFormulaire(); self.remplir(d.donnees || {}); }
         self.nouvelle = false;
         self.etat('Fiche existante chargée — NIV se terminant par ' + fin6(vin) + (d.dateMaj ? ', mise à jour le ' + AMX.fmtDate(d.dateMaj, true) : '') + '.');
       } else {

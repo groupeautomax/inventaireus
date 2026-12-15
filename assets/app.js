@@ -1012,7 +1012,35 @@
       if (swrCanon(frais) !== swrCanon(vieux)) swrMontrer();
     }, function () { delete SWR_EN_VOL[q]; });
   }
+  /* 15 déc. (vitesse — Maxime : « trouve d'autres moyens pour améliorer la vitesse ») : à l'ouverture d'une évaluation, d'une
+     fiche ou de l'Accueil, une quinzaine de lectures partent en même temps ; sur un téléphone, les lectures d'appoint (CARFAX,
+     OpenLane, historique de km, Torque, photos D2C, rappels…) passaient devant ce qu'on attend pour afficher la page. Elles
+     attendent maintenant que les lectures principales (évaluation, fiche d'achat, décodage, demandes, droits, registres) soient
+     revenues — au plus 2,5 s — puis partent. Rien n'est retiré : elles partent juste après. */
+  var ROUTES_PRINCIPALES = /^(evalVin|ficheVin|decoder|evalDemandes|permissions|registres|evaluations|demandes|ventes|neufs)$/;
+  var ROUTES_APPOINT = /^(carfaxLiens|carfaxPastilles|openlaneVin|kmHistorique|torqueVin|photosD2c|rappelsNhtsa|venteVin|service|manheimVin|evalCommentaires|evalPartages|concessionInfo|exportParams|evaluationsUs|acheteursExternes|cfxEtat|cfxVin|adn)$/;
+  var principalesEnVol = 0, attenteAppoint = [];
+  function libererAppoint() { if (principalesEnVol > 0) return; var l = attenteAppoint; attenteAppoint = []; l.forEach(function (f) { f(); }); }
+  var getDirect;
   AMX.get = function (params, opts) {
+    opts = opts || {};
+    var cle0 = params && typeof params === 'object' ? Object.keys(params)[0] : String(params || '').split('=')[0];
+    if (ROUTES_PRINCIPALES.test(cle0 || '')) {
+      principalesEnVol++;
+      var pp = getDirect(params, opts), fini = function () { principalesEnVol = Math.max(0, principalesEnVol - 1); setTimeout(libererAppoint, 0); };
+      pp.then(fini, fini);
+      return pp;
+    }
+    if (principalesEnVol > 0 && !opts.tout && ROUTES_APPOINT.test(cle0 || '')) {
+      return new Promise(function (ok, ko) {
+        var parti = false, partir = function () { if (parti) return; parti = true; getDirect(params, opts).then(ok, ko); };
+        attenteAppoint.push(partir);
+        setTimeout(partir, 2500);
+      });
+    }
+    return getDirect(params, opts);
+  };
+  getDirect = function (params, opts) {
     opts = opts || {};
     if (opts.gz && GZ_POSSIBLE && params && typeof params === 'object' && !params.gz) params = Object.assign({}, params, { gz: 1 });
     var q = typeof params === 'string' ? params : Object.keys(params).map(function (k) { return encodeURIComponent(k) + '=' + encodeURIComponent(params[k]); }).join('&');

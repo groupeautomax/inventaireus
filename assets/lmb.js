@@ -657,12 +657,16 @@
     t(AMX.fmtNombre(liste.length), 'Locations actives', '', { lignes: liste, valeur: '_mois' });
     t(argent(somme(liste, '_mois')), 'Par mois', def.length ? 'dont ' + def.length + ' à 500 $ par défaut' : '', { lignes: liste.filter(function (l) { return l.f._mois > 0; }), valeur: '_mois', droite: function (l) { return l.f._moisSource === 'defaut' ? 'par défaut' : ''; } });
     t(AMX.fmtNombre(sans.length), 'Sans montant', 'à inscrire', { lignes: sans });
+    /* 15 déc. (SDFE9C022EE, Marie-Émilie) : les LOC mis d'office par ScanAutomax avant le 15 déc., pour les corriger d'un coup
+       (ouvrir la location › Modifier › taper votre # stock ou vider la case). */
+    var auto = liste.filter(function (l) { return l.f._stockAuto; });
+    if (auto.length) t(AMX.fmtNombre(auto.length), '# stock automatique', 'à corriger (LOC mis par ScanAutomax)', { lignes: auto });
     if (!liste.length) { this.elCorps.appendChild(h('div.lmb-vide', { text: 'Aucune location.' })); return; }
     var nVin = {}; this.actives().forEach(function (l) { var v = cleNiv(l.f.vin); nVin[v] = (nVin[v] || 0) + 1; });
     var rangee = function (l) {
       var f = l.f, c = f._contratMaitre && f._contratMaitre.l.f;
       return h('div.lmb-loc-env', [h('button.lmb-loc', { type: 'button', onclick: function () { self.detail(l._src, l); } }, [
-        h('span.a', [h('b', { text: f.modele || '—' }), h('span', { text: [f.stock, f.plaque, parClient ? (f._groupeNom !== f._client ? f.loueA : '') : f._groupeNom, f.note].filter(Boolean).join(' · ') }), nVin[cleNiv(f.vin)] > 1 ? h('span.puce.attention', { text: 'NIV en double' }) : null]),
+        h('span.a', [h('b', { text: f.modele || '—' }), h('span', { text: [f.stock, f.plaque, parClient ? (f._groupeNom !== f._client ? f.loueA : '') : f._groupeNom, f.note].filter(Boolean).join(' · ') }), nVin[cleNiv(f.vin)] > 1 ? h('span.puce.attention', { text: 'NIV en double' }) : null, f._stockAuto ? h('span.puce.attention', { text: '# stock automatique', title: 'Numéro LOC mis par ScanAutomax : Modifier pour taper le vôtre ou le vider' }) : null]),
         h('span.b', c ? [h('b', { text: typeof c.solde === 'number' ? argent(c.solde) : '' }), h('span', { text: c.prochain ? 'prochain ' + dateCourte(c.prochain) : (c.statut || '') })] : []),
         h('span.c', [f._mois ? h('b' + (f._moisSource === 'defaut' ? '.defaut' : ''), { text: argent2(f._mois) }) : h('b.defaut', { text: '—' }), h('span', { text: f._moisSource === 'defaut' ? 'par défaut' : (f._mois ? 'par mois' : '') })])
       ]), h('button.btn.lmb-dette', { type: 'button', text: 'Dette', onclick: function () { self.dette(l); } })]);
@@ -807,7 +811,7 @@
     var reprendreCoord = function () { montrerLoc(); var n = AMX.texteCherche(ch.client.value || ''); var x = n && self.actives().filter(function (a) { return a.f.coord && AMX.texteCherche(a.f.loueA || '') === n; })[0]; if (x) COORD.forEach(function (k) { if (x.f.coord[k[0]]) ch[k[0]].value = x.f.coord[k[0]]; }); };
     ch.client.addEventListener('change', reprendreCoord); montrerLoc();
     var corps = h('div', [l ? null : h('label.champ', [h('span', { text: 'Choisir un stock d\'une concession' }), inStock]), sugg, elOrigine, h('h3.lmb-nl-titre', { text: 'Locataire' }), l ? null : segL, zPermis, zS, zP, zC, zCoord, h('h3.lmb-nl-titre', { text: 'Location' }), seg,
-      h('div.lmb-nl-grille', [champ('stock', '# stock', { maxlength: '20', placeholder: l ? '' : 'Vide = LOC suivant', value: f0.stock || '', title: 'Votre numéro de stock. Laissé vide, ScanAutomax met le LOC suivant.' }), champ('vin', 'NIV', { maxlength: '17', placeholder: 'NIV (17 caractères)', value: f0.vin || '' }), champ('modele', 'Véhicule', { placeholder: 'GMC SIERRA 1500 2026', value: f0.modele || '' }), champ('date', 'Date du contrat', { type: 'date', value: f0.contrat || (l ? '' : aujourdhui()) }), champ('plaque', 'Plaque', { value: f0.plaque || '' }), champ('coutant', 'Coûtant', { inputmode: 'decimal', value: fmtSaisie(f0.coutant) }), champ('note', 'Note', { value: f0.note || '' })]), dl,
+      h('div.lmb-nl-grille', [champ('stock', '# stock', { maxlength: '20', placeholder: 'Facultatif', value: f0.stock || '', title: 'Votre numéro de stock. Laissé vide, la location reste sans # stock (15 déc. : plus de LOC automatique).' }), champ('vin', 'NIV', { maxlength: '17', placeholder: 'NIV (17 caractères)', value: f0.vin || '' }), champ('modele', 'Véhicule', { placeholder: 'GMC SIERRA 1500 2026', value: f0.modele || '' }), champ('date', 'Date du contrat', { type: 'date', value: f0.contrat || (l ? '' : aujourdhui()) }), champ('plaque', 'Plaque', { value: f0.plaque || '' }), champ('coutant', 'Coûtant', { inputmode: 'decimal', value: fmtSaisie(f0.coutant) }), champ('note', 'Note', { value: f0.note || '' })]), dl,
       simple = h('div.lmb-nl-grille', { hidden: long }, [champ('montant', 'Montant par mois', { inputmode: 'decimal', value: fmtSaisie(f0.cout) })]), zone, res, avis]);
     var CALC = ['prix', 'depot', 'echange', 'residuelle', 'duree', 'taux', 'jour', 'km'];
     [['prix', 'Prix avant taxes'], ['depot', 'Dépôt'], ['echange', 'Échange'], ['residuelle', 'Valeur résiduelle'], ['duree', 'Durée (mois)'], ['taux', 'Taux annuel %'], ['jour', 'Jour de prélèvement'], ['km', 'Kilométrage']].forEach(function (x) { zone.appendChild(champ(x[0], x[1], { inputmode: 'decimal', value: fmtSaisie(c0[x[0]]), disabled: maitre ? true : undefined })); });
@@ -841,7 +845,7 @@
       envoyer(b).then(function (r) {
         if (r.code === 'DEJA') { fini(r.erreur); return AMX.confirmer('Déjà en location', r.erreur + ' L\'inscrire quand même ?').then(function (oui) { if (oui) inscrire(true, apres); }); }
         if (!r.id) throw new Error('Le script n\'est pas à jour — déployez la version LMB.');
-        m.fermer(); AMX.toast(r.stock + (l ? ' enregistré' : ' inscrit'), 'ok'); self.charger(true);
+        m.fermer(); AMX.toast((r.stock || 'Location') + (l ? ' enregistrée' : ' inscrite'), 'ok'); self.charger(true);
         if (apres) self.contrat({ f: Object.assign({}, f0, { baseId: r.id, stock: r.stock, loueA: nom, coord: coord || f0.coord, locataire: mode || f0.locataire, perso: Object.assign({}, perso, mode === 'personne' ? { prenom: ch.prenom.value.trim(), nom: ch.nomP.value.trim() } : {}), vin: cleNiv(ch.vin.value), modele: ch.modele.value.toUpperCase(), plaque: ch.plaque.value, contrat: ch.date.value, km: lireNombre(ch.km.value), cout: r.montant, _mois: r.montant, calc: long ? (maitre ? c0 : calcul()) : null }) });
       }).catch(function (e) { fini(AMX.erreurTexte(e)); });
       return false;

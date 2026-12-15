@@ -1090,7 +1090,9 @@
     var retouche = !!opts.retouche;
     var travaux = AMX.demandes.travaux();
     var coches = {};
-    (existante ? existante.travaux : (retouche ? ['lavage'] : ['lavage', 'inspection', 'rappels'])   /* 3 déc. (SE5079E60D3) : rappels cochés d'office */).forEach(function (t) { coches[t] = true; });
+    /* 15 déc. (S0CD485CC4E, Louis Prassinos : « plus facile de cocher que de décocher ») : une nouvelle demande part avec RIEN de
+       coché — ni travaux ni personnes du service. On coche ce qu'on veut ; l'envoi exige au moins un travail et une personne. */
+    (existante ? existante.travaux : []).forEach(function (t) { coches[t] = true; });
     var cases = h('div.svc-travaux');
     var champAutre = h('input.saisie', { type: 'text', placeholder: 'Précisez (ex. : essuie-glaces, tapis)', maxlength: 300, value: existante ? existante.autre || '' : '' });
     var inputs = {};
@@ -1122,10 +1124,9 @@
        à l'envoi d'une nouvelle demande, les personnes du service se cochent ; cochées d'office : celles qui la recevaient avant. */
     var casesDest = {};
     if (!existante && vq && Array.isArray(vq.candidats) && vq.candidats.length > 1) {
-      var defaut = {}; (vq.defaut || []).forEach(function (c) { defaut[String(c).toLowerCase()] = 1; });
       elVersQui = h('div.champ.svc-versqui', { style: { marginBottom: '10px' } }, [h('label', 'Envoyer à'),
         h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '6px 14px' } }, vq.candidats.map(function (x) {
-          var cb = h('input', { type: 'checkbox', checked: defaut[String(x.courriel).toLowerCase()] ? 'checked' : undefined });
+          var cb = h('input', { type: 'checkbox' });   /* 15 déc. (S0CD485CC4E) : personne coché d'office */
           casesDest[x.courriel] = cb;
           return h('label.case', [cb, h('span', { text: x.nom || x.courriel })]);
         }))]);

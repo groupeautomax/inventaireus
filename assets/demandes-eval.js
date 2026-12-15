@@ -676,13 +676,26 @@
         return action(x.id, 'refuser', { raison: inRaison.value }).then(function (r) { AMX.toast(r.message || 'Refusée', 'ok'); }).catch(function (e) { erreur(e); return false; });
       } }] });
   }
+  /* 15 déc. (SAF56AFC8D6, Marc-André Mongeon : « si une personne rajoute un montant sur le véhicule, une section à remplir :
+     intention — pour savoir ce qui est le plan avec le véhicule ») : dès que le montant MONTE (au-dessus de l'évaluateur à la
+     confirmation, au-dessus du montant donné à la modification), la case « Intention » apparaît et doit être remplie. Elle va
+     dans la demande (direction et évaluateurs seulement) et dans le texto de hausse. */
+  function champIntention(avant) {
+    var inp = h('input.saisie', { type: 'text', maxlength: '300', value: avant || '', placeholder: 'Le plan pour ce véhicule : détail, wholesale, client fidèle, échange à garder…' });
+    var el = h('label.champ.large', { style: { display: 'none' } }, [h('span', 'Intention (obligatoire quand le montant monte)'), inp]);
+    return { el: el, valeur: function () { return inp.value.trim(); },
+      montrer: function (oui) { el.style.display = oui ? '' : 'none'; },
+      exiger: function () { el.style.display = ''; inp.style.borderColor = 'var(--rouge)'; AMX.toast('Le montant monte : inscrivez l\'intention (le plan pour ce véhicule).', 'attention'); inp.focus(); } };
+  }
   function confirmerMontant(x) {
     var valEv = Number(x.valeurEvaluateur) || 0;
     var inVal = h('input.saisie', { type: 'text', inputmode: 'numeric', value: valEv ? String(valEv) : '', placeholder: 'Montant ($)' });
     var inNote = h('input.saisie', { type: 'text', maxlength: '300', placeholder: 'Note au représentant (facultatif) : ce qui a fait baisser la valeur, conditions…' });
     var elEcart = h('p.mini');
+    var zInt = champIntention();
     var majEcart = function () {
       var v = Math.round(parseFloat(String(inVal.value).replace(/[^\d.,]/g, '').replace(',', '.')) || 0);
+      zInt.montrer(!!(valEv && v > valEv));
       /* 4 nov. (Maxime) : une hausse part d'office par texto à Marc-André Mongeon */
       elEcart.textContent = valEv && v && v !== valEv ? 'Ajusté : ' + (v > valEv ? '+' : '−') + argent(Math.abs(v - valEv)) + ' par rapport à l\'évaluateur.' + (v > valEv ? ' Une hausse envoie un texto à Marc-André Mongeon.' : '') : '';
       elEcart.classList.toggle('de-hausse', !!(valEv && v > valEv));
@@ -692,13 +705,15 @@
       h('div.large', [h('b', { text: x.vehicule || x.vin }), h('span.mini', { text: (x.vehicule ? ' · ' + x.vin : '') + (x.client ? ' · ' + x.client : '') })]),
       h('p.mini.large', { text: 'Évaluée par ' + (x.faitePar || x.evaluateurNom || '—') + (valEv ? ' : ' + argent(valEv) : '') + '. Une fois confirmé, le montant part à ' + (x.demandeParNom || 'le représentant') + ' par texto (courriel s\'il n\'a pas de cellulaire) ; il vaut ' + reglages().validite + ' jours.' }),
       h('label.champ', [h('span', 'Montant confirmé'), inVal]), h('div.champ', [h('span', '\u00a0'), elEcart]),
+      zInt.el,
       h('label.champ.large', [h('span', 'Note'), inNote])]),
       boutons: [{ texte: 'Annuler' }, { texte: 'Confirmer et envoyer', classe: 'primaire', action: function () {
         var v = Math.round(parseFloat(String(inVal.value).replace(/[^\d.,]/g, '').replace(',', '.')) || 0);
         if (!v) { AMX.toast('Indiquez le montant.', 'attention'); inVal.focus(); return false; }
+        if (valEv && v > valEv && !zInt.valeur()) { zInt.exiger(); return false; }
         return montantPlausible(v, valEv).then(function (oui) {
           if (!oui) { inVal.focus(); inVal.select(); return false; }
-          return action(x.id, 'confirmer', { valeur: v, note: inNote.value }).then(function (r) { AMX.toast(r.message || 'Montant confirmé', 'ok', 6000); }).catch(function (e) { erreur(e); return false; });
+          return action(x.id, 'confirmer', { valeur: v, note: inNote.value, intention: valEv && v > valEv ? zInt.valeur() : '' }).then(function (r) { AMX.toast(r.message || 'Montant confirmé', 'ok', 6000); }).catch(function (e) { erreur(e); return false; });
         });
       } }] });
     setTimeout(function () { inVal.focus(); inVal.select(); }, 60);
@@ -717,10 +732,13 @@
     var inVal = h('input.saisie', { type: 'text', inputmode: 'numeric', value: actuel ? String(actuel) : '', placeholder: 'Montant ($)' });
     var inNote = h('input.saisie', { type: 'text', maxlength: '300', placeholder: 'Pourquoi (facultatif) : le représentant le voit' });
     var caseAviser = h('input', { type: 'checkbox', checked: true });
+    var zInt = champIntention(x.intention), hausse = function (v) { return v > actuel; };
+    inVal.addEventListener('input', function () { zInt.montrer(hausse(Math.round(parseFloat(String(inVal.value).replace(/[^\d.,]/g, '').replace(',', '.')) || 0))); });
     var lignes = [
       h('div.large', [h('b', { text: x.vehicule || x.vin }), h('span.mini', { text: (x.vehicule ? ' · ' + x.vin : '') + (x.client ? ' · ' + x.client : '') })]),
       h('p.mini.large', { text: 'Montant donné : ' + (actuel ? argent(actuel) : '—') + (valEv && valEv !== actuel ? ' · évaluateur : ' + argent(valEv) : '') + '.' }),
       h('label.champ', [h('span', 'Nouveau montant'), inVal]),
+      zInt.el,
       h('label.champ.large', [h('span', 'Note'), inNote])
     ];
     if (circuit && x.demandeParNom) lignes.push(h('label.case.large', [caseAviser, h('span', { text: 'Envoyer le nouveau montant à ' + x.demandeParNom + ' (texto, sinon courriel)' })]));
@@ -728,9 +746,10 @@
       boutons: [{ texte: 'Annuler' }, { texte: 'Enregistrer le montant', classe: 'primaire', action: function () {
         var v = Math.round(parseFloat(String(inVal.value).replace(/[^\d.,]/g, '').replace(',', '.')) || 0);
         if (!v) { AMX.toast('Indiquez le nouveau montant.', 'attention'); inVal.focus(); return false; }
+        if (hausse(v) && !zInt.valeur()) { zInt.exiger(); return false; }
         return montantPlausible(v, valEv || actuel).then(function (oui) {
           if (!oui) { inVal.focus(); inVal.select(); return false; }
-          return action(x.id, 'valeur', { valeur: v, note: inNote.value, aviser: !!(circuit && caseAviser.checked) })
+          return action(x.id, 'valeur', { valeur: v, note: inNote.value, aviser: !!(circuit && caseAviser.checked), intention: hausse(v) ? zInt.valeur() : '' })
             .then(function (r) { AMX.toast(r.message || 'Montant modifié', 'ok', 7000); })
             .catch(function (e) { erreur(e); return false; });
         });
@@ -884,6 +903,7 @@
         /* 21 nov. : concession où le montant reste chez la direction — le représentant sait que c'est prêt, sans le montant */
         elValeur.appendChild(h('div.fe-montant.sans', [h('span', { text: 'Évaluation prête' }), h('small', { text: 'Le montant est chez la direction' + (x.confirmeParNom ? ' (' + x.confirmeParNom + ')' : '') + '.' })]));
         if (x.noteDirecteur) elValeur.appendChild(h('p.fe-note', [h('b', { text: 'Note de la direction : ' }), x.noteDirecteur]));
+        if (x.intention) elValeur.appendChild(h('p.fe-note', [h('b', { text: 'Intention : ' }), x.intention]));
       } else if (x.etat === 'faite' && x.valeur) {
         var modif = dr.modifierValeur ? function () { fermerFiche(); modifierMontant(x); } : null;
         elValeur.appendChild(h('div.fe-montant' + (modif ? '.cliquable' : ''), modif ? { role: 'button', tabindex: '0', title: 'Modifier le montant', onclick: modif, onkeydown: function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); modif(); } } } : {}, [
@@ -891,6 +911,7 @@
           modif ? h('span.fe-modifier', { text: 'Modifier' }) : null]));
         if (x.valeurEvaluateur && Number(x.valeurEvaluateur) !== Number(x.valeur) && !portail) elValeur.appendChild(h('p.mini', { text: 'Évaluateur : ' + argent(x.valeurEvaluateur) + (x.faitePar ? ' (' + x.faitePar + ')' : '') }));
         if (x.noteDirecteur) elValeur.appendChild(h('p.fe-note', [h('b', { text: 'Note de la direction : ' }), x.noteDirecteur]));
+        if (x.intention) elValeur.appendChild(h('p.fe-note', [h('b', { text: 'Intention : ' }), x.intention]));
         if (feuille) { var bFeuille = h('button.btn.petit.fe-feuille-btn', { type: 'button', title: 'La feuille à remettre au client : véhicule, état, valeur évaluée, validité, déclaration et signatures', onclick: function () { feuille(bFeuille); } }, [h('span', { html: I.telecharger || '' }), h('span', { text: 'Feuille d\'évaluation' })]); elValeur.appendChild(h('div.fe-feuille', [bFeuille, x.expiree ? h('span.mini', { text: 'Valeur expirée : la feuille le dira.' }) : null])); }
       } else if (valEv) {
         elValeur.appendChild(h('div.fe-montant', [h('span', { text: x.etat === 'aconfirmer' ? 'Valeur de l\'évaluateur — à confirmer' : 'Valeur de l\'évaluateur' }), h('b', { text: argent(valEv) })]));

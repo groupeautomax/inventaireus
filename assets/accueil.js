@@ -683,7 +683,7 @@
   };
 
   /* ------------------ 14 déc. : tableau de bord (grosses tuiles) ------------------ */
-  var TDB = { ventes: {}, evals: null, evalsQuand: 0, trx: null, trxQuand: 0, csi: null, csiQuand: 0, enVol: {} };
+  var TDB = { ventes: {}, olQuand: 0, avisQuand: 0, evals: null, evalsQuand: 0, trx: null, trxQuand: 0, csi: null, csiQuand: 0, enVol: {} };
   var REPRIS_TDB = { repris: 1, reprisWholesale: 1, wholesale: 1, depot: 1, inventaire: 1 };   /* mêmes reprises que le registre (evaluation.js) */
   function moisTdb() { return jourLocal().slice(0, 7); }
   function ilYaJours(n) { var d = new Date(Date.now() - n * 86400000); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
@@ -761,11 +761,14 @@
     if ((voit('evalListe') || (AMX.voitEvaluations && AMX.voitEvaluations())) && Date.now() - TDB.evalsQuand > 180000) vol('ev', function () {
       return AMX.get({ evaluations: 1 }, { copie: 'evaluations', secours: false, discret: true }).then(function (d) { if (d && d.ok) { TDB.evals = d.evaluations || []; TDB.evalsQuand = Date.now(); sur(); } });
     });
-    if (voit('evalOpenlane') && AMX.openlane && AMX.openlane.charger) vol('ol', function () { return AMX.openlane.charger().then(sur); });
+    /* 15 déc. (SA94AFA82B3, « système gelé ») : OpenLane et les avis se relançaient à CHAQUE rendu ; déjà en mémoire, ils répondaient
+       tout de suite → nouveau rendu 60 ms plus tard → nouvelle relance… La page se redessinait sans fin et les clics sur « À faire »
+       se perdaient (le lien était remplacé entre l'appui et le relâchement). Maintenant : au plus une lecture aux 10 min (2 min pour les avis). */
+    if (voit('evalOpenlane') && AMX.openlane && AMX.openlane.charger && Date.now() - (TDB.olQuand || 0) > 600000) vol('ol', function () { TDB.olQuand = Date.now(); return AMX.openlane.charger().then(sur); });
     if (voit('board') && Date.now() - TDB.trxQuand > 600000) vol('trx', function () {
       return AMX.get({ tractionKpi: 1 }, { secours: false, discret: true, delai: 60000 }).then(function (d) { TDB.trx = (d && d.tractionKpi) ? (d.kpi || {}) : {}; TDB.trxQuand = Date.now(); sur(); });
     });
-    if (voit('avis') && AMX.avis && AMX.avis.charger) vol('avis', function () { return AMX.avis.charger().then(sur); });
+    if (voit('avis') && AMX.avis && AMX.avis.charger && Date.now() - (TDB.avisQuand || 0) > 120000) vol('avis', function () { TDB.avisQuand = Date.now(); return AMX.avis.charger().then(sur); });
     if (voit('csi') && Date.now() - TDB.csiQuand > 600000) vol('csi', function () {
       return AMX.get({ csi: 1 }, { copie: 'csi', secours: false, discret: true }).then(function (d) { if (d && d.ok !== false && !d.refuse) { TDB.csi = d; TDB.csiQuand = Date.now(); sur(); } });
     });

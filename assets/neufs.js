@@ -782,8 +782,8 @@
     if (!AMX.neufs.enCache()) this.elTable.appendChild(AMX.chargeur('Véhicules neufs'));
     this.portail = this.portail || null;
     if (!this.donnees) {   /* 16 oct. : la dernière copie s'affiche tout de suite, le serveur corrige ensuite */
-      AMX.neufs.copie().then(function (c) { if (gen !== self.generation || self.donnees || !c || !c.quand) return; self.donnees = c.donnees; self.copieLe = c.quand; self.erreur = ''; self.rendre(); }).catch(function () {});
-      AMX.neufs.copiePortail().then(function (c) { if (gen !== self.generation || self.portail || !c || !c.quand) return; self.portail = c.donnees; self.rendrePortailOnglets(); if (self.donnees) self.rendre(); }).catch(function () {});
+      AMX.neufs.copie().then(function (c) { if (gen !== self.generation || self.donnees || !c || !c.donnees) return; self.donnees = c.donnees; self.copieLe = c.quand;   /* 15 déc. (vitesse) : aussi les données déjà en mémoire (quand = 0), qui attendaient le serveur pour rien */ self.erreur = ''; self.rendre(); }).catch(function () {});
+      AMX.neufs.copiePortail().then(function (c) { if (gen !== self.generation || self.portail || !c || !c.donnees) return; self.portail = c.donnees; self.rendrePortailOnglets(); if (self.donnees) self.rendre(); }).catch(function () {});
     }
     AMX.neufs.chargerPortail(force).then(function (p) { if (gen !== self.generation) return; self.portail = p; indexerRdr(p); self.rendrePortailOnglets(); if (self.donnees) self.rendre(); }, function () { if (gen !== self.generation) return; self.portail = null; self.rendrePortailOnglets(); });
     this.chargerEchanges(gen);

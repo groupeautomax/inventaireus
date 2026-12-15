@@ -1021,6 +1021,13 @@
   var ROUTES_APPOINT = /^(carfaxLiens|carfaxPastilles|openlaneVin|kmHistorique|torqueVin|photosD2c|rappelsNhtsa|venteVin|service|manheimVin|evalCommentaires|evalPartages|concessionInfo|exportParams|evaluationsUs|acheteursExternes|cfxEtat|cfxVin|adn)$/;
   var principalesEnVol = 0, attenteAppoint = [];
   function libererAppoint() { if (principalesEnVol > 0) return; var l = attenteAppoint; attenteAppoint = []; l.forEach(function (f) { f(); }); }
+  /* 15 déc. (vitesse) : pour ce qui ne passe pas par AMX.get (photos de l'inventaire, en POST) — attendre que les lectures
+     principales soient revenues, `max` ms au plus. */
+  AMX.apresPrincipales = function (f, max) {
+    var parti = false, partir = function () { if (parti) return; parti = true; f(); };
+    if (principalesEnVol <= 0) { partir(); return; }
+    attenteAppoint.push(partir); setTimeout(partir, max || 2500);
+  };
   var getDirect;
   AMX.get = function (params, opts) {
     opts = opts || {};
@@ -1238,7 +1245,7 @@
     try { if (AMX.inventaire) AMX.inventaire.vider(); if (AMX.service && AMX.service.vider) AMX.service.vider(); AMX.cacheLocal.oublier('eblock'); } catch (e) {}
     try { if (AMX.recherche && AMX.recherche.vider) AMX.recherche.vider(); if (AMX.maxai && AMX.maxai.vider) AMX.maxai.vider(); if (AMX.evaluations && AMX.evaluations.vider) AMX.evaluations.vider(); if (AMX.evalDemandes && AMX.evalDemandes.vider) AMX.evalDemandes.vider(); if (AMX.evaluationPrecharger && AMX.evaluationPrecharger.vider) AMX.evaluationPrecharger.vider(); if (AMX.achatsAuto) { AMX.achatsAuto.vider(); if (AMX.achatsAuto.contrats) AMX.achatsAuto.contrats.vider(); } if (AMX.photosD2c) AMX.photosD2c.vider(); if (AMX.lmb) AMX.lmb.vider(); if (AMX.courtoisie) AMX.courtoisie.vider(); if (AMX.exportUS) AMX.exportUS.vider(); if (AMX.portefeuille) AMX.portefeuille.vider(); if (AMX.campagnesRelance) AMX.campagnesRelance.vider(); if (AMX.equite && AMX.equite.vider) AMX.equite.vider(); if (AMX.rh) AMX.rh.vider(); if (AMX.employes) AMX.employes.vider(); if (AMX.sst) AMX.sst.vider(); if (AMX.embauches) AMX.embauches.vider(); } catch (e2) {}   // 22 oct. : recherche et discussion Einstein AI ; 26 oct. : registre des évaluations de l'Accueil
     try { Object.keys(localStorage).filter(function (k) { return /^amx_cache_/.test(k); }).forEach(effacer); } catch (e3) {}
-    try { AMX.cacheLocal.viderTout(); } catch (e5) {}   // 9 nov. : les copies d'IndexedDB aussi   // 16 oct. : toutes les copies locales, jamais celles d'une autre personne
+    try { AMX.cacheLocal.viderTout(); if (AMX.vignettesVider) AMX.vignettesVider(); } catch (e5) {}   // 9 nov. : les copies d'IndexedDB aussi   // 16 oct. : toutes les copies locales, jamais celles d'une autre personne
     AMX.session = { courriel: '', nom: '', role: '', perms: null, telephone: '', textos: null };
     document.getElementById('appli').classList.remove('pret');
     porte(message || '');
@@ -1337,7 +1344,7 @@
           }
           AMX.session.courriel = courrielEnCours;
           try { AMX.inventaire.vider(); if (AMX.service && AMX.service.vider) AMX.service.vider(); AMX.cacheLocal.oublier('eblock'); } catch (e2) {}   // jamais les listes d'une autre personne
-          try { AMX.cacheLocal.viderTout(); } catch (e6) {}   // 9 nov. : ni ses copies d'IndexedDB
+          try { AMX.cacheLocal.viderTout(); if (AMX.vignettesVider) AMX.vignettesVider(); } catch (e6) {}   // 9 nov. : ni ses copies d'IndexedDB
           return chargerProfil().then(function () { ouvrir(); AMX.toast('Connecté pour ' + (d.dureeJours || 30) + ' jours sur cet appareil.', 'ok', 5000); try { AMX.inventaire.precharger(); if (AMX.service && AMX.service.precharger) AMX.service.precharger(); } catch (e3) {} });
         }).catch(function () { bouton.disabled = false; bouton.textContent = 'Se connecter'; erreur.textContent = 'Serveur injoignable. Réessayez.'; });
       };

@@ -321,7 +321,7 @@
     garderListes(cle, rep);
     cache.autres[cle] = { rep: rep, quand: quand };
     var cles = Object.keys(cache.autres);
-    if (cles.length > 4) { cles.sort(function (a, b) { return cache.autres[a].quand - cache.autres[b].quand; }); delete cache.autres[cles[0]]; }
+    if (cles.length > 10) {   /* 15 déc. : 4 → 10 (l'Accueil lit les cinq concessions : elles se chassaient l'une l'autre) */ cles.sort(function (a, b) { return cache.autres[a].quand - cache.autres[b].quand; }); delete cache.autres[cles[0]]; }
   }
   function poserCache(cle, rep, quand) {
     if (cache.rep && cache.cle && cache.cle !== cle && !cache.copieLe && cache.quand) garderAutre(cache.cle, cache.rep, cache.quand);
@@ -797,6 +797,11 @@
     var self = this, cie = this.compagnie, mois = this.vue === 'commandes' ? 'tout' : moisDe(this.periode), cle = cleDe(cie, mois);
     cache.vue = cle;
     this.chargerAvenir();
+    /* 15 déc. (vitesse) : ce qui est déjà en mémoire s'affiche tout de suite, même vieux ; la réponse du serveur le remplace.
+       Avant, une page rouverte après 45 s restait vide jusqu'à la réponse (4 à 12 s) alors que la liste était là. */
+    if (cache.cle !== cle && cache.autres[cle]) poserCache(cle, cache.autres[cle].rep, cache.autres[cle].quand);
+    if (cache.rep && cache.cle === cle && this.cleMontree !== cle) this.rendre();
+    this.cleMontree = cle;
     if (!cache.rep || cache.cle !== cle) {
       if (!cache.autres[cle]) this.attente();   /* 1er nov. : plus la liste du mois quitté sous l'étiquette du nouveau mois */
       AMX.ventes.copie(cie, mois).then(function (o) { if (o && o.donnees && cache.vue === cle && (!cache.rep || cache.cle !== cle)) { try { verifier(o.donnees); cache.rep = o.donnees; cache.cle = cle; cache.quand = 0; cache.copieLe = o.quand; self.rendre(); } catch (e) {} } }).catch(function () {});
@@ -2015,6 +2020,7 @@
     if (this.filtres.type === 'rachat' || this.filtres.type === 'tous') this.filtres.type = 'usage';   /* 9 nov. : le récapitulatif n'a pas d'onglet Rachat de bail (ni Tout le mois, 5 déc.) */
     var self = this, cie = this.compagnie, annee = this.annee, type = this.filtres.type, flotte = type === 'neuf' ? choixFlotte(this.filtres.flotte) : '', cle = cleDe(cie, annee) + (type ? '|' + type : '') + (flotte ? '|' + flotte : '');
     cacheRecap.vue = cle;
+    if (cacheRecap.rep && cacheRecap.cle === cle && !this.elVueRecap.firstChild) this.rendreRecap();   /* 15 déc. (vitesse) : déjà en mémoire → affiché tout de suite */
     if (!cacheRecap.rep || cacheRecap.cle !== cle) {
       AMX.vider(this.elVueRecap); this.elVueRecap.appendChild(AMX.chargeur('Récapitulatif des ventes'));
       AMX.ventes.copieRecap(cie, annee, type, flotte).then(function (o) { if (o && o.donnees && cacheRecap.vue === cle && (!cacheRecap.rep || cacheRecap.cle !== cle)) { try { verifierRecap(o.donnees); cacheRecap.rep = o.donnees; cacheRecap.cle = cle; cacheRecap.quand = 0; cacheRecap.copieLe = o.quand; self.rendreRecap(); } catch (e) {} } }).catch(function () {});

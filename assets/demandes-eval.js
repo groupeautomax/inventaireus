@@ -1200,6 +1200,11 @@
   Vue.prototype.charger = function (force, silencieux) {
     var self = this;
     if (!cache.rep) { AMX.vider(this.elListe); this.elListe.appendChild(AMX.chargeur ? AMX.chargeur('Évaluations') : h('p.doux', 'Lecture…')); }
+    else if (!this.elListe.firstChild) {
+      /* 15 déc. (vitesse) : la liste déjà en mémoire s'affiche tout de suite ; le serveur la remplace. Une fiche demandée par
+         l'adresse attend toujours la vraie réponse. */
+      var fd = this.ficheDemandee; this.ficheDemandee = ''; this.rendre(); this.ficheDemandee = fd;
+    }
     charger(force).then(function () { if (!self.detruit) { self.rendre(); if (!self.portail) preparerMesDemandes(); } }).catch(function (e) {
       if (self.detruit) return;
       if (!cache.rep) { AMX.vider(self.elListe); self.elListe.appendChild(h('div.carte', [h('div.carte-corps', [h('p', { style: { color: 'var(--rouge)' }, text: AMX.erreurTexte(e) })])])); }

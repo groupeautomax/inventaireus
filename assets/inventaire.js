@@ -116,7 +116,7 @@
   // Photos : cache mémoire + sessionStorage (1 h), 3 chargements à la fois.
   var cachePhotos = {};
   var fileAttente = [], actifs = 0;
-  function photosDe(vin) {
+  function photosDe(vin, direEchec) {   // direEchec : null au lieu de [] quand le serveur ne répond pas
     vin = String(vin).toUpperCase();
     if (cachePhotos[vin]) return Promise.resolve(cachePhotos[vin]);
     /* 9 déc. (Maxime : « B64132 : on voit les photos dans l'app mais pas dans le site ») : une liste vide n'est jamais gardée
@@ -132,12 +132,43 @@
             try { sessionStorage.setItem('amx_photos_' + vin, JSON.stringify({ t: Date.now(), p: p })); } catch (e) {}
           }
           res(p);
-        }, function () { res([]); });
+        }, function () { res(direEchec ? null : []); });
       });
       pomper();
     });
   }
+  /* 15 déc. (vitesse) : la miniature d'une ligne. L'adresse de la première photo est gardée sur l'appareil (7 jours, effacée à la
+     déconnexion) et « aucune photo » est retenu 10 min : avant, chaque visite de la liste redemandait tout au script principal,
+     une photo à la fois (4 à 6 s chacune), et ralentissait le reste de la page. La fiche du véhicule relit toujours (photosDe). */
+  var VIG_CLE = 'vignettes_app', vignettes = null, vigLecture = null, vigMinuterie = null;
+  function vignettesLire() {
+    if (vignettes) return Promise.resolve(vignettes);
+    if (!vigLecture) vigLecture = (AMX.cacheLocal && AMX.cacheLocal.lireGz ? AMX.cacheLocal.lireGz(VIG_CLE, 7 * 864e5) : Promise.resolve(null)).catch(function () { return null; }).then(function (o) {
+      vignettes = (o && o.donnees && typeof o.donnees === 'object') ? o.donnees : {}; return vignettes;
+    });
+    return vigLecture;
+  }
+  function vignetteDe(vin) {
+    vin = String(vin).toUpperCase();
+    return vignettesLire().then(function (m) {
+      var x = m[vin];
+      if (x && Date.now() - x.t < (x.u ? 7 * 864e5 : 600000)) return x.u;
+      return photosDe(vin, true).then(function (p) {
+        if (p === null) return '';   // serveur injoignable : rien n'est retenu
+        var u = p.length ? p[0].url : '';
+        m[vin] = { u: u, t: Date.now() };
+        clearTimeout(vigMinuterie);
+        vigMinuterie = setTimeout(function () { if (vignettes === m && AMX.session.courriel && AMX.cacheLocal && AMX.cacheLocal.ecrireGz) AMX.cacheLocal.ecrireGz(VIG_CLE, m); }, 1500);
+        return u;
+      });
+    });
+  }
+  AMX.vignettesVider = function () { vignettes = null; vigLecture = null; clearTimeout(vigMinuterie); };
   function pomper() {
+    if (AMX.apresPrincipales && fileAttente.length && !pomper.pret) {   // 15 déc. : les photos passent après la lecture qui affiche la page
+      if (!pomper.attend) { pomper.attend = true; AMX.apresPrincipales(function () { pomper.attend = false; pomper.pret = true; pomper(); pomper.pret = false; }, 5000); }
+      return;
+    }
     while (actifs < 3 && fileAttente.length) {
       var f = fileAttente.shift(); actifs++;
       f().then(function () { actifs--; pomper(); });
@@ -1131,7 +1162,7 @@
           };
           var imSite = AMX.photosD2c ? AMX.photosD2c.image(vin) : null;
           if (imSite && imSite.url) { poser(imSite.url); return; }
-          photosDe(vin).then(function (p) { if (p && p.length) poser(AMX.vignetteDrive(p[0].url, 200)); });
+          vignetteDe(vin).then(function (u) { if (u) poser(AMX.vignetteDrive(u, 200)); });
         });
       }, { rootMargin: '200px' });
       this.elListe.querySelectorAll('.vignette[data-vin]').forEach(function (el) { self.observateur.observe(el); });

@@ -280,11 +280,61 @@
     return carte;
   }
 
+  /* 15 déc. (S2F0EAAD005, Marc-André ; Maxime : « oui, un résumé des rapports commandés payés dans un tableau et par courriel
+     chaque mois ») : Admin › Données du marché › « CARFAX — rapports commandés ». Les rapports commandés dans ScanAutomax
+     (pas les essais), par mois et par concession ; un clic sur un mois montre le détail. Le courriel part le 1er du mois
+     (CarfaxResume.gs). Route : GET ?cfxEtat=1&cfxResume=1[&mois=AAAA-MM] — la direction. */
+  function carteResume() {
+    injecterCss();
+    var corps = h('div.carte-corps');
+    var carte = h('div.carte.admin-parametres', [h('div.carte-entete', [h('h2', 'CARFAX — rapports commandés')]), corps]);
+    var choisi = '';
+    var lire = function (mois) {
+      var q = { cfxEtat: 1, cfxResume: 1 }; if (mois) q.mois = mois;
+      return AMX.get(q, { secours: false, lot: false, lectures: false });
+    };
+    var cellule = function (txt, gras) { return h('td', { style: { padding: '6px 10px', textAlign: 'right', fontWeight: gras ? '600' : '400', borderTop: '1px solid var(--ligne)' }, text: String(txt) }); };
+    var dessiner = function (r) {
+      AMX.vider(corps);
+      if (!r || r.refuse || r.ok === false) { corps.appendChild(h('p.doux.petit', { text: (r && r.erreur) || 'Lecture impossible.' })); return; }
+      if (!r.mois) { corps.appendChild(h('p.doux.petit', { text: SCRIPT_PAS_A_JOUR })); return; }
+      corps.appendChild(h('p.doux.petit', { style: { margin: '0 0 8px' }, text: 'Rapports CARFAX commandés (facturés) dans ScanAutomax, par mois. Un courriel de résumé part le 1er de chaque mois à Marc-André et Maxime. ' + (r.noteSource || '') }));
+      if (!r.mois.length) { corps.appendChild(h('p.doux.petit', { text: 'Aucun rapport commandé pour le moment.' })); return; }
+      var cies = r.compagnies || [];
+      var tete = h('tr', [h('th', { style: { textAlign: 'left', padding: '6px 10px' }, text: 'Mois' })].concat(cies.map(function (c) { return h('th', { style: { textAlign: 'right', padding: '6px 10px' }, text: c.nom }); })).concat([h('th', { style: { textAlign: 'right', padding: '6px 10px' }, text: 'Total' })]));
+      var rangs = r.mois.map(function (m) {
+        var tr = h('tr', { style: { cursor: 'pointer', background: m.mois === choisi ? 'var(--fond-2, #F4F6F8)' : '' }, title: 'Voir le détail de ' + m.libelle, onclick: function () { choisi = choisi === m.mois ? '' : m.mois; charger(); } },
+          [h('td', { style: { padding: '6px 10px', borderTop: '1px solid var(--ligne)', textTransform: 'capitalize' }, text: m.libelle })]
+            .concat(cies.map(function (c) { return cellule(m.parCie[c.compagnie] || 0); })).concat([cellule(m.total, true)]));
+        return tr;
+      });
+      corps.appendChild(h('div', { style: { overflowX: 'auto' } }, [h('table', { style: { borderCollapse: 'collapse', width: '100%', fontSize: '13.5px' } }, [h('thead', [tete]), h('tbody', rangs)])]));
+      if (choisi && r.detail) {
+        var m = r.mois.filter(function (x) { return x.mois === choisi; })[0];
+        corps.appendChild(h('h3', { text: 'Détail — ' + (m ? m.libelle : choisi) + ' (' + r.detail.length + ')' }));
+        if (m) corps.appendChild(h('p.doux.petit', { style: { margin: '0 0 6px' }, text: 'Par personne : ' + Object.keys(m.parPersonne).sort(function (a, b) { return m.parPersonne[b] - m.parPersonne[a]; }).map(function (k) { return k + ' ' + m.parPersonne[k]; }).join(' · ') }));
+        corps.appendChild(h('div', { style: { overflowX: 'auto' } }, [h('table', { style: { borderCollapse: 'collapse', width: '100%', fontSize: '12.5px' } }, [
+          h('thead', [h('tr', ['Date', 'Concession', 'Par', 'Véhicule', 'NIV', 'Rapport'].map(function (t) { return h('th', { style: { textAlign: 'left', padding: '4px 8px' }, text: t }); }))]),
+          h('tbody', r.detail.map(function (x) {
+            return h('tr', [quand(x.le), nomCie(x.compagnie), x.par, x.vehicule || '', x.vin, x.numero || ''].map(function (t, i) { return h('td', { style: { padding: '4px 8px', borderTop: '1px solid var(--ligne)', fontFamily: i === 4 ? 'var(--mono)' : '' }, text: String(t || '') }); }));
+          }))
+        ])]));
+      }
+    };
+    var charger = function () {
+      if (!corps.firstChild) corps.appendChild(h('p.doux.petit', { text: 'Lecture…' }));
+      lire(choisi).then(dessiner, function (e) { AMX.vider(corps); corps.appendChild(h('p.doux.petit', { text: 'CARFAX : ' + AMX.erreurTexte(e) })); });
+    };
+    charger();
+    return carte;
+  }
+
   AMX.carfaxApi = {
     etat: etat, enCache: function () { return etatCache; }, estBranche: estBranche, branchees: branchees,
     verifier: verifier, commander: commander, confirmer: confirmer, bouton: bouton,
     vin: function (vin) { return AMX.get({ cfxVin: vin }, { secours: false }); },
     carteAdmin: carteAdmin,
+    carteResume: carteResume,
     vider: function () { etatCache = null; etatQuand = 0; }
   };
 })();

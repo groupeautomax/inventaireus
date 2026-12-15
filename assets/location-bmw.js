@@ -160,6 +160,14 @@
     }
     return null;
   }
+  /** 51-26 Protect & Save (dès le 16 déc. 2026) : l'option choisie, seulement pour un certifié. o = { cpo, ps }. */
+  function reductionPs(prog, o) {
+    var ps = prog && prog.protectSave; if (!ps || !o || !o.ps) return null;
+    if (ps.cpoSeulement && !o.cpo) return null;
+    var opt = (ps.options || []).filter(function (x) { return x.id && x.id === o.ps; })[0];
+    return opt && opt.taux > 0 ? opt : null;
+  }
+  function tauxPs(prog, taux, opt) { var pl = (prog.protectSave && prog.protectSave.plancher) || 0; return Math.max(pl, Math.round((taux - opt.taux) * 1000) / 1000); }
   function taxePct(prog) { var t = prog.taxes || {}; return (t.tps || 0) + (t.tvq || 0); }
   /** Mensualité d'une location — même formule que MOF_location_ (MoteurOffres.gs) et mensualiteLocation (equite.js). */
   function mensualite(capNet, residuel, taux, terme, tx) {
@@ -186,11 +194,13 @@
     var regle = regleTaux(prog, ligne, terme, o);
     if (!regle) { r.raison = 'Pas de taux au bulletin pour cette durée (' + (o.cpo ? 'certifié' : 'non certifié') + ', ' + ligne[0] + ').'; return r; }
     r.offert = true; r.regle = regle; r.taux = regle.taux;
+    var ps = reductionPs(prog, o);
+    if (ps) { r.ps = ps; r.tauxAvantPs = regle.taux; r.taux = tauxPs(prog, regle.taux, ps); }
     var prix = nombre(o.prix);
     r.capNet = prix === null ? null : prix + (nombre(o.frais) || 0) - (nombre(o.comptant) || 0);
     r.residuelPct = prix ? r.residuel / prix * 100 : null;
     if (r.capNet !== null) {
-      var m = mensualite(r.capNet, r.residuel, regle.taux, terme, taxePct(prog));
+      var m = mensualite(r.capNet, r.residuel, r.taux, terme, taxePct(prog));
       Object.keys(m).forEach(function (k) { r[k] = m[k]; });
       r.residuelPlusHaut = r.residuel >= r.capNet;
     }
@@ -568,7 +578,7 @@
     return bas;
   }
   var Calcul = { niveauBmw: niveauBmw, memeCorps: memeCorps, modelesManuf: modelesManuf, meilleurTerme: meilleurTerme, plusBasTerme: plusBasTerme, neufsBmw: neufsBmw, procheNeuf: procheNeuf, progLocationNeuf: progLocationNeuf, grilleLoc: grilleLoc, locationNeuf: locationNeuf, progsDuJour: progsDuJour,
-    photoRep: photoRep, coutFs: coutFs, coutRegistre: coutRegistre, marge: marge, bmwfsDisponibles:bmwfsDisponibles, evolPrix: evolPrix, pointsPrix: pointsPrix, taxeLuxe: taxeLuxe, locationNeuf: locationNeuf, indexVentes: indexVentes, venteDe: venteDe, admissibleFs: admissibleFs, fsCommeInv: fsCommeInv, texteFs: texteFs, bmwEnStock: bmwEnStock, admissible: admissible, anneeDe: anneeDe, chercherInventaire: chercherInventaire, norm: norm, jetons: jetons, serieDe: serieDe, trouver: trouver, regleTaux: regleTaux, calculerTerme: calculerTerme, mensualite: mensualite, validite: validite, estBev: estBev, dureeMax: dureeMax, taxePct: taxePct, joli: joli, libelleLigne: libelleLigne };
+    photoRep: photoRep, coutFs: coutFs, coutRegistre: coutRegistre, marge: marge, bmwfsDisponibles:bmwfsDisponibles, evolPrix: evolPrix, pointsPrix: pointsPrix, taxeLuxe: taxeLuxe, locationNeuf: locationNeuf, indexVentes: indexVentes, venteDe: venteDe, admissibleFs: admissibleFs, fsCommeInv: fsCommeInv, texteFs: texteFs, bmwEnStock: bmwEnStock, admissible: admissible, anneeDe: anneeDe, chercherInventaire: chercherInventaire, norm: norm, jetons: jetons, serieDe: serieDe, trouver: trouver, regleTaux: regleTaux, reductionPs: reductionPs, tauxPs: tauxPs, calculerTerme: calculerTerme, mensualite: mensualite, validite: validite, estBev: estBev, dureeMax: dureeMax, taxePct: taxePct, joli: joli, libelleLigne: libelleLigne };
   if (!h) { A.locationBmw = { calcul: Calcul }; return; }   /* tests sans page */
 
   /* ======================================================= La page */
@@ -749,7 +759,7 @@
     this.detruit = false; this.rep = null; this.dec = null; this.trouve = null; this.ligne = null; this.manuel = false; this.vinCourant = '';
     this.o = {
       km: p.km || '', kmAn: Number(A.memo.lire('locbmw_kman', 24000)) || 24000, kmAutre: '',
-      prix: p.prix || '', frais: String(A.memo.lire('locbmw_frais', '') || ''), comptant: '', cpo: A.memo.lire('locbmw_cpo', '1') !== '0', ixNbv: false
+      prix: p.prix || '', frais: String(A.memo.lire('locbmw_frais', '') || ''), comptant: '', cpo: A.memo.lire('locbmw_cpo', '1') !== '0', ixNbv: false, ps: String(A.memo.lire('locbmw_ps', '') || '')
     };
     if ([18000, 24000].indexOf(this.o.kmAn) < 0) { this.o.kmAutre = String(this.o.kmAn); }
     A.vider(conteneur);
@@ -802,6 +812,10 @@
     this.segCpo = h('div.segment.bloc', { role: 'radiogroup', 'aria-label': 'Certification' });
     this.segKm = h('div.segment.bloc', { role: 'radiogroup', 'aria-label': 'Km par année' });
     this.inKmAutre = h('input.lbm-km-autre#lbm-km-autre', { type: 'text', inputmode: 'numeric', value: this.o.kmAutre, placeholder: '24 001 à 30 000', autocomplete: 'off', 'aria-label': 'Km par année (24 001 à 30 000)' });
+    this.selPs = h('select.saisie#lbm-ps', { 'aria-label': 'Ensemble Protect & Save' });
+    this.elPsAide = h('div.aide');
+    this.elPs = h('div.champ', { hidden: true, style: { gridColumn: '1 / -1' } }, [h('label', { for: 'lbm-ps', text: 'Protect & Save (taux réduit, 51-26)' }), this.selPs, this.elPsAide]);
+    this.selPs.addEventListener('change', function () { self.o.ps = self.selPs.value; try { A.memo.ecrire('locbmw_ps', self.o.ps); } catch (e) {} self.dessinerPs(); self.rendreResultat(); });
     this.caseIx = h('input#lbm-ixnbv', { type: 'checkbox' });
     this.elIx = h('label', { for: 'lbm-ixnbv', hidden: true }, [this.caseIx, h('span', { text: 'iX hors bail acheté de BMW FS à la valeur comptable nette (programme iX amélioré)' })]);
     this.el.appendChild(h('div.carte', { style: { marginBottom: '14px' } }, [
@@ -812,7 +826,8 @@
           h('div.champ', { style: { gridColumn: 'span 2' } }, [h('label', { text: 'Km par année' }), h('div', { style: { display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' } }, [this.segKm, this.inKmAutre])]),
           champ('lbm-prix', 'Prix de vente', this.inPrix, 'Avant taxes.'),
           champ('lbm-frais', 'Frais d\'administration', this.inFrais, 'Ajoutés au coût capitalisé.'),
-          champ('lbm-comptant', 'Comptant (avant taxes)', this.inComptant, 'Réduit le coût capitalisé.')
+          champ('lbm-comptant', 'Comptant (avant taxes)', this.inComptant, 'Réduit le coût capitalisé.'),
+          this.elPs
         ]),
         h('div.lbm-cases', [this.elIx])
       ])
@@ -904,7 +919,7 @@
     [[true, 'Certifié (CPO)'], [false, 'Non certifié']].forEach(function (c) {
       var actif = self.o.cpo === c[0];
       self.segCpo.appendChild(h('button' + (actif ? '.actif' : ''), { type: 'button', role: 'radio', 'aria-checked': actif ? 'true' : 'false', text: c[1], onclick: function () {
-        self.o.cpo = c[0]; try { A.memo.ecrire('locbmw_cpo', c[0] ? '1' : '0'); } catch (e) {} self.dessinerSegments(); self.rendreResultat();
+        self.o.cpo = c[0]; try { A.memo.ecrire('locbmw_cpo', c[0] ? '1' : '0'); } catch (e) {} self.dessinerSegments(); self.dessinerPs(); self.rendreResultat();
       } }));
     });
     A.vider(this.segKm);
@@ -924,6 +939,27 @@
     });
     this.inKmAutre.hidden = !autre;
     if (autre && !this.inKmAutre.value) this.inKmAutre.value = A.fmtNombre(this.o.kmAn);
+  };
+  /* 51-26 Protect & Save : le choix paraît pour un certifié quand le programme le prévoit. */
+  VueLocation.prototype.dessinerPs = function () {
+    if (!this.elPs) return;
+    var prog = this.prog(), ps = prog && prog.protectSave;
+    var voir = !!(ps && (!ps.cpoSeulement || this.o.cpo));
+    this.elPs.hidden = !voir; if (!voir) return;
+    var cle = (ps.no || '') + '|' + ps.options.map(function (x) { return x.id; }).join(',');
+    if (this.selPs.dataset.cle !== cle) {
+      A.vider(this.selPs);
+      var self = this;
+      ps.options.forEach(function (x) { self.selPs.appendChild(h('option', { value: x.id, text: x.taux ? '− ' + pct(x.taux) + ' sur le taux' : 'Aucun ensemble (taux du programme)' })); });
+      this.selPs.dataset.cle = cle;
+    }
+    if (!ps.options.some(function (x) { return x.id === (this.o.ps || ''); }, this)) this.o.ps = '';
+    this.selPs.value = this.o.ps || '';
+    var opt = reductionPs(prog, this.o), ajdx = (this.rep && this.rep.aujourdhui) || ajd(), avant = ps.du && ajdx < ps.du;
+    A.vider(this.elPsAide);
+    if (avant) this.elPsAide.appendChild(h('div', { style: { color: 'var(--ambre)', fontWeight: '600' }, text: 'Pour les transactions soumises à compter du ' + dateFr(ps.du) + ' : avant cette date, laissez « Aucun ensemble ».' }));
+    this.elPsAide.appendChild(h('div', { text: opt ? opt.libelle + '. Taux jamais sous ' + pct(ps.plancher) + '.' : 'Réduction du taux si le client achète les produits de BMW FS. Certifié seulement.' }));
+    if (opt) this.elPsAide.appendChild(h('ul.lbm-cond', ps.conditions.map(function (c) { return h('li', { text: c }); })));
   };
   VueLocation.prototype.lireSaisies = function () {
     this.o.km = this.inKm.value; this.o.prix = this.inPrix.value; this.o.frais = this.inFrais.value; this.o.comptant = this.inComptant.value;
@@ -1627,6 +1663,7 @@
     return prog.termes.map(function (t) { return calculerTerme(prog, l, t, o); });
   };
   VueLocation.prototype.rendreResultat = function () {
+    this.dessinerPs();
     var self = this, prog = this.prog();
     this.rendreCout();
     A.vider(this.elResultat); this.elKpis.hidden = true;
@@ -1955,7 +1992,7 @@
       return { erreur: liste0.some(function (x) { return x.meme; }) ? 'Choisissez le neuf à comparer.'
         : 'Aucun BMW neuf comparable (' + nomSerie(l[1]) + ', ' + NOM_NIVEAU[nivU] + ') dans nos neufs ni au programme du mois de BMW : pas d\'offre pour ce véhicule.' };
     }
-    return construireOffre({ prog: prog, progs: d.progs, l: l, n: n, n2: this.neufCalcul(n), o0: Object.assign({}, this.o, { comptant: 0 }), oN: this.neufSaisie(n, 0), tx: taxePct(prog),
+    return construireOffre({ prog: prog, progs: d.progs, l: l, n: n, n2: this.neufCalcul(n), o0: Object.assign({}, this.o, { comptant: 0, ps: '' }), oN: this.neufSaisie(n, 0), tx: taxePct(prog),
       ajd0: (this.rep && this.rep.aujourdhui) || ajd(), vin: this.vinCourant, stock: (this.inv && this.inv.stock) || '' });
   };
   /** 21 nov. (Maxime : « ça doit être plus simple pour la publication des véhicules en location ») : l'offre d'un véhicule SANS
@@ -2512,7 +2549,7 @@
       ligne('TPS 5 % + TVQ 9,975 %', argent(r.taxes, 2)),
       ligne('Paiement par mois', argent(r.mensualite, 2), '.total')
     ]),
-      h('p', { text: 'Taux : ' + r.regle.libelle + ' (' + r.regle.code + ', bulletin ' + ((prog.bulletin || {}).no || '') + ', page ' + r.regle.page + ').' + (r.regle.aConfirmer ? ' ' + r.regle.aConfirmer : '') + (montants && r.regle.commission !== undefined ? ' Commission BMW FS au concessionnaire : ' + pct(r.regle.commission) + '.' : '') }),
+      h('p', { text: 'Taux : ' + r.regle.libelle + ' (' + r.regle.code + ', bulletin ' + ((prog.bulletin || {}).no || '') + ', page ' + r.regle.page + ').' + (r.ps ? ' Protect & Save (bulletin ' + ((prog.protectSave || {}).no || '') + ') : ' + pct(r.tauxAvantPs) + ' − ' + pct(r.ps.taux) + ' = ' + pct(r.taux) + ' — à saisir à la main dans Dealertrack.' : '') + (r.regle.aConfirmer ? ' ' + r.regle.aConfirmer : '') + (montants && r.regle.commission !== undefined ? ' Commission BMW FS au concessionnaire : ' + pct(r.regle.commission) + '.' : '') }),
       h('p', { text: 'Allocation : ' + kmTxt(r.allocation) + ' pour la durée ; ' + kmTxt(r.kmFin) + ' au retour (' + A.fmtNombre(prog.kmFinMax) + ' au plus). Les montants exacts sont ceux du contrat dans InfoBahn ou Dealertrack.' })
     ]);
     A.modale({ titre: libelleLigne(l) + ' — ' + r.terme + ' mois', corps: corps, proteger: false, boutons: [{ texte: 'Fermer' }] });

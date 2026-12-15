@@ -234,7 +234,7 @@
     }
     if (a.type === 'page_vehicules' || a.type === 'publier_page_d2c') {
       if (!AMX.pagesVehicules || !AMX.pagesVehicules.creer) return Promise.reject(new Error('Rechargez le site pour avoir les pages de véhicules.'));
-      if (a.type === 'page_vehicules') AMX.pagesVehicules.creer({ compagnie: a.compagnie, demande: a.demande || a.resume });
+      if (a.type === 'page_vehicules') AMX.pagesVehicules.creer({ compagnie: a.compagnie, demande: (a.demande || a.resume || '') + (a.prixPermis ? ' (avec les prix)' : '') });
       else AMX.pagesVehicules.publier({ compagnie: a.compagnie, id: a.id });
       return Promise.resolve();
     }

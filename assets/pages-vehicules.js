@@ -125,7 +125,7 @@
   };
   Vue.prototype.carteEinstein = function () {
     var self = this, d = this.rep;
-    var ta = h('textarea.saisie', { placeholder: 'Décrivez la page voulue. Ex. : « Une page avec nos Silverado 1500 neufs, du moins cher au plus cher, texte pour l\'hiver »' });
+    var ta = h('textarea.saisie', { placeholder: 'Décrivez la page voulue. Ex. : « Une page avec nos Silverado 1500 neufs, une bannière animée et une vidéo YouTube » · « mets les prix dans le texte » si vous voulez des montants' });
     var rep = h('div.pgv-ein-rep', { style: { display: 'none' } });
     var btn = h('button.btn.primaire', { type: 'button', text: 'Créer la page avec Einstein' });
     btn.onclick = function () {
@@ -175,7 +175,7 @@
     var inS = h('input.saisie', { value: (p && p.slug) || (br ? br.slug : ''), placeholder: 'se remplit avec le titre' });
     var inSe = h('input.saisie', { value: (p && p.slugEn) || (br ? br.slugEn : ''), placeholder: 'se remplit avec le titre anglais' });
     var contenu = JSON.parse(JSON.stringify((src && src.contenu) || { sections: [], faq: [] }));
-    contenu.sections = contenu.sections || []; contenu.faq = contenu.faq || [];
+    contenu.sections = contenu.sections || []; contenu.faq = contenu.faq || []; contenu.blocs = contenu.blocs || [];
     var zoneC = h('div.pgv-contenu');
     /* 15 déc. — page de promotion : la case « JE VEUX ÉCONOMISER » de chaque véhicule montre le rabais du constructeur lu sur sa fiche */
     var promo = JSON.parse(JSON.stringify((src && src.promo) || { actif: false, motif: 'employ', bandeau: '', bandeauEn: '', sous: '', sousEn: '', modeles: [], fin: '' }));
@@ -232,6 +232,24 @@
           h('button.btn.fantome', { type: 'button', text: 'Retirer cette question', onclick: function () { contenu.faq.splice(i, 1); dessinerContenu(); } })]));
       });
       zoneC.appendChild(h('button.btn', { type: 'button', text: '+ Question', onclick: function () { contenu.faq.push({ q: '', qEn: '', r: '', rEn: '' }); dessinerContenu(); } }));
+      /* 15 déc. : blocs libres (HTML, animations CSS, vidéo YouTube / Vimeo, galerie, bannière) — Einstein les écrit, on peut les retoucher */
+      contenu.blocs = contenu.blocs || [];
+      zoneC.appendChild(h('h3', { style: { margin: '14px 0 6px' }, text: 'Blocs libres (' + contenu.blocs.length + ')' }));
+      zoneC.appendChild(h('p', { style: { margin: '0 0 6px', fontSize: '13px', color: 'var(--encre-3)' }, text: 'Bannières, animations, vidéos, galeries… en HTML. Retirés au serveur : scripts, onclick, formulaires, vidéos autres que YouTube / Vimeo. Demandez-les plutôt à Einstein.' }));
+      contenu.blocs.forEach(function (x, i) {
+        var sel = h('select.saisie', [['haut', 'En haut (sous le titre)'], ['milieu', 'Au milieu (sous les véhicules)'], ['bas', 'En bas (après les questions)']].map(function (o) { return h('option', { value: o[0], text: o[1] }); }));
+        sel.value = x.position || 'milieu'; sel.addEventListener('change', function () { x.position = sel.value; });
+        var vue = h('iframe.pgv-apercu', { title: 'Aperçu du bloc', sandbox: '', style: { height: '220px' } });
+        function montrer() { vue.srcdoc = '<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@4.6.2/dist/css/bootstrap.min.css"><div class="container-fluid">' + (x.html || '') + '</div>'; }
+        var ta = champ(x, 'html', 'HTML (français)', true), taE = champ(x, 'htmlEn', 'HTML (anglais)', true);
+        [ta, taE].forEach(function (l) { var t = l.querySelector('textarea'); t.style.fontFamily = 'monospace'; t.style.minHeight = '120px'; t.addEventListener('input', montrer); });
+        montrer();
+        zoneC.appendChild(h('div.pgv-bloc', [
+          h('div.pgv-form', [champ(x, 'nom', 'Nom du bloc'), h('label', ['Place', sel]), ta, taE]),
+          h('div', { style: { fontSize: '13px', margin: '6px 0 2px' }, text: 'Aperçu (français)' }), vue,
+          h('button.btn.fantome', { type: 'button', text: 'Retirer ce bloc', onclick: function () { contenu.blocs.splice(i, 1); dessinerContenu(); } })]));
+      });
+      zoneC.appendChild(h('button.btn', { type: 'button', text: '+ Bloc libre', onclick: function () { contenu.blocs.push({ position: 'milieu', nom: '', html: '', htmlEn: '' }); dessinerContenu(); } }));
     }
     var sAuto = !p && !br, seAuto = !p && !br;
     inT.addEventListener('input', function () { if (sAuto) inS.value = slug(inT.value); });

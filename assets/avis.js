@@ -799,21 +799,30 @@
     var compte = h('span.compte');
     var majCompte = function () { compte.textContent = ta.value.length ? ta.value.length + ' / 4000' : ''; };
     ta.addEventListener('input', majCompte); majCompte();
+    // 15 déc. (Louis) : vos faits d'abord (ce qui s'est passé, ce que vous avez fait), puis « Suggérer un texte » → Einstein AI s'en sert.
+    var faits = h('textarea.avis-faits', { rows: 2, placeholder: 'Vos faits (facultatif) : ce qui s\'est passé, ce que vous avez fait ou offert… puis « Suggérer un texte ».' });
+    faits.style.cssText = 'width:100%;box-sizing:border-box;margin-bottom:6px;font-size:13px;min-height:44px';
+    var lesFaits = function () { return faits.value.trim(); };
     var occupe = function (b, oui, texteAttente) { b.disabled = oui; if (oui) { b.dataset.t = b.textContent; b.textContent = texteAttente; } else if (b.dataset.t) b.textContent = b.dataset.t; };
     var bSuggerer = h('button.btn.petit', { type: 'button', title: 'Un texte proposé selon la note, la langue de l\'avis et la fiche — à relire avant de publier', onclick: function (e) {
-      var b = e.currentTarget; occupe(b, true, 'Un instant…');
+      var b = e.currentTarget, f = lesFaits();
+      if (f) { bEinstein.click(); return; }   // avec des faits : c'est Einstein AI qui écrit (le texte type ne peut pas les intégrer)
+      occupe(b, true, 'Un instant…');
       AMX.post({ action: 'avisBrouillon', id: a.id, suggerer: true }).then(function (r) {
         AMX.verifier(r, 'Suggestion refusée');
         ta.value = r.suggestion || ''; majCompte(); ta.focus();
+        if (!(a.etoiles >= 4)) AMX.toast('Astuce : écrivez vos faits dans la case au-dessus, puis « Suggérer un texte » pour une réponse sur mesure.', 'info', 7000);
       }).catch(function (e) { AMX.toast(AMX.erreurTexte(e), 'erreur'); }).then(function () { occupe(b, false); });
     } }, 'Suggérer un texte');
     // 2 nov. : texte écrit par Einstein AI (langue de l'avis, prénom, détail de l'avis) — toujours à relire ici avant de publier.
     var bEinstein = h('button.btn.petit', { type: 'button', title: 'Einstein AI écrit une réponse à partir de l\'avis — à relire avant de publier', onclick: function (e) {
       var b = e.currentTarget; occupe(b, true, 'Einstein AI écrit…');
-      AMX.post({ action: 'avisBrouillon', id: a.id, suggerer: true, einstein: true }, { secours: false, delai: 90000 }).then(function (r) {
+      var f = lesFaits();
+      AMX.post({ action: 'avisBrouillon', id: a.id, suggerer: true, einstein: true, faits: f || undefined }, { secours: false, delai: 90000 }).then(function (r) {
         AMX.verifier(r, 'Einstein AI n\'a pas pu écrire');
         ta.value = r.suggestion || ''; majCompte(); ta.focus();
         if (r.einsteinErreur) AMX.toast('Einstein AI indisponible (' + r.einsteinErreur + ') : texte type proposé à la place.', 'attention', 9000);
+        else if (f && r.einstein === undefined) AMX.toast('Le script n\'est pas à jour : vos faits n\'ont pas été utilisés.', 'attention', 9000);
         else if (r.einstein === undefined) AMX.toast('Le script n\'est pas à jour : texte type proposé (déployez AvisPositifs.gs).', 'attention', 9000);
         else if (r.aVerifier) AMX.toast('Einstein AI : à relire avec soin — ' + r.aVerifier, 'attention', 9000);
       }).catch(function (e) { AMX.toast(AMX.erreurTexte(e), 'erreur'); }).then(function () { occupe(b, false); });
@@ -839,6 +848,7 @@
     return h('div.reponse-edit', [
       h('div.l', [a.reponse ? 'Modifier la réponse' : (a.brouillon ? 'Brouillon' : 'Répondre'), h('span.doux', { style: { fontWeight: 400, letterSpacing: 0, textTransform: 'none' } }, '— publiée sur la fiche Google « ' + a.fiche + ' »' + (nomRep !== a.fiche ? ', signée ' + nomRep : ''))]),
       (a.einstein === 'verifier' && !a.reponse) ? h('div.einstein-note', { text: 'Einstein AI n\'a pas publié de réponse automatique' + (a.einsteinRaison ? ' : ' + a.einsteinRaison : '') + '. Relisez la réponse proposée avant de la publier.' }) : null,
+      faits,
       ta,
       h('div.actions-ligne', [bEinstein, bSuggerer, bBrouillon, bPublier, compte])
     ]);

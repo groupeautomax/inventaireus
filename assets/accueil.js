@@ -145,7 +145,7 @@
 
   /* ------------------------------- La vue -------------------------------- */
   var EVENEMENTS = ['amx:profil', 'amx:accueil-depart', 'amx:eblock', 'amx:openlane', 'amx:demandes', 'amx:suggestions', 'amx:service', 'amx:inventaire',
-    'amx:ventes', 'amx:rdv', 'amx:texto', 'amx:avis', 'amx:neufs', 'amx:compagnie', 'amx:achatsAuto', 'amx:contrats', 'amx:evalDemandes', 'amx:offresGmf', 'amx:recherchesVehicule', 'amx:exportUS', 'amx:renouvellement'];   /* v131 : l'Accueil « À faire » suit aussi ces listes */
+    'amx:ventes', 'amx:rdv', 'amx:texto', 'amx:avis', 'amx:neufs', 'amx:compagnie', 'amx:achatsAuto', 'amx:contrats', 'amx:evalDemandes', 'amx:crmEchange', 'amx:offresGmf', 'amx:recherchesVehicule', 'amx:exportUS', 'amx:renouvellement'];   /* v131 : l'Accueil « À faire » suit aussi ces listes */
   function Accueil(conteneur, ctx) {
     injecterCss();
     var self = this;
@@ -338,6 +338,7 @@
     if (AMX.exportUS && AMX.exportUS.peutVoir() && voit('exportus') && (!AMX.voitOnglet || AMX.voitOnglet('inventaire', 'exportus'))) AMX.exportUS.charger().then(relancer, rien);   /* 2 déc. : loads d'exportation É.-U. */
     if (voit('outils') && AMX.voitEvaluations() && AMX.evaluations) AMX.evaluations.charger().then(relancer, rien);   /* 2 nov. : jamais pour un représentant */
     if ((voit('demandesEval') || voit('evalPortail')) && AMX.evalDemandes) AMX.evalDemandes.charger().then(relancer, rien);   /* 27 oct. : demandes d'évaluation ; 2 nov. : portail du représentant */
+    if (AMX.crmEchange && AMX.crmEchange.aRelire()) AMX.crmEchange.charger().then(relancer, rien);   /* 15 déc. : leads du site avec un échange (S319075179F) — aux 2 min au plus */
     if (voitImports()) chargerImports().then(relancer, rien);
     if (voit('rechercheVehicule') && AMX.rechercheVehicule) AMX.rechercheVehicule.charger().then(relancer, rien);
     if (AMX.renouvellement && (!AMX.voitOnglet || AMX.voitOnglet('relance', 'equite'))) AMX.renouvellement.charger(cie || '').then(relancer, rien);   /* 9 déc. : tâches de renouvellement (Équité) */
@@ -539,6 +540,12 @@
       if (dePr.length) out.push({ ton: 'vert', n: dePr.length, titre: 'Évaluations faites pour vos clients', detail: dePr.slice(0, 3).map(function (x) { return (x.client || x.vehicule || x.vin) + (x.valeur ? ' : ' + AMX.fmtArgent(x.valeur) : ''); }).join(' · ') + (dePr.length > 3 ? '…' : ''), href: lienRep(), ic: 'outils' });
       var deQ = AMX.evalDemandes.questionsPourMoi ? (AMX.evalDemandes.questionsPourMoi(cieE) || []) : [];   /* l'évaluateur attend une réponse du représentant */
       if (deQ.length) out.push({ ton: 'ambre', n: deQ.length, titre: 'Questions de l\'évaluateur sur vos demandes', detail: deQ.slice(0, 3).map(function (x) { return (x.vehicule || x.vin) + ' — ' + (x.evaluateurNom || ''); }).join(' · ') + (deQ.length > 3 ? '…' : ''), href: lienRep({ id: deQ[0].id }), ic: 'outils' });
+    }
+    /* 15 déc. (S319075179F) : leads du site qui mentionnent un échange — la direction confirme l'envoi du lien d'évaluation */
+    var crmE = AMX.crmEchange && AMX.crmEchange.peutVoir() ? AMX.crmEchange.enCache() : null;
+    if (crmE && crmE.echanges && crmE.echanges.length) {
+      var lE = crmE.echanges.filter(function (x) { return deCie(x.compagnie, cie); });
+      if (lE.length) out.push({ ton: 'ambre', n: lE.length, titre: 'Leads du site avec un échange : envoyer le lien d\'évaluation ?', detail: lE.slice(0, 3).map(function (x) { return (x.nom || 'client') + (x.echange ? ' — ' + x.echange : ''); }).join(' · ') + (lE.length > 3 ? '…' : ''), href: '#/accueil', clic: function () { AMX.crmEchange.ouvrir(); }, ic: 'voiture' });
     }
     // Neufs : RDR à compléter chez le constructeur
     var rdr = AMX.neufs && AMX.neufs.aFaireConstructeur ? AMX.neufs.aFaireConstructeur() : null;

@@ -2648,7 +2648,7 @@
     cote.appendChild(h('a.cote-marque', { href: '#/vente/lmb?page=actives', title: 'Location LMB' }, [h('img', { src: 'assets/logo.png', alt: 'Location LMB' })]));
     cote.appendChild(h('ul.cote-liste', [h('li.cote-tuile.actif.ouvert', [
       h('div.cote-ligne', [h('a.cote-titre', { href: '#/vente/lmb?page=actives' }, [h('span.ic', { html: ICONES.voiture || '' }), h('span', { text: 'Location LMB' })])]),
-      h('ul.cote-onglets', [lien('Locations actives', 'page=actives', v === 'actives'), lien('Résumé', 'page=resume', v === 'resume'), lien('Nouvelle location', 'geste=nouvelle'), lien('Contrats', 'geste=contrats'), lien('Réglages des contrats', 'geste=reglages')])
+      h('ul.cote-onglets', [lien('Locations actives', 'page=actives', v === 'actives'), lien('Résumé', 'page=resume', v === 'resume'), AMX.lmb && AMX.lmb.pdfDePhotos ? lien('Dossiers papier', 'page=dossiers', v === 'dossiers') : null, lien('Nouvelle location', 'geste=nouvelle'), lien('Contrats', 'geste=contrats'), lien('Réglages des contrats', 'geste=reglages')])
     ])]));
     cote.appendChild(h('div.cote-pied', [
       h('a.cote-palette', { href: AMX.sections.accueil ? '#/accueil' : '#/', text: '‹ Retour aux concessions' }),

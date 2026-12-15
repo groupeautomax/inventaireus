@@ -358,6 +358,7 @@
     setTimeout(function () { try { inRaison.focus(); } catch (e) {} }, 50);
     return Promise.resolve(true);
   };
+  AMX.lmb.Vue = Lmb; AMX.lmb.outils = { envoyer: envoyer, dateCourte: dateCourte };   /* 15 déc. : lmb-dossiers.js */
   Lmb.prototype.demonter = function () { this.detruit = true; if (this.selection && this.selection.actif()) this.selection.quitter(); };
   /* 3 déc. : gestes du menu de gauche de LMB (?geste=nouvelle|contrats|reglages) ; l'adresse revient à la page pour pouvoir recliquer. */
   Lmb.prototype.gesteDemande = function (g) {
@@ -451,7 +452,7 @@
   Lmb.prototype.rendre = function () {
     if (this.detruit || !this.rep) return;
     var self = this;
-    if (this.vue !== 'resume' && this.vue !== 'actives' && !this.sourceVue()) this.vue = 'actives';
+    if (this.vue !== 'resume' && this.vue !== 'actives' && !(this.vue === 'dossiers' && this.rendreDossiers) && !this.sourceVue()) this.vue = 'actives';
     this.rendreSous();
     AMX.vider(this.elVues);
     var bouton = function (cle, titre, n, erreur) {
@@ -460,6 +461,7 @@
     var nAct = this.actives().length;
     this.elVues.appendChild(bouton('actives', 'Locations actives', nAct));
     this.elVues.appendChild(bouton('resume', 'Résumé', null));
+    if (this.rendreDossiers) this.elVues.appendChild(bouton('dossiers', 'Dossiers papier', null));   /* 15 déc. : lmb-dossiers.js */
     var autres = h('select.saisie.lmb-autres', { 'aria-label': 'Autres onglets', onchange: function () { if (!autres.value) return; self.vue = autres.value; self.filtres = {}; self.explicites = {}; self.rendre(); } }, [h('option', { value: '', text: 'Autres onglets…' })].concat(this.sources().map(function (s) { return h('option', { value: s.cle, text: s.nom + (s.erreur ? ' (à partager)' : ' — ' + (s.lignes || []).length) }); })));
     autres.value = this.sourceVue() ? this.vue : '';
     this.elVues.appendChild(autres);
@@ -476,7 +478,7 @@
   Lmb.prototype.rafraichir = function () {
     if (!this.rep) return;
     if (!this.sourceVue() && this.selection && this.selection.actif()) this.selection.quitter();
-    if (this.vue === 'actives') this.rendreActives(); else if (this.vue === 'resume') this.rendreResume(); else this.rendreSource(this.sourceVue());
+    if (this.vue === 'actives') this.rendreActives(); else if (this.vue === 'resume') this.rendreResume(); else if (this.vue === 'dossiers') this.rendreDossiers(); else this.rendreSource(this.sourceVue());
   };
 
   /* ------------------------------------------------------------------------------- résumé */
@@ -1326,7 +1328,7 @@
     }
     var estMaitre = s.type === 'contrats';
     AMX.modale({ titre: titreLigne(s, l) || s.nom, corps: h('div', [h('p.doux', { style: { margin: '0 0 10px' }, text: s.base ? 'Inscrit dans ScanAutomax' : s.nom + ' · ' + (s.classeur || '') + ' › ' + s.onglet + ', ligne ' + l.r }), avis, note, blocC, dl]), large: true,
-      boutons: [{ texte: 'Fermer' }].concat(estMaitre || s.type === 'flotte' ? [{ texte: 'Dette', action: function () { self.dette(l); return true; } }] : [], [
+      boutons: [{ texte: 'Fermer' }].concat(estMaitre || s.type === 'flotte' ? [{ texte: 'Dette', action: function () { self.dette(l); return true; } }] : [], self.papiersDe && (s.type === 'flotte' || s.type === 'vendus') ? [{ texte: 'Papiers', action: function () { self.papiersDe(l); return true; } }] : [], [
         { texte: m ? 'Reprendre le suivi' : 'Ne plus suivre', action: function () { if (m) return self.masquer([l], false); self.masquer([l], true); return true; } }],
         s.base && !estMaitre ? [
           l.f.retour || l.f.retourTexte ? { texte: 'Rouvrir', action: function () { self.rouvrir(l); return true; } } : { texte: 'Véhicule revenu', action: function () { self.terminer(l); return true; } },

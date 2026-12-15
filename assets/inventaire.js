@@ -52,6 +52,20 @@
   // d'immatriculation avec l'échange — ni registre à attendre, ni arrivée : ces deux retards ne s'appliquent qu'aux achats.
   function estEchange(v) { return !!(AMX.provenance && AMX.provenance.estEchange(v)); }
   function enRetardRegistre(v) { return !estEchange(v) && !String(v.enregistrement || '').startsWith('oui') && AMX.joursDepuis(v.dateAjout) >= 10; }
+  /* 14 déc. 2026, Maxime : « stock de plus de 30 jours sans coûtant ou avec un bon de travail, il faut les éliminer … de
+     l'inventaire d'occasion ». Registre Detail, véhicule pas vendu, entré il y a plus de 30 jours, sans coût (vide ou 0) ou avec
+     un bon de travail ouvert (demande au service avec un # BT, pas annulée). Masqués de la liste par défaut, jamais supprimés :
+     « Afficher » les remet, et la recherche les trouve toujours. */
+  function coutVide(v) { var c = String(v.cout === null || v.cout === undefined ? '' : v.cout).replace(/[\s$]/g, '').replace(',', '.'); return !c || !(Number(c) > 0); }
+  function btOuvert(v) {
+    var d = AMX.demandes && AMX.demandes.parVin ? AMX.demandes.parVin(v.vin, v.compagnie) : null;
+    return !!(d && d.btNo && d.etat !== 'annulee');
+  }
+  function aEliminer(v) {
+    if (v.statut === 'arrive' || v.statut === 'comptabilise') return false;
+    var j = AMX.joursDepuis(v.dateAjout);
+    return j !== null && j !== undefined && !isNaN(j) && j > 30 && (coutVide(v) || btOuvert(v));
+  }
   function enRetardAchat(v) { return !estEchange(v) && (v.statut === 'achete' || v.statut === 'transitqc') && AMX.joursDepuis(v.dateAjout) >= 7; }
   function textesRecherche(v) { return [v.vin, v.modele, v.stock, v.origine, estEchange(v) ? 'échange' : 'achat']; }
   function filtreProvenance(v, voulu) { return voulu === 'Échange' ? estEchange(v) : !estEchange(v); }
@@ -952,6 +966,11 @@
     else if (f.rappel === 'inconnu') l = l.filter(function (v) { return !v.rappel; });
     if (f.importateur) l = l.filter(function (v) { return v.importateur === f.importateur; });
     if (f.registre) l = l.filter(function (v) { return registreDe(v) === f.registre; });
+    if (cfg.feuille === 'DETAIL' && !f.voirVieux) {
+      var avant = l.length;
+      l = l.filter(function (v) { return !aEliminer(v); });
+      if (!sauf) this.nMasquesVieux = avant - l.length;
+    } else if (!sauf) this.nMasquesVieux = 0;
     if (f.recherche) {
       var mots = AMX.motsCherches(f.recherche);
       l = l.filter(function (v) { return AMX.correspond(textesRecherche(v), mots); });
@@ -968,7 +987,19 @@
     this.rendreKpis(liste);
     this.rendreOutils(liste);
     this.rendreListe(liste);
+    this.rendreMasquesVieux();
     this.rendrePanneau();
+  };
+  /* 14 déc. : la ligne « n véhicules masqués : plus de 30 jours sans coûtant ou avec un bon de travail — Afficher ». */
+  Registre.prototype.rendreMasquesVieux = function () {
+    var self = this, f = this.filtres, n = this.nMasquesVieux || 0;
+    if (!this.elListe || this.cfg.feuille !== 'DETAIL' || (f.recherche && f.recherche.trim())) return;
+    if (!n && !f.voirVieux) return;
+    var b = h('div.inv-masques-vieux', { style: { margin: '0 0 10px 0', padding: '8px 12px', borderRadius: '10px', background: f.voirVieux ? '#FFF4E0' : '#EEF1F4', fontSize: '14px', display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' } }, [
+      h('span', { text: f.voirVieux ? 'Les véhicules de plus de 30 jours sans coûtant ou avec un bon de travail sont affichés.'
+        : n + ' véhicule' + (n > 1 ? 's' : '') + ' masqué' + (n > 1 ? 's' : '') + ' : plus de 30 jours sans coûtant ou avec un bon de travail.' }),
+      h('button.btn.petit.fantome', { type: 'button', text: f.voirVieux ? 'Les masquer' : 'Afficher', onclick: function () { f.voirVieux = !f.voirVieux; self.rendre(); } })]);
+    this.elListe.insertBefore(b, this.elListe.firstChild);
   };
 
   Registre.prototype.rendreKpis = function (liste) {

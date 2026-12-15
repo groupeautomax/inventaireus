@@ -713,7 +713,18 @@
         if (valEv && v > valEv && !zInt.valeur()) { zInt.exiger(); return false; }
         return montantPlausible(v, valEv).then(function (oui) {
           if (!oui) { inVal.focus(); inVal.select(); return false; }
-          return action(x.id, 'confirmer', { valeur: v, note: inNote.value, intention: valEv && v > valEv ? zInt.valeur() : '' }).then(function (r) { AMX.toast(r.message || 'Montant confirmé', 'ok', 6000); }).catch(function (e) { erreur(e); return false; });
+          /* 15 déc. (SDBDBC18777, Marc-André : « confirmation lente, pas sûr que le prix est parti ») : la fenêtre se ferme tout de
+             suite ; un avis reste affiché pendant l'envoi, puis dit à qui le montant est parti et comment (texto ou courriel).
+             En cas d'échec : un avis rouge et « Réessayer » rouvre la fenêtre. Rien n'est renvoyé tout seul (pas de double texto). */
+          var enCoursT = AMX.toast('Envoi du montant de ' + argent(v) + ' à ' + (x.demandeParNom || 'le représentant') + '…', 'attention', 60000);
+          action(x.id, 'confirmer', { valeur: v, note: inNote.value, intention: valEv && v > valEv ? zInt.valeur() : '' }).then(function (r) {
+            if (enCoursT) enCoursT.remove();
+            AMX.toast('✓ ' + (r.message || 'Montant confirmé'), 'ok', 12000);
+          }, function (e) {
+            if (enCoursT) enCoursT.remove();
+            AMX.toast('Le montant n\'est PAS parti : ' + ((e && e.message) || 'erreur'), 'erreur', 20000, { texte: 'Réessayer', action: function () { confirmerMontant(x); } });
+          });
+          return true;
         });
       } }] });
     setTimeout(function () { inVal.focus(); inVal.select(); }, 60);

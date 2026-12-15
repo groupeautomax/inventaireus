@@ -881,8 +881,25 @@
     if (!el) return;
     AMX.vider(el);
     if (!id || !AMX.evalDemandes) return;
+    /* 15 déc. (vitesse, lien d'un texto ou d'un courriel) : pendant que le serveur répond (≈ 4 s), la demande s'affiche déjà
+       depuis la copie de la liste gardée sur l'appareil — en lecture seule (aucun bouton, aucune prise) et marquée « mise à jour… ». */
+    var serveurLu = false;
+    var surCopie = function () {
+      if (serveurLu || self.demandeId !== id || !AMX.evalDemandes.une) return;
+      var c = AMX.evalDemandes.une(id); if (!c) return;
+      AMX.vider(el);
+      el.appendChild(h('div.eval-demande.' + (c.etat || ''), [
+        h('span.badge.sans-point.gris', { text: 'Mise à jour…' }),
+        h('span.eval-demande-txt', { text: ['Demande de ' + (c.demandeParNom || '—'), c.client || '', c.km ? AMX.fmtNombre(Number(c.km)) + ' km' : ''].filter(Boolean).join(' · ') }),
+        c.note ? h('span.eval-demande-note', { text: '« ' + c.note + ' »' }) : null
+      ]));
+    };
+    document.addEventListener('amx:evalDemandes', surCopie);
+    surCopie();
     AMX.evalDemandes.charger(false).then(function () {
+      serveurLu = true; document.removeEventListener('amx:evalDemandes', surCopie);
       var x = AMX.evalDemandes.une(id);
+      if (!x && self.demandeId === id) AMX.vider(el);   /* la copie l'avait, le serveur non : on n'affiche pas une demande périmée */
       if (!x || self.demandeId !== id) return;
       self.demande = x;
       var dessiner = function (x) {
@@ -943,7 +960,7 @@
         self.surDemandes = function () { var y = self.demandeId && AMX.evalDemandes.une(self.demandeId); if (y && self.dessinerDemande && self.elDemande && self.elDemande.isConnected) self.dessinerDemande(y); };
         document.addEventListener('amx:evalDemandes', self.surDemandes);
       }
-    }).catch(function () {});
+    }).catch(function () { serveurLu = true; document.removeEventListener('amx:evalDemandes', surCopie); });
   };
 
   /* l'adresse garde la demande tant qu'on est sur son véhicule (un rechargement remontre le bandeau) */

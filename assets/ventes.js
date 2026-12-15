@@ -355,6 +355,30 @@
   /* 23 nov. (vitesse) : la lecture du livre (?ventes=1) ne relit plus le livre externe de la comptabilité en bloquant la réponse
      (30-60 s toutes les 10 min). Quand le serveur dit relu.perime, on lui demande ?ventesRelire=1 en arrière-plan (au plus une
      fois par 3 min par concession), puis on recharge le mois affiché si la relecture a bien eu lieu. */
+  /* 15 déc. (vitesse) : le récapitulatif est préparé d'avance. Le serveur le calcule par concession et par type, et le jette dès
+     qu'une vente change : la première ouverture prenait 14 s. Pour qui l'ouvre à l'occasion (dans les 30 derniers jours, sur cet
+     appareil), il est lu en arrière-plan pendant que la liste est affichée, un à la fois, au plus aux 15 min ; la page montre
+     ensuite cette copie tout de suite et le serveur la remplace. */
+  var RECAP_PRE = {}, recapPreEnVol = false, RECAP_PRE_MS = 15 * 60000;
+  function preparerRecap(cie, annee, types, flotteNeuf) {
+    var vu = Number(AMX.memo.lire('ventes_recap_vu', 0)) || 0;
+    if (recapPreEnVol || document.hidden || Date.now() - vu > 30 * 86400000) return;
+    var qui = AMX.session.courriel, file = types.slice(), fini = function () { recapPreEnVol = false; };
+    recapPreEnVol = true;
+    var suivant = function () {
+      var type = file.shift();
+      if (!type || document.hidden || AMX.session.courriel !== qui) return fini();
+      var flotte = type === 'neuf' ? choixFlotte(flotteNeuf) : '', cle = cleDe(cie, annee) + '|' + type + (flotte ? '|' + flotte : '');
+      if (RECAP_PRE[cle] && Date.now() - RECAP_PRE[cle] < RECAP_PRE_MS) return suivant();
+      AMX.ventes.copieRecap(cie, annee, type, flotte).catch(function () { return null; }).then(function (o) {
+        if (o && Date.now() - o.quand < RECAP_PRE_MS) return suivant();
+        RECAP_PRE[cle] = Date.now();
+        var params = { ventesRecap: 1 }; if (cie) params.compagnie = cie; params.annee = annee; params.type = type; if (flotte) params.flotte = flotte;
+        AMX.get(params, { gz: true, copie: cleCopie('ventes_recap_', cle), secours: false, essais: 1, delai: 60000, discret: true }).then(suivant, fini);
+      });
+    };
+    setTimeout(suivant, 4000);
+  }
   var FOND_MIN_MS = 3 * 60000;
   function relireFond(cie, mois) {
     var quand = cache.fond[cie] || 0;
@@ -806,7 +830,7 @@
       if (!cache.autres[cle]) this.attente();   /* 1er nov. : plus la liste du mois quitté sous l'étiquette du nouveau mois */
       AMX.ventes.copie(cie, mois).then(function (o) { if (o && o.donnees && cache.vue === cle && (!cache.rep || cache.cle !== cle)) { try { verifier(o.donnees); cache.rep = o.donnees; cache.cle = cle; cache.quand = 0; cache.copieLe = o.quand; self.rendre(); } catch (e) {} } }).catch(function () {});
     }
-    AMX.ventes.charger(cie, mois, force).then(function () { if (cache.vue !== cle) return; self.rendre(); if (force === true) AMX.toast('Livre des ventes mis à jour', 'ok'); }, function (e) {
+    AMX.ventes.charger(cie, mois, force).then(function () { if (cache.vue !== cle) return; self.rendre(); preparerRecap(cie, self.annee, [['neuf', 'wholesale'].indexOf(self.filtres.type) >= 0 ? self.filtres.type : 'usage'], self.filtres.flotte); if (force === true) AMX.toast('Livre des ventes mis à jour', 'ok'); }, function (e) {
       if (cache.vue !== cle) return;
       var msg = AMX.erreurTexte(e);
       self.elSous.textContent = /route|absent|inconnue|pas à jour/i.test(msg) ? 'Route absente — redéployez le script (Vente.gs).' : msg;
@@ -2020,12 +2044,13 @@
     if (this.filtres.type === 'rachat' || this.filtres.type === 'tous') this.filtres.type = 'usage';   /* 9 nov. : le récapitulatif n'a pas d'onglet Rachat de bail (ni Tout le mois, 5 déc.) */
     var self = this, cie = this.compagnie, annee = this.annee, type = this.filtres.type, flotte = type === 'neuf' ? choixFlotte(this.filtres.flotte) : '', cle = cleDe(cie, annee) + (type ? '|' + type : '') + (flotte ? '|' + flotte : '');
     cacheRecap.vue = cle;
+    AMX.memo.ecrire('ventes_recap_vu', Date.now());
     if (cacheRecap.rep && cacheRecap.cle === cle && !this.elVueRecap.firstChild) this.rendreRecap();   /* 15 déc. (vitesse) : déjà en mémoire → affiché tout de suite */
     if (!cacheRecap.rep || cacheRecap.cle !== cle) {
       AMX.vider(this.elVueRecap); this.elVueRecap.appendChild(AMX.chargeur('Récapitulatif des ventes'));
       AMX.ventes.copieRecap(cie, annee, type, flotte).then(function (o) { if (o && o.donnees && cacheRecap.vue === cle && (!cacheRecap.rep || cacheRecap.cle !== cle)) { try { verifierRecap(o.donnees); cacheRecap.rep = o.donnees; cacheRecap.cle = cle; cacheRecap.quand = 0; cacheRecap.copieLe = o.quand; self.rendreRecap(); } catch (e) {} } }).catch(function () {});
     }
-    AMX.ventes.recap(cie, annee, force, type, flotte).then(function () { if (cacheRecap.vue !== cle) return; self.rendreCies(); self.rendreRecap(); if (force === true) AMX.toast('Récapitulatif mis à jour', 'ok'); }, function (e) {
+    AMX.ventes.recap(cie, annee, force, type, flotte).then(function () { if (cacheRecap.vue !== cle) return; self.rendreCies(); self.rendreRecap(); preparerRecap(cie, annee, ['neuf', 'usage', 'wholesale'].filter(function (t) { return t !== type; })); if (force === true) AMX.toast('Récapitulatif mis à jour', 'ok'); }, function (e) {
       if (cacheRecap.vue !== cle) return;
       var msg = AMX.erreurTexte(e);
       self.elSous.textContent = /route|absent|inconnue|pas à jour/i.test(msg) ? 'Route absente — redéployez le script (Vente.gs).' : msg;

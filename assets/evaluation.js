@@ -4453,6 +4453,9 @@
       self.rendreSauvegarde();
       self.etat('Enregistrée (' + quand + ')');
       AMX.toast('Évaluation enregistrée (NIV ' + vin + ')', 'ok');
+      /* 15 déc. (vitesse) : la copie gardée sur l'appareil est refaite avec ce qui vient d'être enregistré — sinon, à la prochaine
+         ouverture, l'ancienne version s'affichait quelques secondes avant la bonne. */
+      setTimeout(function () { if (AMX.session.courriel) AMX.get({ evalVin: vin }, { discret: true, secours: false, essais: 1 }).then(function (c) { if (c && c.trouve && AMX.cacheLocal && AMX.cacheLocal.ecrireGz && AMX.session.courriel) AMX.cacheLocal.ecrireGz('evalVin_' + vin, c); }, function () {}); }, 1500);
       // Alerte aux directeurs (Notif.gs, 6 oct.) : ce NIV a été évalué dans une autre concession il y a moins de 30 jours.
       if (d.alerte && d.alerte.ok) {
         var n = (d.alerte.destinataires || []).length;

@@ -2106,7 +2106,13 @@
         if (q && !(A.correspond ? A.correspond([String(c.nom || ''), String(c.stock || ''), String(c.vin || ''), String(c.annee || ''), String(c.modele || ''), String(c.version || '')], q) : (c.nom + ' ' + c.stock + ' ' + c.vin).toLowerCase().indexOf(q.toLowerCase()) >= 0)) return;
         n++;
         var ph = h('div.lbm-ofl-photo'); if (c.photo) ph.appendChild(h('img', { src: c.photo, alt: '', loading: 'lazy' })); else ph.innerHTML = ICONE_AUTO();
-        var txt = [h('div.lbm-veh-titre', { text: c.nom || c.vin }),
+        var ckC = null;
+        if (r.offre) {
+          ckC = h('input', { type: 'checkbox', title: 'Cocher pour ajouter plusieurs véhicules d\'un coup', 'aria-label': 'Choisir ce véhicule', style: { marginRight: '8px', verticalAlign: 'middle' } });
+          ckC.checked = !!self.candSel[c.vin];
+          ckC.addEventListener('change', function () { if (ckC.checked) self.candSel[c.vin] = true; else delete self.candSel[c.vin]; majSel(); });
+        }
+        var txt = [h('div.lbm-veh-titre', [ckC, h('span', { text: c.nom || c.vin })]),
           h('div.lbm-veh-sous', { text: [c.stock ? '# stock ' + c.stock : '', kmTxt(c.km), argent(c.prix, 0) + ' sur le site', (c.jours !== null && c.jours !== undefined) ? c.jours + ' j en stock' : ''].filter(Boolean).join(' · ') })];
         var actions = [];
         if (r.offre) {
@@ -2115,7 +2121,7 @@
           txt.push(h('div.lbm-veh-sous', { text: 'Version : ' + String(x.titre || '').replace(/^\d{4} BMW /, '') + ' · neuf comparé : ' + x.neuf.titre + (x.neuf.source === 'manufacturier' ? ' (manufacturier)' : '') }));
           actions.push(h('button.btn.petit.primaire', { type: 'button', text: 'Ajouter', disabled: plein, title: plein ? (d.max || 12) + ' offres au plus sur la page' : 'Mettre cette offre sur la page du site', onclick: function (e) {
             var b = e.currentTarget; b.disabled = true; b.textContent = 'Ajout…';
-            self.envoyerOffre(x).then(function (rr) { A.toast(self.messageAjout(rr), 'ok'); return self.chargerOffres(true); }).then(redessiner)
+            self.envoyerOffre(x).then(function (rr) { A.toast(self.messageAjout(rr), 'ok'); return self.chargerOffres(true); }).then(function () { redessiner(); return self.apresAjoutD2c([c.vin], redessiner); })
               .catch(function (er) { b.disabled = false; b.textContent = 'Ajouter'; A.toast(A.erreurTexte(er), 'erreur'); });
           } }));
           actions.push(h('button.btn.petit.fantome', { type: 'button', text: 'Ajuster', title: 'Ouvrir ce véhicule dans le calculateur (autre version, autre neuf, km par année…)', onclick: function () { m.fermer(); self.preparerOffre(c); } }));
@@ -2128,8 +2134,51 @@
       });
       if (!n) lst.appendChild(h('p.lbm-vide', { text: 'Aucun véhicule ne répond à « ' + q + ' ».' }));
     };
+    /* 14 déc. (soir), Maxime : « je veux sélectionner plusieurs véhicules en même temps pour calculer la location et les ajouter à la
+       page ». Chaque offre est déjà calculée ; « Ajouter la sélection » les ajoute l'une après l'autre, puis envoie le paiement dans le
+       titre et la description de leurs fiches D2C (extension 3.4). */
+    if (!this.candSel) this.candSel = {};
+    var restant = Math.max(0, (d.max || 12) - (d.offres || []).length);
+    var possibles = lignes.filter(function (li) { return !!li.r.offre; });
+    var bSelTout = h('button.btn.petit.fantome', { type: 'button' }), bSelAj = h('button.btn.petit.primaire', { type: 'button' });
+    var majSel = function () {
+      var n = possibles.filter(function (li) { return self.candSel[li.c.vin]; }).length;
+      bSelAj.textContent = 'Ajouter la sélection (' + n + ')' + (extD2cOk() ? ' + D2C' : '');
+      bSelAj.disabled = !n || n > restant || !!self.candOccupe;
+      bSelAj.title = n > restant ? 'La page a de la place pour ' + restant + ' offre' + (restant > 1 ? 's' : '') + ' de plus' : 'Ajoute les offres cochées à la page, puis met le paiement dans le titre et la description de leurs fiches D2C';
+      bSelTout.textContent = n && n === Math.min(possibles.length, restant) ? 'Tout décocher' : 'Tout cocher';
+      bSelTout.disabled = !possibles.length || !restant || !!self.candOccupe;
+    };
+    bSelTout.addEventListener('click', function () {
+      var n = possibles.filter(function (li) { return self.candSel[li.c.vin]; }).length;
+      if (n && n === Math.min(possibles.length, restant)) self.candSel = {};
+      else { self.candSel = {}; possibles.slice(0, restant).forEach(function (li) { self.candSel[li.c.vin] = true; }); }
+      dessiner(); majSel();
+    });
+    bSelAj.addEventListener('click', function () {
+      var choisis = possibles.filter(function (li) { return self.candSel[li.c.vin]; });
+      if (!choisis.length || choisis.length > restant) return;
+      self.candOccupe = true; majSel();
+      var faits = [], echecs = [], i = 0;
+      var suivant = function () {
+        if (i >= choisis.length) return Promise.resolve();
+        var li = choisis[i++];
+        bSelAj.textContent = 'Ajout ' + i + ' / ' + choisis.length + '…';
+        return self.envoyerOffre(li.r.offre).then(function () { faits.push(li.c.vin); delete self.candSel[li.c.vin]; },
+          function (er) { echecs.push((li.c.stock ? '# ' + li.c.stock : li.c.vin) + ' : ' + A.erreurTexte(er)); }).then(suivant);
+      };
+      suivant().then(function () {
+        self.candOccupe = false;
+        var pl = faits.length > 1 ? 's' : '';
+        A.toast(faits.length + ' offre' + pl + ' ajoutée' + pl + ' à la page' + (echecs.length ? ' ; ' + echecs.length + ' en erreur (' + echecs[0] + ').' : '.'), echecs.length ? 'attention' : 'ok');
+        return self.chargerOffres(true);
+      }).then(function () { redessiner(); return self.apresAjoutD2c(faits, redessiner); })
+        .catch(function (er) { self.candOccupe = false; majSel(); A.toast(A.erreurTexte(er), 'erreur'); });
+    });
+    if (possibles.length) sec.appendChild(h('div.lbm-ofl-boutons', [bSelTout, bSelAj,
+      h('span.doux', { text: restant ? 'Place pour ' + restant + ' offre' + (restant > 1 ? 's' : '') + ' de plus sur la page.' : 'La page est pleine.' })]));
     rech.addEventListener('input', dessiner);
-    sec.appendChild(rech); sec.appendChild(lst); dessiner();
+    sec.appendChild(rech); sec.appendChild(lst); dessiner(); majSel();
     return sec;
   };
   /* ======================= Fiches D2C (14 déc. 2026) — extension « Automax ← Imports » 3.4 et plus =======================
@@ -2271,6 +2320,13 @@
       window.addEventListener('message', ecoute);
       window.postMessage({ type: 'amx:d2cLocation', id: id, concession: 'BMW Sherbrooke', items: items }, location.origin);
     });
+  };
+  /** 14 déc. (soir) : les offres qu'on vient d'ajouter vont aussi dans leurs fiches D2C (titre + paragraphe FR/EN). */
+  VueLocation.prototype.apresAjoutD2c = function (vins, apres) {
+    if (!vins || !vins.length) return Promise.resolve();
+    if (!extD2cOk()) { A.toast('Pour mettre le paiement dans le titre et la description des fiches D2C, il faut l\'extension Chrome « Automax ← Imports » 3.4 : les offres restent cochées dans « Fiches D2C ».', 'attention'); return Promise.resolve(); }
+    var l = ((this.offres && this.offres.offres) || []).filter(function (o) { return vins.indexOf(o.vin) >= 0 && !!textesD2c(o); });
+    return l.length ? this.envoyerD2c(l, false, apres, null) : Promise.resolve();
   };
   VueLocation.prototype.ouvrirOffres = function () {
     var self = this, corps = h('div.lbm-ofl');

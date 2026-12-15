@@ -216,7 +216,8 @@
     f._mois = undefined; f._moisSource = '';
     if (typeof f.cout === 'number' && f.cout > 0) { f._mois = f.cout; f._moisSource = 'classeur'; }
     else if (m && typeof m.paiement === 'number' && m.paiement > 0) { f._mois = m.paiement; f._moisSource = 'contrat'; }
-    else if (f._actif && c) { f._mois = MOIS_DEFAUT; f._moisSource = 'defaut'; }
+    else if (f._actif && c && !/\bjfk\b/i.test(f.loueAAvant || '')) {   /* 16 déc. : une location passée de JFK à Ste-Marie reste sans montant par défaut (règle du 3 déc.) */
+       f._mois = MOIS_DEFAUT; f._moisSource = 'defaut'; }
   }
   function preparer(rep) {
     var auj = aujourdhui(), idxV = indexVendus(rep), idxC = indexContrats(rep), masques = cache.masques || {};
@@ -290,10 +291,11 @@
     this.btnOuvrir = h('button.btn', { type: 'button', text: 'Ouvrir le classeur', onclick: function () { var s = self.sourceVue() || (self.rep && self.rep.sources[0]); if (s && s.lien) window.open(s.lien, '_blank', 'noopener'); } });
     this.btnContrats = h('button.btn', { type: 'button', text: 'Contrats', onclick: function () { self.contrats(); } });
     this.btnReglages = h('button.btn', { type: 'button', text: 'Réglages des contrats', onclick: function () { self.reglages(); } });
+    this.btnChanger = h('button.btn', { type: 'button', text: 'Changer un client partout', title: 'Passer toutes les locations d\'un client au nom d\'un autre, avec une note', onclick: function () { self.changerClient(); } });
     this.elSous = h('p');
     conteneur.appendChild(h('div.entete-page', [
       h('div', [h('h1', 'Location LMB'), this.elSous]),
-      h('div.actions', AMX.actionsEntete([this.btnRafraichir, this.btnExport, this.btnSources, this.btnOuvrir, this.btnReglages, this.btnContrats, this.btnNouvelle], [this.btnContrats, this.btnNouvelle]))
+      h('div.actions', AMX.actionsEntete([this.btnRafraichir, this.btnExport, this.btnSources, this.btnOuvrir, this.btnReglages, this.btnChanger, this.btnContrats, this.btnNouvelle], [this.btnContrats, this.btnNouvelle]))
     ]));
     this.elVues = h('div.lmb-vues');
     this.inRecherche = h('input.saisie.recherche', { type: 'search', placeholder: 'Chercher : stock, NIV, client, plaque, modèle, montant…', autocomplete: 'off', 'aria-label': 'Chercher dans LMB' });
@@ -865,6 +867,37 @@
       boutons: [{ texte: 'Annuler' }, { texte: 'Supprimer la location', classe: 'danger', action: function () {
         if (!raison.value.trim()) { AMX.toast('Écrivez pourquoi.', 'erreur'); return false; }
         return envoyer({ op: 'supprimer', id: l.f.baseId, raison: raison.value.trim() }).then(function () { AMX.toast((l.f.stock || 'Location') + ' supprimée', 'ok'); self.charger(true); return true; }, function (e) { AMX.toast(AMX.erreurTexte(e), 'erreur'); return false; });
+      } }] });
+  };
+  /* 16 déc. (S015753BE87, Marie-Émilie) : toutes les locations d'un client (en cours et terminées) passent au nom d'un autre, avec une
+     note. Les contrats déjà faits ne changent pas. */
+  Lmb.prototype.changerClient = function () {
+    var self = this, lignes = [], par = {}, noms = {};
+    this.sources('flotte').forEach(function (s) { if (s.base) (s.lignes || []).forEach(function (l) { if (l.f.baseId && l.f.loueA) lignes.push(l); }); });
+    if (!lignes.length) { AMX.toast('Aucune location à changer.', 'attention'); return; }
+    Object.keys(AMX.COMPAGNIES_TOUTES || {}).forEach(function (k) { noms[nomCie(k)] = true; });
+    lignes.forEach(function (l) { var n = String(l.f.loueA).replace(/\s+/g, ' ').trim(), k = AMX.texteCherche(n); (par[k] = par[k] || { nom: n, l: [] }).l.push(l); noms[n] = true; });
+    var cles = Object.keys(par).sort(function (a, b) { return par[a].nom.localeCompare(par[b].nom, 'fr'); });
+    var de = h('select.saisie', [h('option', { value: '', text: 'Choisir…' })].concat(cles.map(function (k) { return h('option', { value: k, text: par[k].nom + ' (' + par[k].l.length + ')' }); })));
+    var vers = h('input.saisie', { type: 'text', list: 'lmb-clients-changer', maxlength: '80', autocomplete: 'off' }), note = h('input.saisie', { type: 'text', maxlength: '60', autocomplete: 'off' }), zone = h('div'), envoi = false;
+    var dl = h('datalist', { id: 'lmb-clients-changer' }, Object.keys(noms).filter(Boolean).sort().map(function (n) { return h('option', { value: n }); }));
+    de.addEventListener('change', function () {
+      AMX.vider(zone); var g = par[de.value]; if (!g) return;
+      note.value = g.nom.slice(0, 60);
+      var finies = g.l.filter(function (l) { return l.f.retour || l.f.retourTexte; }).length;
+      zone.appendChild(h('p', [h('b', { text: pluriel(g.l.length, 'location') }), finies ? ' dont ' + pluriel(finies, 'terminée') : '']));
+      zone.appendChild(h('p.doux', { text: g.l.map(function (l) { return l.f.stock || cleNiv(l.f.vin).slice(-6); }).join(', ') }));
+    });
+    AMX.modale({ titre: 'Changer un client partout', corps: h('div', [
+      h('label.champ', [h('span', { text: 'Locations au nom de' }), de]), h('label.champ', [h('span', { text: 'Nouveau nom' }), vers]), h('label.champ', [h('span', { text: 'Note à ajouter' }), note]), dl, zone,
+      h('p.doux', { text: 'Les montants ne changent pas. Les contrats déjà envoyés ou signés gardent l\'ancien nom : refaites le contrat au besoin.' })]),
+      boutons: [{ texte: 'Annuler' }, { texte: 'Changer le nom', classe: 'primaire', action: function () {
+        var g = par[de.value], nom = vers.value.replace(/\s+/g, ' ').trim(); if (envoi) return false;
+        if (!g || !nom) { AMX.toast(g ? 'Inscrivez le nouveau nom.' : 'Choisissez le client à changer.', 'erreur'); return false; }
+        envoi = true;
+        return envoyer({ op: 'changerClient', ids: g.l.map(function (l) { return l.f.baseId; }), client: nom, note: note.value.trim() }).then(function (r) {
+          AMX.toast(pluriel(r.changees || 0, 'location') + ' au nom de ' + nom, 'ok'); self.charger(true); return true;
+        }, function (e) { envoi = false; AMX.toast(AMX.erreurTexte(e), 'erreur'); return false; });
       } }] });
   };
   Lmb.prototype.rouvrir = function (l) {

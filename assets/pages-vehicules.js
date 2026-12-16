@@ -218,7 +218,8 @@
     return h('div.pgv-carte', [
       h('div', { style: { display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' } }, [h('h3', { text: p.titre }), etat, h('span.pgv-puce', p.id)]),
       h('div.s', { text: p.montres + ' véhicule' + (p.montres > 1 ? 's' : '') + ' sur la page' + (manquent.length ? ' · ' + manquent.length + ' plus montré' + (manquent.length > 1 ? 's' : '') + ' (vendu ou plus sur le site)' : '') }),
-      p.adresse ? h('div.s', [h('a', { href: p.adresse, target: '_blank', rel: 'noopener', text: p.adresse })]) : null,
+      p.adresse ? h('div.s', [el.installe ? 'En ligne : ' : 'Adresse prévue : ', h('a', { href: p.adresse, target: '_blank', rel: 'noopener', text: p.adresse })]) : null,
+      h('div.s', { style: { fontWeight: 'bold' }, text: (p.menu && p.menu.nom) ? 'Menu du site : sous « ' + p.menu.nom + ' »' + (el.installe ? '' : ' (ajouté à la publication)') : 'Menu du site : pas dans le menu — on y arrive par Google, une publicité ou un lien. « Modifier » pour la placer.' }),
       p.stats ? h('div.s', { style: { fontWeight: 'bold' }, text: p.stats.vues + ' vues · ' + p.stats.visiteurs + ' visiteurs · ' + p.stats.demandes + ' demande' + (p.stats.demandes > 1 ? 's' : '') + ' (30 jours, Google Analytics)' }) : (el.installe ? h('div.s', { text: 'Pas encore de visites mesurées (Google Analytics, 30 jours).' }) : null),
       h('div.b', [
         h('button.btn' + (p.modele ? '.primaire' : '.fantome'), { type: 'button', text: p.modele ? '★ Page modèle' : '☆ Faire une page modèle', title: 'Einstein s\'inspire des pages modèles pour les prochaines pages', onclick: function () { poster({ action: 'pagesVehiculesEinstein', mode: 'modele', id: p.id, modele: !p.modele }).then(function (r) { A.toast(r.modele ? 'Einstein s\'en inspirera pour les prochaines pages.' : 'Ce n\'est plus une page modèle.', 'ok'); self.charger(); }).catch(function (e) { A.toast(String(e.message || e), 'erreur'); }); } }),
@@ -242,6 +243,10 @@
     var contenu = JSON.parse(JSON.stringify((src && src.contenu) || { sections: [], faq: [] }));
     contenu.sections = contenu.sections || []; contenu.faq = contenu.faq || []; contenu.blocs = contenu.blocs || [];
     var zoneC = h('div.pgv-contenu');
+    /* 16 déc. : place dans le menu du site (D2C › Main Menu) */
+    var menuAct = (p && p.menu && p.menu.ou) || (br && br.menu && br.menu.ou) || '';
+    var selMenu = h('select.saisie', [h('option', { value: '', text: 'Pas dans le menu (lien, Google, publicité)' })].concat((d.menus || []).map(function (m) { return h('option', { value: m.id, text: 'Sous « ' + m.nom + ' »' }); })));
+    selMenu.value = menuAct;
     /* 15 déc. — page de promotion : la case « JE VEUX ÉCONOMISER » de chaque véhicule montre le rabais du constructeur lu sur sa fiche */
     var promo = JSON.parse(JSON.stringify((src && src.promo) || { actif: false, motif: 'employ', bandeau: '', bandeauEn: '', sous: '', sousEn: '', modeles: [], fin: '' }));
     var cPromo = h('input', { type: 'checkbox' }); cPromo.checked = !!promo.actif;
@@ -356,14 +361,14 @@
     }
     rech.addEventListener('input', function () { filtre = rech.value.trim(); dessiner(); });
     selGenre.addEventListener('change', function () { genre = selGenre.value; dessiner(); });
-    var eTa = h('textarea.saisie', { placeholder: 'Demandez un changement. Ex. : « ajoute les Equinox », « texte plus court », « les moins chers en premier »' });
+    var eTa = h('textarea.saisie', { placeholder: 'Posez une question (« où est cette page sur le site ? ») ou demandez un changement (« ajoute les Equinox », « texte plus court »)' });
     var eRep = h('div.pgv-ein-rep', { style: { display: remarque ? '' : 'none' }, text: remarque ? 'Einstein : ' + remarque : '' });
-    var eBtn = h('button.btn.primaire', { type: 'button', text: 'Demander à Einstein' });
+    var eBtn = h('button.btn.primaire', { type: 'button', text: 'Demander un changement' });
     eBtn.onclick = function () {
       var dem = eTa.value.trim(); if (dem.length < 4) { eTa.focus(); return; }
       eBtn.disabled = true; eBtn.textContent = 'Einstein cherche, écrit et vérifie… (jusqu\'à 5 min)';
       demanderEinstein(cie, dem, { titre: inT.value, titreEn: inTe.value, intro: inI.value, introEn: inIe.value, slug: inS.value, slugEn: inSe.value, vins: choisis, contenu: contenu, promo: lirePromo() }).then(function (r) {
-        var b = r.brouillon; eBtn.disabled = false; eBtn.textContent = 'Demander à Einstein';
+        var b = r.brouillon; eBtn.disabled = false; eBtn.textContent = 'Demander un changement';
         inT.value = b.titre; inTe.value = b.titreEn; inI.value = b.intro; inIe.value = b.introEn;
         if (!p) { inS.value = b.slug; inSe.value = b.slugEn; }
         if (b.vins.length) choisis = b.vins.slice();
@@ -372,7 +377,17 @@
           inSous.value = b.promo.sous || ''; inSousE.value = b.promo.sousEn || ''; inMod.value = (b.promo.modeles || []).join(', '); if (b.promo.fin) inFin.value = b.promo.fin; }
         eRep.className = 'pgv-ein-rep'; eRep.textContent = 'Einstein : ' + texteRep(r); eRep.style.display = '';
         eTa.value = ''; dessiner();
-      }).catch(function (e) { eBtn.disabled = false; eBtn.textContent = 'Demander à Einstein'; eRep.className = 'pgv-ein-rep erreur'; eRep.textContent = A.erreurTexte ? A.erreurTexte(e) : String(e.message || e); eRep.style.display = ''; });
+      }).catch(function (e) { eBtn.disabled = false; eBtn.textContent = 'Demander un changement'; eRep.className = 'pgv-ein-rep erreur'; eRep.textContent = A.erreurTexte ? A.erreurTexte(e) : String(e.message || e); eRep.style.display = ''; });
+    };
+    var qBtn = h('button.btn', { type: 'button', text: 'Poser une question', title: 'Einstein répond sans rien changer à la page' });
+    qBtn.onclick = function () {
+      var q = eTa.value.trim(); if (q.length < 3) { eTa.focus(); return; }
+      qBtn.disabled = true; qBtn.textContent = 'Einstein réfléchit…';
+      poster({ action: 'pagesVehiculesEinstein', mode: 'question', compagnie: cie, question: q, page: { id: p ? p.id : '', titre: inT.value, titreEn: inTe.value, intro: inI.value, slug: inS.value, vins: choisis, contenu: contenu, promo: lirePromo(), menu: { ou: selMenu.value } } }, 120000).then(function (r) {
+        qBtn.disabled = false; qBtn.textContent = 'Poser une question';
+        if (!r.question) throw new Error(SCRIPT_PAS_A_JOUR);
+        eRep.className = 'pgv-ein-rep'; eRep.style.whiteSpace = 'pre-wrap'; eRep.textContent = 'Q : ' + q + '\n\nEinstein : ' + r.reponse; eRep.style.display = '';
+      }).catch(function (e) { qBtn.disabled = false; qBtn.textContent = 'Poser une question'; eRep.className = 'pgv-ein-rep erreur'; eRep.textContent = A.erreurTexte ? A.erreurTexte(e) : String(e.message || e); eRep.style.display = ''; });
     };
     var rBtn = h('button.btn', { type: 'button', text: 'Einstein relit la page', title: 'Einstein regarde la page telle qu\'elle s\'affiche (captures d\'écran) et corrige ce qui est laid ou cassé', style: { display: extCapture() ? '' : 'none' } });
     rBtn.onclick = function () {
@@ -393,11 +408,12 @@
     };
     eTa.addEventListener('keydown', function (e) { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) eBtn.onclick(); });
     var corps = h('div', [
-      h('div.pgv-ein', { style: { marginBottom: '12px' } }, [h('h3', [A.maxai && A.maxai.avatar ? A.maxai.avatar(24) : null, h('span', 'Einstein')]), eRep, eTa, h('div.b', [eBtn, ' ', rBtn])]),
+      h('div.pgv-ein', { style: { marginBottom: '12px' } }, [h('h3', [A.maxai && A.maxai.avatar ? A.maxai.avatar(24) : null, h('span', 'Einstein')]), eRep, eTa, h('div.b', [eBtn, ' ', qBtn, ' ', rBtn])]),
       h('div.pgv-form', [
         h('label', ['Titre', inT]), h('label', ['Titre en anglais', inTe]),
         h('label', ['Introduction', inI]), h('label', ['Introduction en anglais', inIe]),
-        h('label', ['Adresse de la page (français)', inS]), h('label', ['Adresse de la page (anglais)', inSe])
+        h('label', ['Adresse de la page (français)', inS]), h('label', ['Adresse de la page (anglais)', inSe]),
+        h('label', ['Place dans le menu du site', selMenu])
       ]),
       h('label', { style: { display: 'flex', gap: '8px', alignItems: 'center', margin: '10px 0 6px', fontWeight: 'bold' } }, [cPromo, 'Page de promotion (rabais du constructeur, « JE VEUX ÉCONOMISER »)']),
       zoneP,
@@ -415,8 +431,8 @@
           var infoP = (contenu.sections || []).length || (contenu.faq || []).length || (contenu.blocs || []).length;
           if (!choisis.length && !(pr.actif && pr.modeles.length) && !infoP) { A.toast('Choisissez au moins un véhicule, des modèles pour une promotion, ou ajoutez du contenu (page d\'information).', 'attention'); return false; }
           b.disabled = true; b.textContent = 'Enregistrement…';
-          poster({ action: 'pagesVehiculesEnregistrer', page: { id: p ? p.id : '', compagnie: cie, titre: inT.value, titreEn: inTe.value, intro: inI.value, introEn: inIe.value, slug: inS.value, slugEn: inSe.value, vins: choisis, contenu: contenu, promo: pr } })
-            .then(function (r) { f(); A.toast(r.page.id + ' enregistrée — ' + r.page.montres + ' véhicule(s). ' + (r.page.enLigne && r.page.enLigne.installe ? 'La page du site se met à jour d\'ici 10 minutes.' : 'Pour la mettre en ligne : « Publier dans D2C ».'), 'ok', 9000); self.charger(); })
+          poster({ action: 'pagesVehiculesEnregistrer', page: { id: p ? p.id : '', compagnie: cie, titre: inT.value, titreEn: inTe.value, intro: inI.value, introEn: inIe.value, slug: inS.value, slugEn: inSe.value, vins: choisis, contenu: contenu, promo: pr, menu: { ou: selMenu.value } } })
+            .then(function (r) { f(); A.toast(r.page.id + ' enregistrée — ' + r.page.montres + ' véhicule(s). ' + (r.page.enLigne && r.page.enLigne.installe ? 'La page du site se met à jour d\'ici 10 minutes.' : 'Pour la mettre en ligne : « Publier dans D2C ».') + (selMenu.value !== menuAct ? ' Menu changé : cliquez « Publier dans D2C » pour l\'appliquer au site.' : ''), 'ok', 9000); self.charger(); })
             .catch(function (e) { b.disabled = false; b.textContent = 'Enregistrer'; A.toast(A.erreurTexte ? A.erreurTexte(e) : String(e.message || e), 'erreur', 10000); });
           return false;
         } }] });

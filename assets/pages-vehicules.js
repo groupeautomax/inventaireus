@@ -127,7 +127,7 @@
     this.btnNouvelle = h('button.btn.primaire', { type: 'button', text: 'Nouvelle page', onclick: function () { self.editer(null); } });
     this.btnRafraichir = h('button.btn', { type: 'button', text: 'Rafraîchir', onclick: function () { self.charger(); } });
     conteneur.appendChild(h('div.entete-page', [
-      h('div', [h('h1', 'Pages de véhicules'), h('p', { text: 'Choisissez des véhicules du site ; la page publiée dans D2C se met à jour toute seule (prix, photos, vendus retirés).' })]),
+      h('div', [h('h1', 'Création page Web'), h('p', { text: 'Choisissez des véhicules du site ; la page publiée dans D2C se met à jour toute seule (prix, photos, vendus retirés).' })]),
       h('div.actions', A.actionsEntete ? A.actionsEntete([this.btnRafraichir, this.btnNouvelle], [this.btnNouvelle]) : [this.btnRafraichir, this.btnNouvelle])
     ]));
     this.elCies = h('div.pgv-cies'); conteneur.appendChild(this.elCies);
@@ -142,7 +142,7 @@
   Vue.prototype.demonter = function () { this.detruit = true; if (VUE === this) VUE = null; document.removeEventListener('amx:compagnie', this.surCie); };
   Vue.prototype.charger = function () {
     var self = this;
-    A.vider(this.elCorps); this.elCorps.appendChild(A.chargeur('Pages de véhicules'));
+    A.vider(this.elCorps); this.elCorps.appendChild(A.chargeur('Création page Web'));
     lire(this.cie).then(function (d) { if (self.detruit) return; self.rep = d; self.cie = d.compagnie; if (A.memo) A.memo.ecrire('pgv_cie', self.cie); self.rendre(); })
       .catch(function (e) { if (self.detruit) return; A.vider(self.elCorps); self.elCorps.appendChild(h('div.pgv-vide', { text: A.erreurTexte ? A.erreurTexte(e) : String(e.message || e) })); });
   };
@@ -537,7 +537,7 @@
     publier: function (o) { demander({ type: 'publier', compagnie: o.compagnie, id: o.id }); }
   };
   AMX.section('pagesVehicules', {
-    titre: 'Pages de véhicules', icone: 'marketing', ordre: 38,
+    titre: 'Création page Web', icone: 'marketing', ordre: 38,
     visible: function () { return peutVoir(); },
     monter: function (conteneur, ctx) { return new Vue(conteneur, ctx); }
   });

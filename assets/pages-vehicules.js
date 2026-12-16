@@ -55,9 +55,46 @@
     var b = r.brouillon || {}, t = b.remarque || (b.vins.length + ' véhicule(s) choisi(s).');
     if (b.retire) t += ' ' + b.retire;
     if (b.inconnus > 0) t += ' (' + b.inconnus + ' véhicule(s) inconnu(s) ignoré(s).)';
+    if (b.semblables) t += ' · ' + b.semblables + ' véhicule(s) semblable(s) du site ajouté(s) pour vendre en attendant.';
+    if (b.imagesRetirees) t += ' · ' + b.imagesRetirees + ' image(s) introuvable(s) retirée(s).';
+    if (b.relue) t = 'Page relue à l\'écran — ' + t;
     if (b.recherches) t += ' · ' + b.recherches + ' recherche(s) web';
     if (b.sources && b.sources.length) t += ' · Sources : ' + b.sources.slice(0, 5).join(' , ');
     return t;
+  }
+  /* 16 déc. (3.9.0) : Einstein relit la page — l'aperçu est affiché en plein écran, l'extension en prend jusqu'à 4 captures. */
+  function extCapture() { var v = document.documentElement.getAttribute('data-amx-ext') || ''; var m = /^(\d+)\.(\d+)/.exec(v); return m && Number(m[1]) * 1000 + Number(m[2]) >= 3009; }
+  function captureUne() {
+    return new Promise(function (ok) {
+      var id = 'c' + Date.now() + Math.random().toString(36).slice(2, 6), fini = false;
+      function sur(ev) { var d = ev.data || {}; if (ev.source !== window || d.type !== 'amx:captureFaite' || d.id !== id) return; fini = true; window.removeEventListener('message', sur); ok(d.data || ''); }
+      window.addEventListener('message', sur);
+      window.postMessage({ type: 'amx:capture', id: id }, location.origin);
+      setTimeout(function () { if (!fini) { window.removeEventListener('message', sur); ok(''); } }, 8000);
+    });
+  }
+  function attendre(ms) { return new Promise(function (ok) { setTimeout(ok, ms); }); }
+  function capturerPage(cie, page) {
+    return poster({ action: 'pagesVehiculesEinstein', mode: 'apercu', compagnie: cie, page: page }, 90000).then(function (r) {
+      if (!r || !r.apercu) throw new Error(SCRIPT_PAS_A_JOUR);
+      var voile = document.createElement('div');
+      voile.style.cssText = 'position:fixed;top:0;left:0;right:0;bottom:0;z-index:2147483646;background:#fff';
+      var f = document.createElement('iframe');
+      f.setAttribute('sandbox', 'allow-same-origin');
+      f.style.cssText = 'width:100%;height:100%;border:0;display:block';
+      f.srcdoc = '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/twitter-bootstrap/4.6.2/css/bootstrap.min.css"><style>body{padding:0 18px;font-family:Arial,Helvetica,sans-serif;color:#262626}</style></head><body>' + r.html + '</body></html>';
+      voile.appendChild(f); document.body.appendChild(voile);
+      var images = [];
+      function fin() { try { document.body.removeChild(voile); } catch (e) {} return images; }
+      return new Promise(function (ok) { f.onload = ok; setTimeout(ok, 6000); }).then(function () { return attendre(2500); }).then(function () {
+        var w = f.contentWindow, d = f.contentDocument, haut = Math.max(1, (d && d.documentElement && d.documentElement.scrollHeight) || 1), vue = (w && w.innerHeight) || 800;
+        var pas = [], n = Math.min(4, Math.ceil(haut / (vue * 0.95)));
+        for (var i = 0; i < n; i++) pas.push(Math.round(i * vue * 0.95));
+        return pas.reduce(function (p, y) {
+          return p.then(function () { try { w.scrollTo(0, y); } catch (e) {} return attendre(700); }).then(captureUne).then(function (data) { if (data) images.push(data); return attendre(600); });
+        }, Promise.resolve());
+      }).then(fin, function (e) { fin(); throw e; });
+    });
   }
   function genreTxt(g) { return g === 'neuf' ? 'Neuf' : g === 'demo' ? 'Démo' : g === 'occasion' ? 'Occasion' : ''; }
 
@@ -306,9 +343,26 @@
         eTa.value = ''; dessiner();
       }).catch(function (e) { eBtn.disabled = false; eBtn.textContent = 'Demander à Einstein'; eRep.className = 'pgv-ein-rep erreur'; eRep.textContent = A.erreurTexte ? A.erreurTexte(e) : String(e.message || e); eRep.style.display = ''; });
     };
+    var rBtn = h('button.btn', { type: 'button', text: 'Einstein relit la page', title: 'Einstein regarde la page telle qu\'elle s\'affiche (captures d\'écran) et corrige ce qui est laid ou cassé', style: { display: extCapture() ? '' : 'none' } });
+    rBtn.onclick = function () {
+      var pg = { titre: inT.value, titreEn: inTe.value, intro: inI.value, introEn: inIe.value, slug: inS.value, slugEn: inSe.value, vins: choisis, contenu: contenu, promo: lirePromo() };
+      rBtn.disabled = true; eBtn.disabled = true; rBtn.textContent = 'Captures de la page…';
+      capturerPage(cie, pg).then(function (imgs) {
+        if (!imgs.length) throw new Error('Aucune capture : rechargez l\'extension Automax ← Imports (3.9.0) et acceptez sa nouvelle permission.');
+        rBtn.textContent = 'Einstein relit la page… (jusqu\'à 4 min)';
+        return poster({ action: 'pagesVehiculesEinstein', compagnie: cie, demande: eTa.value.trim() || 'Relis la page et améliore-la.', page: pg, images: imgs }, 290000);
+      }).then(function (r) {
+        if (!r.brouillon) throw new Error(SCRIPT_PAS_A_JOUR);
+        var b = r.brouillon; rBtn.disabled = false; eBtn.disabled = false; rBtn.textContent = 'Einstein relit la page';
+        inT.value = b.titre; inTe.value = b.titreEn; inI.value = b.intro; inIe.value = b.introEn;
+        if (b.vins.length) choisis = b.vins.slice();
+        if (b.contenu) { contenu = JSON.parse(JSON.stringify(b.contenu)); dessinerContenu(); }
+        eRep.className = 'pgv-ein-rep'; eRep.textContent = 'Einstein : ' + texteRep(r); eRep.style.display = ''; dessiner();
+      }).catch(function (e) { rBtn.disabled = false; eBtn.disabled = false; rBtn.textContent = 'Einstein relit la page'; eRep.className = 'pgv-ein-rep erreur'; eRep.textContent = A.erreurTexte ? A.erreurTexte(e) : String(e.message || e); eRep.style.display = ''; });
+    };
     eTa.addEventListener('keydown', function (e) { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) eBtn.onclick(); });
     var corps = h('div', [
-      h('div.pgv-ein', { style: { marginBottom: '12px' } }, [h('h3', [A.maxai && A.maxai.avatar ? A.maxai.avatar(24) : null, h('span', 'Einstein')]), eRep, eTa, h('div.b', [eBtn])]),
+      h('div.pgv-ein', { style: { marginBottom: '12px' } }, [h('h3', [A.maxai && A.maxai.avatar ? A.maxai.avatar(24) : null, h('span', 'Einstein')]), eRep, eTa, h('div.b', [eBtn, ' ', rBtn])]),
       h('div.pgv-form', [
         h('label', ['Titre', inT]), h('label', ['Titre en anglais', inTe]),
         h('label', ['Introduction', inI]), h('label', ['Introduction en anglais', inIe]),

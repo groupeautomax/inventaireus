@@ -133,7 +133,8 @@
       btn.disabled = true; btn.textContent = 'Einstein prépare la page…'; rep.style.display = 'none';
       demanderEinstein(d.compagnie, dem).then(function (r) {
         btn.disabled = false; btn.textContent = 'Créer la page avec Einstein';
-        if (!r.brouillon.vins.length) { rep.className = 'pgv-ein-rep erreur'; rep.textContent = texteRep(r); rep.style.display = ''; return; }
+        var cb = r.brouillon.contenu || {}, aContenu = (cb.sections || []).length || (cb.faq || []).length || (cb.blocs || []).length || r.brouillon.intro;
+        if (!r.brouillon.vins.length && !aContenu) { rep.className = 'pgv-ein-rep erreur'; rep.textContent = texteRep(r); rep.style.display = ''; return; }
         self.editer(null, r.brouillon, texteRep(r), dem);
       }).catch(function (e) { btn.disabled = false; btn.textContent = 'Créer la page avec Einstein'; rep.className = 'pgv-ein-rep erreur'; rep.textContent = A.erreurTexte ? A.erreurTexte(e) : String(e.message || e); rep.style.display = ''; });
     };
@@ -301,7 +302,7 @@
         if (b.contenu) { contenu = JSON.parse(JSON.stringify(b.contenu)); dessinerContenu(); }
         if (b.promo) { cPromo.checked = !!b.promo.actif; zoneP.style.display = cPromo.checked ? '' : 'none'; inMotif.value = b.promo.motif || ''; inBan.value = b.promo.bandeau || ''; inBanE.value = b.promo.bandeauEn || '';
           inSous.value = b.promo.sous || ''; inSousE.value = b.promo.sousEn || ''; inMod.value = (b.promo.modeles || []).join(', '); if (b.promo.fin) inFin.value = b.promo.fin; }
-        eRep.className = 'pgv-ein-rep' + (b.vins.length ? '' : ' erreur'); eRep.textContent = 'Einstein : ' + texteRep(r); eRep.style.display = '';
+        eRep.className = 'pgv-ein-rep'; eRep.textContent = 'Einstein : ' + texteRep(r); eRep.style.display = '';
         eTa.value = ''; dessiner();
       }).catch(function (e) { eBtn.disabled = false; eBtn.textContent = 'Demander à Einstein'; eRep.className = 'pgv-ein-rep erreur'; eRep.textContent = A.erreurTexte ? A.erreurTexte(e) : String(e.message || e); eRep.style.display = ''; });
     };
@@ -325,7 +326,8 @@
       boutons: [{ texte: 'Annuler', action: function (f) { f(); return false; } },
         { texte: 'Enregistrer', classe: 'primaire', action: function (f, b) {
           var pr = lirePromo();
-          if (!choisis.length && !(pr.actif && pr.modeles.length)) { A.toast('Choisissez au moins un véhicule (ou des modèles pour une page de promotion).', 'attention'); return false; }
+          var infoP = (contenu.sections || []).length || (contenu.faq || []).length || (contenu.blocs || []).length;
+          if (!choisis.length && !(pr.actif && pr.modeles.length) && !infoP) { A.toast('Choisissez au moins un véhicule, des modèles pour une promotion, ou ajoutez du contenu (page d\'information).', 'attention'); return false; }
           b.disabled = true; b.textContent = 'Enregistrement…';
           poster({ action: 'pagesVehiculesEnregistrer', page: { id: p ? p.id : '', compagnie: cie, titre: inT.value, titreEn: inTe.value, intro: inI.value, introEn: inIe.value, slug: inS.value, slugEn: inSe.value, vins: choisis, contenu: contenu, promo: pr } })
             .then(function (r) { f(); A.toast(r.page.id + ' enregistrée — ' + r.page.montres + ' véhicule(s). ' + (r.page.enLigne && r.page.enLigne.installe ? 'La page du site se met à jour d\'ici 10 minutes.' : 'Pour la mettre en ligne : « Publier dans D2C ».'), 'ok', 9000); self.charger(); })

@@ -51,6 +51,24 @@
       return r;
     });
   }
+  /* 16 déc. : où va la page sur le site — expliqué simplement */
+  function texteMenu(ou, menus) {
+    if (!ou) return 'La page existe, mais aucun bouton du site n\'y mène. Les clients y arrivent par Google, une publicité, ou un lien que vous envoyez (texto, courriel, Facebook).';
+    if (ou === 'TOP') return 'Un bouton à lui dans la barre du haut du site, comme « iX3 2027 » chez BMW. Pour une page importante seulement : la barre a peu de place.';
+    var m = (menus || []).filter(function (x) { return x.id === ou; })[0];
+    return 'Un lien dans la liste qui s\'ouvre quand on passe sur « ' + (m ? m.nom : ou) + ' » dans la barre du haut.';
+  }
+  function choixMenu(menus, val, avecQuestion) {
+    var opts = avecQuestion ? [h('option', { value: '?', text: 'Choisissez…' })] : [];
+    opts.push(h('option', { value: '', text: 'Pas dans le menu (Google, publicité, lien)' }));
+    opts.push(h('option', { value: 'TOP', text: 'Un onglet à elle dans le haut du site' }));
+    (menus || []).filter(function (m) { return m.id !== 'TOP'; }).forEach(function (m) { opts.push(h('option', { value: m.id, text: 'Dans la liste sous « ' + m.nom + ' »' })); });
+    var sel = h('select.saisie', opts); sel.value = val;
+    var exp = h('div.pgv-menu-exp', { style: { fontSize: '14px', color: 'var(--encre-3)', marginTop: '4px' } });
+    var maj = function () { exp.textContent = sel.value === '?' ? 'Où les clients trouveront-ils cette page ? Choisissez une réponse.' : texteMenu(sel.value, menus); };
+    sel.addEventListener('change', maj); maj();
+    return { sel: sel, exp: exp };
+  }
   function texteRep(r) {
     var b = r.brouillon || {}, t = b.remarque || (b.vins.length + ' véhicule(s) choisi(s).');
     if (b.retire) t += ' ' + b.retire;
@@ -169,16 +187,19 @@
     var rep = h('div.pgv-ein-rep', { style: { display: 'none' } });
     var btn = h('button.btn.primaire', { type: 'button', text: 'Créer la page avec Einstein' });
     var selType = h('select.saisie', { style: { width: 'auto' } }, [h('option', { value: '', text: 'Type de page : Einstein choisit' })].concat((d.types || []).map(function (t) { return h('option', { value: t.id, text: t.nom }); })));
+    var qMenu = choixMenu(d.menus, '?', true);
     var cRel = h('input', { type: 'checkbox' }); cRel.checked = A.memo ? A.memo.lire('pgv_relire', true) !== false : true;
     cRel.onchange = function () { if (A.memo) A.memo.ecrire('pgv_relire', cRel.checked); };
     var zRel = h('label', { style: { display: extCapture() ? 'inline-flex' : 'none', gap: '6px', alignItems: 'center', fontSize: '14px' } }, [cRel, 'Puis Einstein relit la page à l\'écran']);
     btn.onclick = function () {
       var dem = ta.value.trim(); if (dem.length < 4) { ta.focus(); A.toast('Écrivez ce que vous voulez sur la page.', 'attention'); return; }
+      if (qMenu.sel.value === '?') { qMenu.sel.focus(); A.toast('Choisissez d\'abord où mettre la page sur le site.', 'attention'); return; }
       btn.disabled = true; btn.textContent = 'Einstein prépare et vérifie la page… (jusqu\'à 5 min)'; rep.style.display = 'none';
       demanderEinstein(d.compagnie, dem, null, selType.value).then(function (r) {
         btn.disabled = false; btn.textContent = 'Créer la page avec Einstein';
         var cb = r.brouillon.contenu || {}, aContenu = (cb.sections || []).length || (cb.faq || []).length || (cb.blocs || []).length || r.brouillon.intro;
         if (!r.brouillon.vins.length && !aContenu) { rep.className = 'pgv-ein-rep erreur'; rep.textContent = texteRep(r); rep.style.display = ''; return; }
+        r.brouillon.menu = { ou: qMenu.sel.value };
         self.editer(null, r.brouillon, texteRep(r), dem, cRel.checked && extCapture());
       }).catch(function (e) { btn.disabled = false; btn.textContent = 'Créer la page avec Einstein'; rep.className = 'pgv-ein-rep erreur'; rep.textContent = A.erreurTexte ? A.erreurTexte(e) : String(e.message || e); rep.style.display = ''; });
     };
@@ -189,6 +210,7 @@
       h('p', { text: 'Dites ce que vous voulez : Einstein choisit les véhicules du site, écrit le titre et le texte en français et en anglais. Vous voyez le résultat avant d\'enregistrer.' }),
       ta,
       h('div.ex', EXEMPLES.map(function (x) { return h('button.btn.petit.fantome', { type: 'button', text: x, onclick: function () { ta.value = x; ta.focus(); } }); })),
+      h('label', { style: { display: 'block', fontWeight: 'bold', margin: '10px 0 4px' } }, ['Où mettre cette page sur le site ?', qMenu.sel]), qMenu.exp,
       h('div.b', [selType, ' ', btn, ' ', zRel]),
       rep,
       this.zoneLecons()
@@ -219,7 +241,7 @@
       h('div', { style: { display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' } }, [h('h3', { text: p.titre }), etat, h('span.pgv-puce', p.id)]),
       h('div.s', { text: p.montres + ' véhicule' + (p.montres > 1 ? 's' : '') + ' sur la page' + (manquent.length ? ' · ' + manquent.length + ' plus montré' + (manquent.length > 1 ? 's' : '') + ' (vendu ou plus sur le site)' : '') }),
       p.adresse ? h('div.s', [el.installe ? 'En ligne : ' : 'Adresse prévue : ', h('a', { href: p.adresse, target: '_blank', rel: 'noopener', text: p.adresse })]) : null,
-      h('div.s', { style: { fontWeight: 'bold' }, text: (p.menu && p.menu.nom) ? 'Menu du site : sous « ' + p.menu.nom + ' »' + (el.installe ? '' : ' (ajouté à la publication)') : 'Menu du site : pas dans le menu — on y arrive par Google, une publicité ou un lien. « Modifier » pour la placer.' }),
+      h('div.s', { style: { fontWeight: 'bold' }, text: (p.menu && p.menu.ou === 'TOP') ? 'Menu du site : un onglet à elle dans le haut du site (« ' + (p.menu.titre || p.titre) + ' »)' + (el.installe ? '' : ' (ajouté à la publication)') : (p.menu && p.menu.nom) ? 'Menu du site : dans la liste sous « ' + p.menu.nom + ' »' + (el.installe ? '' : ' (ajouté à la publication)') : 'Menu du site : pas dans le menu — on y arrive par Google, une publicité ou un lien. « Modifier » pour la placer.' }),
       p.stats ? h('div.s', { style: { fontWeight: 'bold' }, text: p.stats.vues + ' vues · ' + p.stats.visiteurs + ' visiteurs · ' + p.stats.demandes + ' demande' + (p.stats.demandes > 1 ? 's' : '') + ' (30 jours, Google Analytics)' }) : (el.installe ? h('div.s', { text: 'Pas encore de visites mesurées (Google Analytics, 30 jours).' }) : null),
       h('div.b', [
         h('button.btn' + (p.modele ? '.primaire' : '.fantome'), { type: 'button', text: p.modele ? '★ Page modèle' : '☆ Faire une page modèle', title: 'Einstein s\'inspire des pages modèles pour les prochaines pages', onclick: function () { poster({ action: 'pagesVehiculesEinstein', mode: 'modele', id: p.id, modele: !p.modele }).then(function (r) { A.toast(r.modele ? 'Einstein s\'en inspirera pour les prochaines pages.' : 'Ce n\'est plus une page modèle.', 'ok'); self.charger(); }).catch(function (e) { A.toast(String(e.message || e), 'erreur'); }); } }),
@@ -245,8 +267,11 @@
     var zoneC = h('div.pgv-contenu');
     /* 16 déc. : place dans le menu du site (D2C › Main Menu) */
     var menuAct = (p && p.menu && p.menu.ou) || (br && br.menu && br.menu.ou) || '';
-    var selMenu = h('select.saisie', [h('option', { value: '', text: 'Pas dans le menu (lien, Google, publicité)' })].concat((d.menus || []).map(function (m) { return h('option', { value: m.id, text: 'Sous « ' + m.nom + ' »' }); })));
-    selMenu.value = menuAct;
+    var cmEd = choixMenu(d.menus, menuAct, false), selMenu = cmEd.sel;
+    var inOng = h('input.saisie', { maxlength: '25', placeholder: 'ex. iX4 2027', value: (p && p.menu && p.menu.titre) || (br && br.menu && br.menu.titre) || '' });
+    var zOng = h('label', ['Nom sur le bouton (court, 25 caractères)', inOng]);
+    var majOng = function () { zOng.style.display = selMenu.value ? '' : 'none'; };
+    selMenu.addEventListener('change', majOng); majOng();
     /* 15 déc. — page de promotion : la case « JE VEUX ÉCONOMISER » de chaque véhicule montre le rabais du constructeur lu sur sa fiche */
     var promo = JSON.parse(JSON.stringify((src && src.promo) || { actif: false, motif: 'employ', bandeau: '', bandeauEn: '', sous: '', sousEn: '', modeles: [], fin: '' }));
     var cPromo = h('input', { type: 'checkbox' }); cPromo.checked = !!promo.actif;
@@ -383,7 +408,7 @@
     qBtn.onclick = function () {
       var q = eTa.value.trim(); if (q.length < 3) { eTa.focus(); return; }
       qBtn.disabled = true; qBtn.textContent = 'Einstein réfléchit…';
-      poster({ action: 'pagesVehiculesEinstein', mode: 'question', compagnie: cie, question: q, page: { id: p ? p.id : '', titre: inT.value, titreEn: inTe.value, intro: inI.value, slug: inS.value, vins: choisis, contenu: contenu, promo: lirePromo(), menu: { ou: selMenu.value } } }, 120000).then(function (r) {
+      poster({ action: 'pagesVehiculesEinstein', mode: 'question', compagnie: cie, question: q, page: { id: p ? p.id : '', titre: inT.value, titreEn: inTe.value, intro: inI.value, slug: inS.value, vins: choisis, contenu: contenu, promo: lirePromo(), menu: { ou: selMenu.value, titre: inOng.value.trim(), titreEn: inOng.value.trim() } } }, 120000).then(function (r) {
         qBtn.disabled = false; qBtn.textContent = 'Poser une question';
         if (!r.question) throw new Error(SCRIPT_PAS_A_JOUR);
         eRep.className = 'pgv-ein-rep'; eRep.style.whiteSpace = 'pre-wrap'; eRep.textContent = 'Q : ' + q + '\n\nEinstein : ' + r.reponse; eRep.style.display = '';
@@ -413,7 +438,7 @@
         h('label', ['Titre', inT]), h('label', ['Titre en anglais', inTe]),
         h('label', ['Introduction', inI]), h('label', ['Introduction en anglais', inIe]),
         h('label', ['Adresse de la page (français)', inS]), h('label', ['Adresse de la page (anglais)', inSe]),
-        h('label', ['Place dans le menu du site', selMenu])
+        h('label', ['Où mettre cette page sur le site ?', selMenu, cmEd.exp]), zOng
       ]),
       h('label', { style: { display: 'flex', gap: '8px', alignItems: 'center', margin: '10px 0 6px', fontWeight: 'bold' } }, [cPromo, 'Page de promotion (rabais du constructeur, « JE VEUX ÉCONOMISER »)']),
       zoneP,
@@ -431,7 +456,7 @@
           var infoP = (contenu.sections || []).length || (contenu.faq || []).length || (contenu.blocs || []).length;
           if (!choisis.length && !(pr.actif && pr.modeles.length) && !infoP) { A.toast('Choisissez au moins un véhicule, des modèles pour une promotion, ou ajoutez du contenu (page d\'information).', 'attention'); return false; }
           b.disabled = true; b.textContent = 'Enregistrement…';
-          poster({ action: 'pagesVehiculesEnregistrer', page: { id: p ? p.id : '', compagnie: cie, titre: inT.value, titreEn: inTe.value, intro: inI.value, introEn: inIe.value, slug: inS.value, slugEn: inSe.value, vins: choisis, contenu: contenu, promo: pr, menu: { ou: selMenu.value } } })
+          poster({ action: 'pagesVehiculesEnregistrer', page: { id: p ? p.id : '', compagnie: cie, titre: inT.value, titreEn: inTe.value, intro: inI.value, introEn: inIe.value, slug: inS.value, slugEn: inSe.value, vins: choisis, contenu: contenu, promo: pr, menu: { ou: selMenu.value, titre: inOng.value.trim(), titreEn: inOng.value.trim() } } })
             .then(function (r) { f(); A.toast(r.page.id + ' enregistrée — ' + r.page.montres + ' véhicule(s). ' + (r.page.enLigne && r.page.enLigne.installe ? 'La page du site se met à jour d\'ici 10 minutes.' : 'Pour la mettre en ligne : « Publier dans D2C ».') + (selMenu.value !== menuAct ? ' Menu changé : cliquez « Publier dans D2C » pour l\'appliquer au site.' : ''), 'ok', 9000); self.charger(); })
             .catch(function (e) { b.disabled = false; b.textContent = 'Enregistrer'; A.toast(A.erreurTexte ? A.erreurTexte(e) : String(e.message || e), 'erreur', 10000); });
           return false;

@@ -507,14 +507,16 @@
         var id = 'pv' + Date.now();
         var fin = function (d) {
           window.removeEventListener('message', ecoute);
-          lancer.disabled = false; lancer.textContent = 'Publier dans D2C';
-          if (d.erreur) { detail.className = 'pgv-ein-rep erreur'; detail.textContent = 'D2C : ' + d.erreur; return; }
           var res = d.resultat || {}, notes = (res.notes || []).join(' · ');
+          if (d.erreur || !res.n) { lancer.disabled = false; lancer.textContent = 'Publier dans D2C'; }
+          else { lancer.disabled = true; lancer.textContent = '✓ Publié'; lancer.className = 'btn'; lancer.style.background = 'var(--vert)'; lancer.style.color = '#fff'; lancer.style.borderColor = 'var(--vert)'; }
+          if (d.erreur) { detail.className = 'pgv-ein-rep erreur'; detail.textContent = 'D2C : ' + d.erreur; return; }
           detail.className = 'pgv-ein-rep'; detail.textContent = (res.n ? 'Enregistré dans D2C. ' : 'Rien d\'enregistré. ') + notes + (res.n ? ' Vérification en ligne dans une minute…' : '');
           if (!res.n) return;
           setTimeout(function () {
             poster({ action: 'pagesVehiculesVerifier', id: p.id }).then(function (v) {
               var el = (v.page || {}).enLigne || {};
+              if (el.installe) lancer.textContent = '✓ Publié et en ligne';
               detail.textContent = el.installe ? 'En ligne : ' + el.url + ' — elle se met maintenant à jour toute seule.' : 'Enregistrée dans D2C ; le site ne la montre pas encore (D2C prend parfois quelques minutes). « Vérifier en ligne » plus tard.';
               self.charger();
             }).catch(function () { self.charger(); });

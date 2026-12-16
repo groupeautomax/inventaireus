@@ -218,7 +218,7 @@
     rendez_vous: function () { return '#/service/rendezvous'; },
     avis: function () { return '#/relance/avis'; },
     equite: function (a) { return '#/relance/equite' + (a.compagnie ? '?cie=' + a.compagnie : ''); },
-    pages_vehicules: function () { return '#/marketing/pages'; }
+    pages_vehicules: function () { return '#/marketing/pages?vue=pages'; }
   };
   var NOMS_ACTION = { relire_openlane: 'Lancer la relecture', ouvrir_page: 'Ouvrir', demande_evaluation: 'Ouvrir la demande remplie', inscrire_vente: 'Ouvrir la vente remplie', fiche_achat: 'Ouvrir la fiche d\'achat', changer_statut: 'Confirmer le changement', dossier_renouvellement: 'Confirmer', page_vehicules: 'Préparer la page', publier_page_d2c: 'Ouvrir la publication', modifier: 'Confirmer', demande_code: 'Envoyer au développeur' };
   function executerAction(a) {

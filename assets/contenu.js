@@ -187,11 +187,11 @@
   function confirmerIdee(site, idee, apres) {
     if (EI.travail[idee.id] && !EI.travail[idee.id].err) return;
     function etape(t) { EI.travail[idee.id] = { msg: t }; eiAnnoncer(); }
-    etape('1 de 3 — Einstein cherche les faits sur le Web… (30 à 90 secondes)');
-    poster({ action: 'contenuEinstein', mode: 'rechercher', site: site, idee: idee.id }, 170000).then(function (r) {
-      etape('2 de 3 — Einstein écrit la page… (30 à 60 secondes)');
+    etape('1 de 3 — Einstein cherche les faits sur le Web… (1 à 3 minutes)');
+    poster({ action: 'contenuEinstein', mode: 'rechercher', site: site, idee: idee.id }, 280000).then(function (r) {
+      etape('2 de 3 — Einstein écrit la page… (1 à 2 minutes)');
       var b = { action: 'contenuGenerer', idee: idee.id }; for (var k in r.params) b[k] = r.params[k];
-      return poster(b, 150000);
+      return poster(b, 280000);
     }).then(function (r) {
       etape('3 de 3 — Version anglaise… (30 à 60 secondes)');
       return poster({ action: 'contenuTraduire', id: r.id }, 150000).then(function () { return r.id; }, function () { return r.id; });
@@ -458,8 +458,8 @@
         if (type === 'secteur') { b.ville = inVille.value.trim(); if (b.faits.length < 80 || b.ville.length < 2) { montrer('Donnez la ville et des faits vraiment locaux (80 caractères au moins).', true); return false; } }
         if (type === 'service' || type === 'libre') { b.sujet = inSujet.value.trim(); if (b.sujet.length < 4 || b.faits.length < 40) { montrer('Donnez le sujet et les faits (40 caractères au moins).', true); return false; } }
         btn.disabled = true;
-        montrer('Einstein écrit la page française… (30 à 60 secondes)');
-        return poster(b, 150000).then(function (r) {
+        montrer('Einstein écrit la page française… (1 à 3 minutes : il vérifie aussi sur le Web)');
+        return poster(b, 280000).then(function (r) {
           montrer('Page française prête (' + r.id + '). Traduction anglaise… (30 à 60 secondes)');
           return poster({ action: 'contenuTraduire', id: r.id }, 150000).then(function () { return r.id; }, function (e) { A.toast('Page française prête ; la traduction a échoué : ' + A.erreurTexte(e) + ' (« Traduire en anglais » dans la page).', 'attention', 9000); return r.id; });
         }).then(function (id) {
@@ -478,7 +478,7 @@
     var self = this;
     var corps = h('div.ctn-fiche', [A.chargeur('Page ' + id, { compact: true })]);
     var m = A.modale({ titre: 'Page ' + id, corps: corps, large: true, boutons: [{ texte: 'Fermer' }] });
-    var onglet = 'apercu', langue = 'fr', p = null, peutApprouver = false, ideesDemandees = false, enCours = '', dernierFait = '';
+    var onglet = 'apercu', langue = 'fr', p = null, peutApprouver = false, ideesDemandees = false, enCours = '', dernierFait = '', reponseQ = '';
     function charger() { return lirePage(id).then(function (d) { p = d.page; peutApprouver = !!d.peutApprouver; dessiner(); }).catch(function (e) { A.vider(corps); corps.appendChild(h('div.ctn-vide', { text: A.erreurTexte(e) })); }); }
     function apres(r) { if (r && r.page) { p = r.page; dessiner(); } self.charger(true); }
     function dessiner() {
@@ -521,7 +521,9 @@
       }));
       box.appendChild(h('label', { style: { display: 'flex', flexDirection: 'column', gap: '6px', fontWeight: '700', fontSize: '14px' } }, [h('span', { text: 'Que voulez-vous changer ?' }),
         h('span', { style: { fontWeight: '400', fontSize: '13px', color: 'var(--encre-3)' }, text: 'Einstein modifie le texte français en gardant les règles (aucun prix, aucun chiffre inventé) ; la version anglaise est refaite tout de suite après. Un fait nouveau que vous donnez ici ira dans « à confirmer ».' }), puces, dem]));
-      box.appendChild(h('div', [h('button.btn.primaire', { type: 'button', text: 'Modifier le texte avec Einstein', disabled: !!enCours, onclick: function () { reviser(dem.value.trim(), -1); } })]));
+      box.appendChild(h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap' } }, [h('button.btn.primaire', { type: 'button', text: 'Modifier le texte avec Einstein', disabled: !!enCours, onclick: function () { reviser(dem.value.trim(), -1); } }),
+        h('button.btn', { type: 'button', text: 'Poser une question (sans changer la page)', disabled: !!enCours, onclick: function () { questionner(dem.value.trim()); } })]));
+      if (reponseQ) box.appendChild(h('div.ctn-boite.bleu', { style: { whiteSpace: 'pre-wrap' } }, [h('b', { text: 'Einstein répond : ' }), document.createTextNode(reponseQ)]));
       box.appendChild(h('h3', { text: 'Idées d\'Einstein pour améliorer la page' }));
       var idees = p.idees || [];
       if (!idees.length && !ideesDemandees && !enCours) { ideesDemandees = true; setTimeout(proposerIdees, 0); }
@@ -538,6 +540,13 @@
       if (idees.length) box.appendChild(h('div', [h('button.btn.petit', { type: 'button', text: 'D\'autres idées', disabled: !!enCours, onclick: function () { proposerIdees(); } })]));
       return box;
     }
+    function questionner(q) {   /* 16 déc. : une question, la page ne change pas */
+      if (q.length < 4) { A.toast('Écrivez votre question.', 'attention'); return; }
+      if (enCours) return;
+      reponseQ = ''; enCours = 'Einstein lit la page et vérifie sur le Web… (30 à 90 secondes)'; dessiner();
+      poster({ action: 'contenuEinstein', id: p.id, mode: 'question', demande: q }, 170000).then(function (r) { enCours = ''; reponseQ = r.reponse || '(aucune réponse)'; dessiner(); })
+        .catch(function (e) { enCours = ''; dessiner(); A.toast(A.erreurTexte(e), 'erreur', 9000); });
+    }
     function proposerIdees() {
       if (enCours) return;
       enCours = 'Einstein relit la page et prépare des idées… (15 à 40 secondes)'; if (onglet === 'einstein') dessiner();
@@ -547,8 +556,8 @@
     function reviser(demande, idee) {
       if (demande.length < 5) { A.toast('Écrivez ce qu\'Einstein doit changer.', 'attention'); return; }
       if (enCours) return;
-      dernierFait = ''; enCours = 'Einstein modifie le texte français… (30 à 60 secondes)'; dessiner();
-      poster({ action: 'contenuEinstein', id: p.id, mode: 'reviser', demande: demande, idee: idee }, 150000).then(function (r) {
+      dernierFait = ''; enCours = 'Einstein vérifie sur le Web et modifie le texte… (1 à 3 minutes)'; dessiner();
+      poster({ action: 'contenuEinstein', id: p.id, mode: 'reviser', demande: demande, idee: idee }, 240000).then(function (r) {
         if (r.page) p = r.page; dernierFait = r.changements || 'Texte modifié.';
         enCours = 'Traduction anglaise… (30 à 60 secondes)'; dessiner();
         return poster({ action: 'contenuTraduire', id: p.id }, 150000).then(function (t) { if (t.page) p = t.page; }, function (e) { A.toast('Texte français modifié ; la traduction a échoué : ' + A.erreurTexte(e) + ' (« Traduire en anglais » en bas).', 'attention', 9000); });

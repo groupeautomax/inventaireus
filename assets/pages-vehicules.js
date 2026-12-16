@@ -579,7 +579,7 @@
   function demander(dm) {
     DEMANDE = dm;
     if (VUE && !VUE.detruit) { if (dm.compagnie && dm.compagnie !== VUE.cie) { VUE.cie = dm.compagnie; VUE.charger(); } else VUE.faireDemande(); return; }
-    location.hash = '#/marketing/pages';
+    location.hash = '#/marketing/pages?vue=pages';
   }
   AMX.pagesVehicules = {
     peutVoir: peutVoir,

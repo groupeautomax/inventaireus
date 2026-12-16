@@ -45,12 +45,20 @@
   function km(n) { return n > 0 ? String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ') + ' km' : ''; }
   function slug(s) { return String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 70); }
   var EXEMPLES = ['Tous nos camions 4x4 neufs, les moins chers d\'abord', 'Les occasions de moins de 30 000 $ pour un premier achat', 'Prix des employés GM sur nos Tahoe, Suburban et Yukon, les plus gros rabais d\'abord', 'Nos VUS électriques et hybrides', 'Les véhicules en stock depuis plus de 60 jours'];
-  function demanderEinstein(cie, demande, page, type) {
-    return poster({ action: 'pagesVehiculesEinstein', compagnie: cie, demande: demande, page: page || null, type: type || '' }, 350000).then(function (r) {
-      if (!r.brouillon) throw new Error(SCRIPT_PAS_A_JOUR);
-      return r;
-    });
+  /* 16 déc. : Einstein travaille en plusieurs passes (jusqu'à ~15 min) ; la page relance tant qu'il n'a pas fini. */
+  function suivreEinstein(r, surEtape, n) {
+    n = n || 1;
+    if (r && r.suite && n < 12) {
+      if (surEtape) surEtape(r.etape || n + 1, r.phase || '');
+      return poster({ action: 'pagesVehiculesEinstein', mode: 'suite', id: r.suite }, 350000).then(function (r2) { return suivreEinstein(r2, surEtape, n + 1); });
+    }
+    if (!r || !r.brouillon) throw new Error(r && r.suite ? 'Einstein a travaillé trop longtemps : relancez avec une demande plus courte.' : SCRIPT_PAS_A_JOUR);
+    return r;
   }
+  function demanderEinstein(cie, demande, page, type, surEtape) {
+    return poster({ action: 'pagesVehiculesEinstein', compagnie: cie, demande: demande, page: page || null, type: type || '' }, 350000).then(function (r) { return suivreEinstein(r, surEtape); });
+  }
+  function texteEtape(base, n, phase) { return base + ' — passe ' + n + (phase === 'controle' ? ' (vérification)' : phase === 'fin' ? ' (dernières vérifications)' : '') + '…'; }
   /* 16 déc. : où va la page sur le site — expliqué simplement */
   function texteMenu(ou, menus) {
     if (!ou) return 'La page existe, mais aucun bouton du site n\'y mène. Les clients y arrivent par Google, une publicité, ou un lien que vous envoyez (texto, courriel, Facebook).';
@@ -75,6 +83,8 @@
     if (b.inconnus > 0) t += ' (' + b.inconnus + ' véhicule(s) inconnu(s) ignoré(s).)';
     if (b.semblables) t += ' · ' + b.semblables + ' véhicule(s) semblable(s) du site ajouté(s) pour vendre en attendant.';
     if (b.imagesRetirees) t += ' · ' + b.imagesRetirees + ' image(s) introuvable(s) retirée(s).';
+    if (b.videos) t += ' · ' + b.videos + ' vidéo(s) vérifiée(s) dans la page.';
+    if (b.videosRetirees) t += ' · ' + b.videosRetirees + ' vidéo(s) qui ne jouaient pas retirée(s).';
     if (b.relue) t = 'Page relue à l\'écran — ' + t;
     if (b.corrige && b.corrige.length) t += ' · Corrigé au contrôle : ' + b.corrige.join(', ') + '.';
     if (b.manques && b.manques.length) t += ' · À revoir : ' + b.manques.join(', ') + '.';
@@ -194,8 +204,8 @@
     btn.onclick = function () {
       var dem = ta.value.trim(); if (dem.length < 4) { ta.focus(); A.toast('Écrivez ce que vous voulez sur la page.', 'attention'); return; }
       if (qMenu.sel.value === '?') { qMenu.sel.focus(); A.toast('Choisissez d\'abord où mettre la page sur le site.', 'attention'); return; }
-      btn.disabled = true; btn.textContent = 'Einstein prépare et vérifie la page… (jusqu\'à 5 min)'; rep.style.display = 'none';
-      demanderEinstein(d.compagnie, dem, null, selType.value).then(function (r) {
+      btn.disabled = true; btn.textContent = 'Einstein cherche, écrit et vérifie la page… (jusqu\'à 15 min, vous pouvez attendre ici)'; rep.style.display = 'none';
+      demanderEinstein(d.compagnie, dem, null, selType.value, function (n, ph) { btn.textContent = texteEtape('Einstein travaille encore', n, ph); }).then(function (r) {
         btn.disabled = false; btn.textContent = 'Créer la page avec Einstein';
         var cb = r.brouillon.contenu || {}, aContenu = (cb.sections || []).length || (cb.faq || []).length || (cb.blocs || []).length || r.brouillon.intro;
         if (!r.brouillon.vins.length && !aContenu) { rep.className = 'pgv-ein-rep erreur'; rep.textContent = texteRep(r); rep.style.display = ''; return; }
@@ -391,8 +401,8 @@
     var eBtn = h('button.btn.primaire', { type: 'button', text: 'Demander un changement' });
     eBtn.onclick = function () {
       var dem = eTa.value.trim(); if (dem.length < 4) { eTa.focus(); return; }
-      eBtn.disabled = true; eBtn.textContent = 'Einstein cherche, écrit et vérifie… (jusqu\'à 5 min)';
-      demanderEinstein(cie, dem, { titre: inT.value, titreEn: inTe.value, intro: inI.value, introEn: inIe.value, slug: inS.value, slugEn: inSe.value, vins: choisis, contenu: contenu, promo: lirePromo() }).then(function (r) {
+      eBtn.disabled = true; eBtn.textContent = 'Einstein cherche, écrit et vérifie… (jusqu\'à 15 min)';
+      demanderEinstein(cie, dem, { titre: inT.value, titreEn: inTe.value, intro: inI.value, introEn: inIe.value, slug: inS.value, slugEn: inSe.value, vins: choisis, contenu: contenu, promo: lirePromo() }, '', function (n, ph) { eBtn.textContent = texteEtape('Einstein travaille encore', n, ph); }).then(function (r) {
         var b = r.brouillon; eBtn.disabled = false; eBtn.textContent = 'Demander un changement';
         inT.value = b.titre; inTe.value = b.titreEn; inI.value = b.intro; inIe.value = b.introEn;
         if (!p) { inS.value = b.slug; inSe.value = b.slugEn; }
@@ -421,9 +431,8 @@
       capturerPage(cie, pg).then(function (imgs) {
         if (!imgs.length) throw new Error('Aucune capture : rechargez l\'extension Automax ← Imports (3.9.0) et acceptez sa nouvelle permission.');
         rBtn.textContent = 'Einstein relit la page… (jusqu\'à 4 min)';
-        return poster({ action: 'pagesVehiculesEinstein', compagnie: cie, demande: eTa.value.trim() || 'Relis la page et améliore-la.', page: pg, images: imgs }, 350000);
+        return poster({ action: 'pagesVehiculesEinstein', compagnie: cie, demande: eTa.value.trim() || 'Relis la page et améliore-la.', page: pg, images: imgs }, 350000).then(function (r0) { return suivreEinstein(r0, function (n, ph) { rBtn.textContent = texteEtape('Einstein relit encore', n, ph); }); });
       }).then(function (r) {
-        if (!r.brouillon) throw new Error(SCRIPT_PAS_A_JOUR);
         var b = r.brouillon; rBtn.disabled = false; eBtn.disabled = false; rBtn.textContent = 'Einstein relit la page';
         inT.value = b.titre; inTe.value = b.titreEn; inI.value = b.intro; inIe.value = b.introEn;
         if (b.vins.length) choisis = b.vins.slice();

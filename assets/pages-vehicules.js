@@ -104,6 +104,19 @@
       setTimeout(function () { if (!fini) { window.removeEventListener('message', sur); ok(''); } }, 8000);
     });
   }
+  // Aperçu : une page protégée (sans scripts) ne peut pas faire jouer YouTube ou Vimeo.
+  // On montre l'image de la vidéo et un lien qui l'ouvre ; sur le site publié, la vidéo joue.
+  function videosApercu(html) {
+    return String(html || '').replace(/<iframe\b[^>]*\bsrc=["']([^"']+)["'][^>]*>\s*<\/iframe>/gi, function (tout, src) {
+      var yt = /(?:youtube(?:-nocookie)?\.com\/embed\/|youtu\.be\/)([\w-]{11})/i.exec(src), vm = /player\.vimeo\.com\/video\/(\d+)/i.exec(src);
+      if (!yt && !vm) return tout;
+      var lien = yt ? 'https://www.youtube.com/watch?v=' + yt[1] : 'https://vimeo.com/' + vm[1];
+      var img = yt ? '<img src="https://i.ytimg.com/vi/' + yt[1] + '/hqdefault.jpg" alt="" style="width:100%;height:100%;object-fit:cover;display:block">' : '<div style="width:100%;height:100%;background:#111"></div>';
+      return '<a href="' + lien + '" target="_blank" rel="noopener" style="position:relative;display:block;aspect-ratio:16/9;max-width:100%;background:#000;text-decoration:none">' + img +
+        '<span style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:72px;height:50px;border-radius:12px;background:#ff0000;color:#fff;font-size:26px;line-height:50px;text-align:center">&#9654;</span>' +
+        '<span style="position:absolute;left:0;right:0;bottom:0;padding:6px 10px;background:rgba(0,0,0,.6);color:#fff;font:13px Arial">Aperçu : la vidéo joue sur le site publié (cliquez pour la voir sur YouTube)</span></a>';
+    });
+  }
   function attendre(ms) { return new Promise(function (ok) { setTimeout(ok, ms); }); }
   function capturerPage(cie, page) {
     return poster({ action: 'pagesVehiculesEinstein', mode: 'apercu', compagnie: cie, page: page }, 90000).then(function (r) {
@@ -113,7 +126,7 @@
       var f = document.createElement('iframe');
       f.setAttribute('sandbox', 'allow-same-origin');
       f.style.cssText = 'width:100%;height:100%;border:0;display:block';
-      f.srcdoc = '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/twitter-bootstrap/4.6.2/css/bootstrap.min.css"><style>body{padding:0 18px;font-family:Arial,Helvetica,sans-serif;color:#262626}</style></head><body>' + r.html + '</body></html>';
+      f.srcdoc = '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/twitter-bootstrap/4.6.2/css/bootstrap.min.css"><style>body{padding:0 18px;font-family:Arial,Helvetica,sans-serif;color:#262626}</style></head><body>' + videosApercu(r.html) + '</body></html>';
       voile.appendChild(f); document.body.appendChild(voile);
       var images = [];
       function fin() { try { document.body.removeChild(voile); } catch (e) {} return images; }
@@ -349,7 +362,7 @@
         var sel = h('select.saisie', [['haut', 'En haut (sous le titre)'], ['milieu', 'Au milieu (sous les véhicules)'], ['bas', 'En bas (après les questions)']].map(function (o) { return h('option', { value: o[0], text: o[1] }); }));
         sel.value = x.position || 'milieu'; sel.addEventListener('change', function () { x.position = sel.value; });
         var vue = h('iframe.pgv-apercu', { title: 'Aperçu du bloc', sandbox: '', style: { height: '220px' } });
-        function montrer() { vue.srcdoc = '<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@4.6.2/dist/css/bootstrap.min.css"><div class="container-fluid">' + (x.html || '') + '</div>'; }
+        function montrer() { vue.srcdoc = '<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@4.6.2/dist/css/bootstrap.min.css"><div class="container-fluid">' + videosApercu(x.html || '') + '</div>'; }
         var ta = champ(x, 'html', 'HTML (français)', true), taE = champ(x, 'htmlEn', 'HTML (anglais)', true);
         [ta, taE].forEach(function (l) { var t = l.querySelector('textarea'); t.style.fontFamily = 'monospace'; t.style.minHeight = '120px'; t.addEventListener('input', montrer); });
         montrer();
@@ -482,7 +495,7 @@
     var m = A.modale({ titre: 'Aperçu — ' + p.titre, corps: corps, large: true, proteger: false, boutons: [{ texte: 'Fermer', action: function (f) { f(); return false; } }] });
     this.html(p, 'fr').then(function (html) {
       A.vider(corps);
-      var doc = '<!doctype html><html><head><meta charset="utf-8"><base target="_blank"><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/twitter-bootstrap/4.6.2/css/bootstrap.min.css"><style>body{padding:12px 18px;font-family:Arial,Helvetica,sans-serif;color:#262626}</style></head><body>' + html + '</body></html>';
+      var doc = '<!doctype html><html><head><meta charset="utf-8"><base target="_blank"><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/twitter-bootstrap/4.6.2/css/bootstrap.min.css"><style>body{padding:12px 18px;font-family:Arial,Helvetica,sans-serif;color:#262626}</style></head><body>' + videosApercu(html) + '</body></html>';
       var f = h('iframe.pgv-apercu', { title: 'Aperçu de la page', sandbox: 'allow-popups allow-popups-to-escape-sandbox' });
       f.srcdoc = doc; corps.appendChild(f);
     }).catch(function (e) { A.vider(corps); corps.appendChild(h('div.pgv-vide', { text: String(e.message || e) })); });

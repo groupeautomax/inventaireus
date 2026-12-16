@@ -480,7 +480,7 @@
     // Liaisons : tout changement recalcule ; la destination bascule les blocs.
     this.elFiche.addEventListener('input', function (e) { self.recalculer(); if (e.target && (e.target.id === 'f-eblock' || e.target.id === 'f-dommages')) self.rendreEblock(); if (e.target && e.target.id === 'f-fournisseur') self.majCarteEblock(); });
     this.elFiche.addEventListener('change', function (e) {
-      if (e.target && e.target.id === 'f-destination') self.basculerExport(); else self.recalculer();
+      if (e.target && e.target.id === 'f-destination') { self.destinationTouchee = self.vinCourant || valeur('f-niv').trim(); self.basculerExport(); } else self.recalculer();
       if (e.target && /^f-release|^c-vehiculepaye$/.test(e.target.id)) {
         if (e.target.id === 'f-releasepaye' && e.target.value && el('c-vehiculepaye')) el('c-vehiculepaye').checked = true;
         if (e.target.id === 'f-releaseprov') e.target.value = e.target.value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 2);
@@ -1135,6 +1135,32 @@
     });
   };
 
+  /* 16 déc. (S97797E9E61, Marc-André : « je ne suis pas capable de changer d'inventaire ») : la « Destination inventaire » changée à la
+     main sur un véhicule déjà au registre ne le déplaçait pas. Après l'enregistrement, on offre le transfert (même geste que
+     « Transférer vers… » de l'inventaire) ; seulement si la case a été touchée, jamais d'après une vieille fiche. */
+  Fiche.prototype.transfertDemande = function (vin, feuille) {
+    var dest = valeur('f-destination'), touche = String(this.destinationTouchee || '').toUpperCase() === vin.toUpperCase();
+    this.destinationTouchee = '';
+    var de = String(feuille || (AMX.inventaire.parVin(vin) || {})._feuille || '').toUpperCase();
+    return touche && dest && de && dest !== de && AMX.perm('changerStatut') ? { vin: vin, de: de, vers: dest } : null;
+  };
+  Fiche.prototype.offrirTransfert = function (t) {
+    var self = this, I2 = AMX.inventaire;
+    return I2.lire(t.de, true).catch(function () {}).then(function () {
+      var v = I2.parVin(t.vin);
+      if (!v || !v.id || v._feuille !== t.de) { AMX.toast('Fiche enregistrée, mais le véhicule n\'a pas été retrouvé dans l\'inventaire ' + I2.nomFeuille(t.de) + ' : transférez-le depuis Inventaire › Occasion.', 'attention', 9000); return; }
+      if (v.statut === 'comptabilise') { AMX.toast('Dossier comptabilisé : le véhicule reste dans l\'inventaire ' + I2.nomFeuille(t.de) + '.', 'attention', 7000); val('f-destination', t.de); self.basculerExport(); return; }
+      return AMX.confirmer('Changer d\'inventaire ?', 'La fiche est enregistrée. Déplacer aussi ce véhicule de l\'inventaire ' + I2.nomFeuille(t.de) + ' vers ' + I2.nomFeuille(t.vers) + ' ? Il y arrivera avec le statut « Acheté ».', { ok: 'Déplacer vers ' + I2.nomFeuille(t.vers) }).then(function (ok) {
+        if (!ok) return;
+        return AMX.post({ action: 'transfer', sheet: t.de, id: v.id, toSheet: t.vers }).then(function (d) {
+          AMX.verifier(d, 'Transfert refusé par le serveur');
+          AMX.toast('Véhicule déplacé vers ' + I2.nomFeuille(t.vers), 'ok');
+          return Promise.all([t.de, t.vers].map(function (f) { return I2.lire(f, true).catch(function () {}); })).then(function () { self.verifierVerrouillage(t.vin, false); });
+        });
+      });
+    }).catch(function (e) { AMX.toast('Le véhicule n\'a pas changé d\'inventaire — ' + AMX.erreurTexte(e), 'erreur', 9000); });
+  };
+
   // Bouton unique : crée le véhicule au registre s'il n'y est pas, puis enregistre la fiche.
   Fiche.prototype.enregistrer = function () {
     var self = this;
@@ -1150,12 +1176,14 @@
     btn.classList.add('occupe');
     this.etat('Vérification du registre…');
 
+    this.transferer = null;
     this.registreExistant(vin).then(function (etat) {
       if (etat.incertain) {
         self.etat('Registre injoignable — la fiche sera enregistrée, mais le véhicule n\'a pas été ajouté au registre (pour éviter un doublon). Réessayez plus tard.');
         return;
       }
       if (etat.existe) {
+        self.transferer = self.transfertDemande(vin, etat.feuille);
         self.etat('Véhicule déjà au registre' + (etat.feuille ? ' (' + AMX.inventaire.nomFeuille(etat.feuille) + ')' : '') + ' — enregistrement de la fiche…');
         return;
       }
@@ -1196,6 +1224,7 @@
         if (v && v._feuille) AMX.inventaire.lire(v._feuille, true).catch(function () {});
         else if (self.contexte && self.contexte._feuille) AMX.inventaire.lire(self.contexte._feuille, true).catch(function () {});
         if (!self.contexteVerifie) self.verifierVerrouillage(vin, false);
+        if (self.transferer) { var tr = self.transferer; self.transferer = null; self.offrirTransfert(tr); }
       });
     }).catch(function (e) {
       if (e && e.doux) { self.etat(e.message); AMX.toast(e.message, 'attention', 7000); }

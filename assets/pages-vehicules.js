@@ -523,6 +523,7 @@
           var res = d.resultat || {}, notes = (res.notes || []).join(' · ');
           if (d.erreur || !res.n) { lancer.disabled = false; lancer.textContent = 'Publier dans D2C'; }
           else { lancer.disabled = true; lancer.textContent = '✓ Publié'; lancer.className = 'btn'; lancer.style.background = 'var(--vert)'; lancer.style.color = '#fff'; lancer.style.borderColor = 'var(--vert)'; }
+          if (Array.isArray(res.menus) && res.menus.length) poster({ action: 'pagesVehiculesEinstein', mode: 'menus', compagnie: p.compagnie, menus: res.menus }).catch(function () {});   /* 17 déc. : onglets du site lus par l'extension */
           if (d.erreur) { detail.className = 'pgv-ein-rep erreur'; detail.textContent = 'D2C : ' + d.erreur; return; }
           detail.className = 'pgv-ein-rep'; detail.textContent = (res.n ? 'Enregistré dans D2C. ' : 'Rien d\'enregistré. ') + notes + (res.n ? ' Vérification en ligne dans une minute…' : '');
           if (!res.n) return;

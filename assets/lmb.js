@@ -264,6 +264,22 @@
         for (var i = (s.lignes || []).length - 1; i >= 0; i--) { var f2 = s.lignes[i].f, v = String(f2.vin || '').toUpperCase(); if (f2._note || !/^[A-Z0-9]{11,17}$/.test(v)) continue; if (vu[v]) f2._doublon = true; else vu[v] = true; }
       }
     });
+    /* 16 déc. (S7CAB45C414) : un véhicule marqué « revenu » dans ScanAutomax paraît aussi dans l'onglet Vendus
+       (s'il n'y est pas déjà). La ligne reste celle de la flotte : Rouvrir, Modifier et les papiers marchent pareil. */
+    var flottesBase = (rep.sources || []).filter(function (s) { return s.type === 'flotte' && s.base; });
+    (rep.sources || []).forEach(function (sv) {
+      if (sv.type !== 'vendus') return;
+      flottesBase.forEach(function (sf) {
+        (sf.lignes || []).forEach(function (l) {
+          var f = l.f || {};
+          if (!(f.retour || f.retourTexte) || f._vendu) return;
+          var f2 = Object.assign({}, f); f2._retourScan = true;
+          var l2 = { r: l.r, c: l.c, f: f2 };
+          try { Object.defineProperty(l2, '_src', { value: sf, enumerable: false, configurable: true }); } catch (eR) {}
+          sv.lignes.push(l2);
+        });
+      });
+    });
     return rep;
   }
 
@@ -1245,7 +1261,7 @@
       ['Location / mois', function (f) { return moisEl(f); }, 'num'],
       ['Retour', function (f) { return f.retour ? [dateCourte(f.retour), f.kmRetour ? h('span.s', { text: AMX.fmtNombre(f.kmRetour) + ' km' }) : null] : (f.retourTexte || ''); }],
       ['Note', function (f) { return f.note || ''; }, 'note'],
-      ['À surveiller', function (f) { return (f._vendu ? [h('span.puce', { text: 'Vendu (' + f._vendu.onglet + ')', style: { marginRight: '4px' } })] : []).concat((f._alertes || []).map(function (a) { return h('span.puce.' + (a[0] === 'rdprm' ? 'alerte' : 'attention'), { text: a[1], style: { marginRight: '4px' } }); })); }]
+      ['À surveiller', function (f) { return (f._vendu ? [h('span.puce', { text: 'Vendu (' + f._vendu.onglet + ')', style: { marginRight: '4px' } })] : []).concat(f._retourScan ? [h('span.puce.info', { text: 'Revenu (ScanAutomax)', style: { marginRight: '4px' } })] : []).concat((f._alertes || []).map(function (a) { return h('span.puce.' + (a[0] === 'rdprm' ? 'alerte' : 'attention'), { text: a[1], style: { marginRight: '4px' } }); })); }]
     ];
     if (s.type === 'contrats') return [
       ['Stock', function (f) { return h('b.mono', { text: f.stock || '—' }); }],
@@ -1281,7 +1297,7 @@
     if (glisse) thead.firstChild.appendChild(h('th.lmb-retirer', { 'aria-label': 'Ne plus suivre' }));
     liste.slice(0, max).forEach(function (l) {
       var tds = cols ? cols.map(function (c) { return h('td' + (c[2] ? '.' + c[2] : ''), [c[1](l.f)]); }) : l.c.slice(0, 8).map(function (v) { return h('td', { text: v }); });
-      var tr = h('tr.cliquable', { 'data-vin': l.f._cle || '', onclick: function () { self.detail(s, l); } }, tds);
+      var tr = h('tr.cliquable', { 'data-vin': l.f._cle || '', onclick: function () { self.detail(l._src || s, l); } }, tds);
       if (glisse) {
         var td = h('td.lmb-retirer');
         if (l.f._cle) {

@@ -49,7 +49,7 @@ function OFD_lignes_(d, en) {
 /** Ce qui manque au document. bloque : pas d'envoi sans ça. */
 function OFD_manque_(d) {
   var m = [], c = d.client || {}, v = d.veh || {}, ve = d.vendeur || {}, co = d.concession || {}, on = co.province === 'ON', p = d.prix || {}, a = function (t, b) { m.push({ texte: t, bloque: b !== false }); };
-  if (!c.nom) a('Nom complet du client'); if (!c.adresse || !c.ville) a('Adresse du client'); if (!co.nomLegal || !co.adresse) a('Nom légal et adresse de la concession'); if (!co.permis) a('Numéro de permis du commerçant');
+  if (!c.nom) a('Nom complet du client'); if (!c.adresse || !c.ville) a('Adresse du client'); if (!co.nomLegal || !co.adresse) a('Nom légal et adresse de la concession'); if (!co.permis) a(on ? 'Numéro OMVIC de la concession' : 'Permis de commerçant de la concession'); if (!co.telephone) a('Téléphone de la concession', false);
   if (!/^[A-HJ-NPR-Z0-9]{17}$/.test(v.vin || '')) a('NIV du véhicule'); if (!p.vehicule) a('Prix du véhicule'); if (!d.livraison) a('Date de livraison'); if (!d.expire) a('Date limite de l\'offre'); if (!ve.nom) a('Nom du conseiller');
   if (d.co && !d.co.nom) a('Nom du co-acheteur');
   (d.echanges || []).forEach(function (e) { if (!e.modele) a('Description du véhicule d\'échange'); if (e.vin && !/^[A-HJ-NPR-Z0-9]{11,17}$/i.test(e.vin)) a('NIV du véhicule d\'échange'); if (!e.km) a('Kilométrage du véhicule d\'échange', on); if (on && (!e.vin || !e.couleur)) a('NIV et couleur du véhicule d\'échange (Ontario)'); if (Number(e.solde) && !e.preteur) a('Nom du prêteur du véhicule d\'échange', false); });

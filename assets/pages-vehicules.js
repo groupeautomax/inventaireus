@@ -430,12 +430,13 @@
           } else { if (i >= 0) choisis.splice(i, 1); delete horsSel[c.vin]; }
           compte.textContent = choisis.length + ' choisi' + (choisis.length > 1 ? 's' : '');
         };
-        var ph = (c.photos || []).slice(0, 4);
+        var ph = (c.photos || []).slice(0, 6);
         zoneH.appendChild(h('div', { style: { display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '10px', padding: '10px', border: '1px solid var(--trait)', borderRadius: '10px', marginBottom: '8px', background: '#fff' } }, [
           h('div', { style: { display: 'flex', gap: '4px', alignItems: 'flex-start' } }, [cb].concat(ph.length ? ph.map(function (u, k) { return h('img', { src: u, alt: '', loading: 'lazy', style: { width: k ? '56px' : '120px', aspectRatio: '4/3', objectFit: 'cover', borderRadius: '6px', filter: 'brightness(1.06) contrast(1.08) saturate(1.12)' } }); }) : [h('span', { text: 'Pas de photo' })])),
           h('div', [
             h('div', { style: { fontWeight: 'bold', fontSize: '16px' }, text: (c.nom || c.vin) + (c.version ? ' ' + c.version : '') }),
-            h('div', { style: { fontSize: '14px', color: 'var(--encre-3)' }, text: [km(c.km), c.acheteLe ? 'acheté le ' + c.acheteLe : '', 'NIV …' + String(c.vin).slice(-8)].filter(Boolean).join(' · ') }),
+            h('div', { style: { fontSize: '14px', color: 'var(--encre-3)' }, text: [km(c.km), c.acheteLe ? 'acheté le ' + c.acheteLe : '', c.stock ? '# ' + c.stock : '', 'NIV …' + String(c.vin).slice(-8), (c.photos || []).length + ' photos'].filter(Boolean).join(' · ') }),
+            c.statut ? h('div', { style: { fontSize: '13px', fontWeight: 'bold', color: c.statut === 'inconnu' ? '#b45309' : '#047857' }, text: c.statut === 'stock' ? 'Chez nous (registre)' : c.statut === 'demo' ? 'Démo chez nous (Neufs)' : 'Pas dans nos registres : peut-être déjà revendu' }) : null,
             h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'flex-end', margin: '6px 0' } }, [
               h('label', ['PDSF', inP]), montantsH ? h('label', ['Frais', inF]) : null, montantsH ? h('label', ['Marge à garder', inG]) : null, h('label', ['Rabais additionnel', inA]), h('label', ['Rabais total', inR])
             ]),

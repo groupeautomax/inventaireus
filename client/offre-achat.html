@@ -18,15 +18,15 @@
   .champ { margin: 14px 0; } .champ label { display: block; font-weight: bold; margin-bottom: 4px; } .champ input { font: inherit; width: 100%; box-sizing: border-box; height: 46px; padding: 0 12px; border: 1px solid #8A94A3; border-radius: 8px; } .champ input.ini { width: 110px; }
   .tablette { position: relative; height: 180px; border: 1px dashed #6B7480; border-radius: 10px; background: #fff; touch-action: none; overflow: hidden; cursor: crosshair; } .tablette::before { content: ""; position: absolute; left: 22px; right: 22px; bottom: 44px; border-bottom: 1px solid #c9ced6; } .tablette-canvas { position: relative; display: block; z-index: 1; } .efface { min-height: 36px; border: 0; padding: 0; text-decoration: underline; color: #4B5563; background: none; }
   .gestes { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; } .err { color: #B42318; font-weight: bold; } .aide { color: #4B5563; font-size: 14px; } [hidden] { display: none !important; }
-  @media (max-width: 560px) { main { padding: 10px; } .feuille, .signer, .msg { padding: 16px; } .ofd-tete, .ofd-tete tbody, .ofd-tete tr, .ofd-tete td, .ofd-2, .ofd-2 tbody, .ofd-2 tr, .ofd-2 td { display: block; width: auto !important; } .ofd-d { text-align: left !important; } }
-  @media print { header, .signer, .msg { display: none !important; } body { background: #fff; } main { padding: 0; max-width: none; } .feuille { border: 0; padding: 0; } @page { size: letter; margin: .6in; } }
+  @media (max-width: 560px) { main { padding: 10px; } .feuille, .signer, .msg { padding: 16px; } .ofd-tete, .ofd-tete tbody, .ofd-tete tr, .ofd-tete td, .ofd-2, .ofd-2 tbody, .ofd-2 tr, .ofd-2 td { display: block; width: auto !important; } .ofd-d { text-align: left !important; } .ofd-g, .ofd-g tbody { display: block; } .ofd-g tr { display: grid; grid-template-columns: 42% 1fr; } .ofd-sigs, .ofd-sigs tbody, .ofd-sigs tr, .ofd-sigs td { display: block; } .ofd-g td { white-space: normal !important; width: auto !important; overflow-wrap: anywhere; } }
+  @media print { header, .signer, .msg { display: none !important; } body { background: #fff; } main { padding: 0; max-width: none; } .feuille { border: 0; padding: 0; } @page { size: letter; margin: .5in; } }
 </style>
 <style id="css-doc"></style>
 </head>
 <body>
 <header><div><b id="nom">&nbsp;</b><button type="button" id="langue" hidden></button><button type="button" id="imprimer" hidden></button></div></header>
 <main id="m" aria-live="polite"><p class="aide">Chargement de votre offre…</p></main>
-<script src="../assets/offre-doc.js?v=656"></script>
+<script src="../assets/offre-doc.js?v=657"></script>
 <script>
 (function () {
   'use strict';

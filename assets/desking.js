@@ -169,7 +169,7 @@
     else if (mode === 'quasi') { r.taux = ligne && ligne.quasi && e.credit >= 1 ? ligne.quasi[e.credit - 1] : undefined; if (r.taux === undefined) { r.possible = false; r.raison = ligne && ligne.quasi ? 'Choisissez un niveau de crédit moyen.' : 'Pas offert pour ce véhicule.'; } }
     else if (mode === 'rcl') { r.taux = ligne && ligne.dgz; if (!r.taux) { r.possible = false; r.raison = 'Pas offert pour ce véhicule.'; } }
     else if (mode === 'banque') { r.taux = e.tauxBanque; if (!(r.taux >= 0)) { r.possible = false; r.raison = 'Entrez le taux de la banque.'; } }
-    else if (loc) { r.taux = ligne && ligne.loc ? ligne.loc[terme] : undefined; if (r.taux === undefined) { r.possible = false; r.raison = 'Pas de location de ' + terme + ' mois pour ce véhicule.'; } else if (!e.residuelPct) { r.possible = false; r.raison = 'Résiduel inconnu : choisissez la version ou entrez-le.'; } }
+    else if (loc) { r.taux = ligne && ligne.loc ? ligne.loc[terme] : undefined; if (r.taux === undefined) { r.possible = false; r.raison = 'Pas de location de ' + terme + ' mois pour ce véhicule.'; } else if (!e.residuelPct) { r.possible = false; r.raison = { attente: 'Valeurs résiduelles en chargement…', erreur: 'Valeurs résiduelles pas reçues : rechargez la page ou entrez le résiduel.', aucun: 'Résiduel absent de nos données : prenez-le au portail de la Financière GM et entrez-le.' }[e.residuelEtat] || 'Résiduel inconnu : choisissez la version ou entrez-le.'; } }
     if (e.credit >= 1 && (mode === 'gm' || mode === 'rcl')) { r.possible = false; r.raison = 'Réservé au crédit préférentiel.'; }
     var poss = rabaisPossibles(P, ligne, t, e, mode);
     r.aVerifier = poss.filter(function (x) { return x.verifier; });
@@ -417,13 +417,13 @@
   /* Résiduels : les locations du mois lues sur le site de la concession (?programmesMois). */
   function jetons(t) {
     t = norm(String(t || '').replace(/SIERRA\s*:\s*([^\/]+?)\s*\/\s*(?:YKN|YUKON)\s*\/\s*YKNXL\s*:\s*(.+)$/i, function (m, a, b, pos, tout) { return /YUKON|YKN/i.test(tout.slice(0, pos)) ? b : a; }));
-    t = t.replace(/PRIVILEGIE|\bPREF\b/g, 'PREFERRED').replace(/SPORT DE TOURISME?|SPORT TOURING/g, 'ST').replace(/WORK TRUCK/g, 'WT').replace(/PACKAGE (LT|LS|RS) OPTION (\d)/g, '$2$1').replace(/\bAU ULTIMATE\b/g, 'DENALI ULTIMATE').replace(/CUSTOM TRAIL BOSS/g, 'CUSTOM TRAILBOSS').replace(/LT TRAIL BOSS/g, 'LT TRAILBOSS').replace(/TRAIL BOSS/g, 'TRAILBOSS').replace(/HIGH COUNTRY/g, 'HIGHCOUNTRY').replace(/\bSIERRA PRO\b/g, 'PRO').replace(/CABRIOLET|CONVERTIBLE/g, 'CABRIO');
-    return t.split(' ').filter(function (x) { return /^([123]?LT|[12]?LS|[12]?RS|[123]LZ|LTZ|PREMIER|RST|Z71|ZR2|WT|CUSTOM|TRAILBOSS|HIGHCOUNTRY|PRO|SLE|SLT\d?|ELEVATION|AT4X?|DENALI|ULTIMATE|PREFERRED|ST|AVENIR|ACTIV|SS|2X|3X|CABRIO|HYBRID|PASSENGER|CARGO)$/.test(x); }).map(function (x) { return x === 'LTZ' ? 'PREMIER' : x.replace(/^[12](RS|LT|LS)$/, '$1').replace(/^SLT\d$/, 'SLT'); });
+    t = t.replace(/PRIVILEGIE|\bPREF\b/g, 'PREFERRED').replace(/SPORT DE TOURISME?|SPORT TOURING/g, 'ST').replace(/WORK TRUCK/g, 'WT').replace(/PACKAGE (LT|LS|RS) OPTION (\d)/g, '$2$1').replace(/\bAU ULTIMATE\b/g, 'DENALI ULTIMATE').replace(/CUSTOM TRAIL BOSS/g, 'CUSTOM TRAILBOSS').replace(/LT TRAIL BOSS/g, 'LT TRAILBOSS').replace(/TRAIL BOSS/g, 'TRAILBOSS').replace(/HIGH COUNTRY/g, 'HIGHCOUNTRY').replace(/\bLT TRAILBOSS\b/g, 'TRAILBOSS').replace(/PERSONNALISEE?/g, 'CUSTOM').replace(/SIGNSPORT/g, 'SIGNATURE SPORT').replace(/LUXE HAUT DE GAMME/g, 'PREMIUM LUXURY').replace(/\bLUXE\b/g, 'LUXURY').replace(/V SERIES|SERIE V|(OPTIQ|LYRIQ) V\b/g, 'VSERIES').replace(/\bSIERRA PRO\b/g, 'PRO').replace(/CABRIOLET|CONVERTIBLE/g, 'CABRIO');
+    return t.split(' ').filter(function (x) { return /^([123]?LT|[12]?LS|[12]?RS|[123]LZ|LTZ|PREMIER|RST|Z71|ZR2|WT|CUSTOM|TRAILBOSS|HIGHCOUNTRY|PRO|SLE|SLT\d?|ELEVATION|AT4X?|DENALI|ULTIMATE|PREFERRED|ST|AVENIR|ACTIV|SS|2X|3X|CABRIO|HYBRID|PASSENGER|CARGO|ESV|IQL|LUXURY|SPORT|PLATINUM|PREMIUM|SIGNATURE|VSERIES)$/.test(x); }).map(function (x) { return x === 'LTZ' ? 'PREMIER' : x.replace(/^[12](RS|LT|LS)$/, '$1').replace(/^SLT\d$/, 'SLT'); });
   }
   function residuels(progs, v, t) {
-    var num = (/(2500|3500)/.exec(norm(v.modele)) || [])[1] || '', pk = /PICKUP|SUT/.test(norm(v.modele)), a = jetons([v.modele, v.version].join(' '));
+    var num = (/(2500|3500)/.exec(norm(v.modele)) || [])[1] || '', pk = /PICKUP|SUT|CAMION/.test(norm(v.modele)), a = jetons([v.modele, v.version].join(' '));
     var l = (progs || []).filter(function (p) {
-      if (p.type !== 'location' || !p.grille || +p.anneeMin > t.an || +p.anneeMax < t.an) return false;
+      if (t.cab === 'tronque' || p.type !== 'location' || !p.grille || +p.anneeMin > t.an || +p.anneeMax < t.an) return false;
       var pt = traits({ annee: t.an, modele: p.modele }); if (pt.modele !== t.modele) return false;
       if (num && String(p.modele).indexOf(num) < 0) return false;
       return t.modele !== 'HUMMER EV' || /PICKUP/i.test(p.modele) === pk;
@@ -434,7 +434,8 @@
     var vus = {}; l = l.filter(function (x) { if (vus[x.nom]) return false; vus[x.nom] = 1; return true; });
     /* Sûr : même version, ou tous les choix donnent le même résiduel. */
     var memes = l.length > 0 && l.every(function (x) { return JSON.stringify(x.g) === JSON.stringify(l[0].g); });
-    return { liste: l, choix: l.length && (l[0].exact || memes) ? l[0] : null };
+    var ex = l.filter(function (x) { return x.exact; }), un = ex.length > 0 && ex.every(function (x) { return JSON.stringify(x.g) === JSON.stringify(ex[0].g); });
+    return { liste: l, choix: memes ? l[0] : (un ? ex[0] : null) };
   }
 
 
@@ -453,6 +454,7 @@
   function chargerEvaluations(force) { var l = []; if (A.evalDemandes) l.push(A.evalDemandes.charger(!!force)); if (!(A.representantEval && A.representantEval()) && A.voitEvaluations && A.voitEvaluations() && A.evaluations) { if (force) A.evaluations.vider(); l.push(A.evaluations.charger()); } return Promise.all(l.map(function (p) { return Promise.resolve(p).catch(function () {}); })); }
   var ETAT_EVAL = { approbation: 'En attente de la direction', afaire: 'Chez l\'évaluateur', encours: 'En évaluation', aconfirmer: 'Montant à confirmer par la direction', refusee: 'Évaluation refusée', sansvaleur: 'Évalué, valeur client pas encore inscrite' };
 
+  var PROGS = {};
   function Vue(c, ctx) {
     css(); A.vider(c); var self = this, p = (ctx && ctx.params) || {}, choisie = A.compagnieChoisie ? A.compagnieChoisie('inventaire') : '';
     this.cie = CIES[choisie] ? choisie : cies()[0]; this.v = null; this.P = null; this.neufs = null; this.banques = null; this.progs = {}; this.detruit = false; this.onglet = 'transaction'; this.recherche = ''; this.triStock = 'jours'; this.portail = !!(A.representantEval && A.representantEval());
@@ -475,11 +477,37 @@
   Vue.prototype.tout = function () { this.dessiner(); this.calculer(); };
   Vue.prototype.paquet = function () { return { id: this.id, cie: this.cie, vin: this.v ? this.v.vin : '', o: clone(this.o), versions: clone(this.versions), statut: this.statut }; };
   Vue.prototype.reprendre = function (b) { var o = b.o; this.prendre(b.vin, true); this.remiseAZero(); Object.assign(this.o, clone(o)); this.id = b.id || ''; this.versions = clone(b.versions || []); this.statut = b.statut || ''; if (!this.v) A.toast('Ce véhicule n\'est plus dans le stock.', 'erreur'); this.choisirResiduel(); this.tauxAuto(); this.tout(); };
-  Vue.prototype.chargerProgs = function () { var self = this, c = this.cie; if (this.progs[c]) return; this.progs[c] = []; A.get({ programmesMois: 1, compagnie: c }, { discret: true, secours: false, delai: 60000 }).then(function (d) { self.progs[c] = d && d.programmes || []; self.progsBase = self.progsBase || {}; self.progsBase[c] = d && d.pdsf || {}; self.choisirResiduel(); self.dessinerVehicule(); self.calculer(); }, function () { self.progs[c] = null; }); };
+  /* Locations du mois : lentes à venir (10 à 15 s). Gardées pour la page ; l'écran dit « en chargement » au lieu de « inconnu ». */
+  Vue.prototype.chargerProgs = function () {
+    var self = this, c = this.cie; this.progsBase = this.progsBase || {}; this.progsEtat = this.progsEtat || {}; if (this.progsEtat[c]) return;
+    var recu = function (d) { self.progs[c] = d.programmes; self.progsBase[c] = d.pdsf || {}; self.progsEtat[c] = 'pret'; };
+    if (PROGS[c]) { recu(PROGS[c]); return; }
+    this.progs[c] = []; this.progsEtat[c] = 'attente'; var essai = 0;
+    (function lire() { A.get({ programmesMois: 1, compagnie: c }, { discret: true, secours: false, delai: 60000 }).then(function (d) {
+      if (!d || !d.programmes) throw new Error('vide'); if (d.programmes.length) PROGS[c] = { programmes: d.programmes, pdsf: d.pdsf }; recu(d);
+      if (self.detruit) return; self.choisirResiduel(); self.dessinerVehicule(); self.calculer();
+    }).catch(function () { if (self.detruit) return; if (++essai < 2) { lire(); return; } self.progsEtat[c] = ''; self.progsErreur = self.progsErreur || {}; self.progsErreur[c] = true; self.calculer(); }); })();
+  };
   Vue.prototype.montants = function () { return !!(this.neufs && this.neufs.montants); };
+  /* Un même NIV arrive de plusieurs sources (portail GM, système de la concession, site) : une seule fiche. Celle en stock d'abord,
+     puis le portail GM ; la version et le coûtant manquants viennent du système de la concession, jamais du site (versions parfois fausses). */
+  var GROUPES_GMC = { '5SA': 'Denali', '3SA': 'SLE' };
+  function enVente(v) { return !!(v.enStock && v.indisponible !== 'vendu-constructeur' && !v.venduConstructeur); }
+  function fusionner(l) {
+    l = l.slice().sort(function (a, b) { return (enVente(b) - enVente(a)) || ((b.source === 'portail-gm') - (a.source === 'portail-gm')); });
+    var v = Object.assign({}, l[0]); l.slice(1).forEach(function (x) {
+      if (x.compagnie !== v.compagnie) return; if (!v.coutFacture && x.coutFacture) v.coutFacture = x.coutFacture; if (!v.stock && x.stock) v.stock = x.stock; if (!Number(v.prix) && Number(x.prix)) v.prix = x.prix;
+      if (!v.version && x.version && /^drive/.test(x.source || '') && jetons([x.version].join(' ')).length) v.version = x.version;
+    });
+    if (!v.version && /GMC/i.test(v.marque || '') && /SIERRA|YUKON/i.test(v.modele || '')) v.version = GROUPES_GMC[String((v.extra && v.extra.options) || '').split(' ')[0]] || '';
+    return v;
+  }
+  Vue.prototype.fiches = function () {
+    if (this.indexDe !== this.neufs) { var ix = {}; ((this.neufs && this.neufs.vehicules) || []).forEach(function (v) { var k = v.vin + '|' + v.compagnie; (ix[k] = ix[k] || []).push(v); }); Object.keys(ix).forEach(function (k) { ix[k] = fusionner(ix[k]); }); this.index = ix; this.indexDe = this.neufs; }
+    return this.index || {};
+  };
   Vue.prototype.stock = function (cie) {
-    cie = cie || this.cie; var vus = {}; return ((this.neufs && this.neufs.vehicules) || []).filter(function (v) { return v.enStock && v.compagnie === cie && v.indisponible !== 'vendu-constructeur' && !v.venduConstructeur && /CHEV|GMC|BUICK|CADILLAC/i.test(v.marque || ''); })
-      .sort(function (a, b) { return (b.source === 'portail-gm') - (a.source === 'portail-gm'); }).filter(function (v) { if (vus[v.vin]) return false; vus[v.vin] = 1; return true; });
+    cie = cie || this.cie; var ix = this.fiches(); return Object.keys(ix).map(function (k) { return ix[k]; }).filter(function (v) { return enVente(v) && v.compagnie === cie && /CHEV|GMC|BUICK|CADILLAC/i.test(v.marque || ''); });
   };
   Vue.prototype.infoVehicule = function (v) {
     var x = v.extra || {}, tr = Number(x.transport) || 0, pd = Number(x.pdsf) || Math.max(0, (Number(v.prix) || 0) - tr); if (!tr && Number(v.prix) > pd) tr = Number(v.prix) - pd;
@@ -487,7 +515,7 @@
     return { pdsf: pd, transport: tr, res: res, base: base || pd };
   };
   Vue.prototype.prendre = function (vin, silencieux) {
-    var v = ((this.neufs && this.neufs.vehicules) || []).filter(function (x) { return x.vin === vin; }).sort(function (a, b) { return (b.source === 'portail-gm') - (a.source === 'portail-gm'); })[0]; if (!v) { this.v = null; return; }
+    var ix = this.fiches(), v = ix[vin + '|' + this.cie], autres = Object.keys(ix).filter(function (k) { return k.indexOf(vin + '|') === 0; }).map(function (k) { return ix[k]; }); if (!v || !enVente(v)) v = autres.filter(enVente)[0] || v || autres[0]; if (!v) { this.v = null; return; }
     if (CIES[v.compagnie] && v.compagnie !== this.cie) { this.cie = v.compagnie; this.chargerProgs(); }
     /* On change de véhicule en gardant le client, ses échanges et sa durée : c'est la même négociation. */
     var g = this.o, vers = this.versions, id = this.id; this.remiseAZero(); ['client', 'telephone', 'actuel', 'frais', 'comptant', 'date', 'terme', 'termeLoc', 'km', 'garde', 'freq', 'credit', 'conds', 'echanges', 'produits'].forEach(function (k) { this.o[k] = g[k]; }, this); if (!silencieux) { this.versions = vers; this.id = id; }
@@ -508,7 +536,7 @@
   Vue.prototype.entrees = function () {
     var o = this.o, g = this.grille(), km = g && (g[o.km] || null), r = km && km[o.termeLoc] ? km[o.termeLoc][1] : 0, ec = echanges(o.echanges), prot = 0; o.produits.forEach(function (x) { prot += nombre(x.prix); });
     return { date: o.date, prix: nombre(o.prix), pdsf: this.pdsf || 0, pdsfBase: this.pdsfBase || 0, transport: this.transport || 0, pdsfTransport: (this.pdsf || 0) + (this.transport || 0), frais: nombre(o.frais), protections: prot, echange: ec.valeur, solde: ec.solde, surevaluation: ec.surevaluation, comptant: nombre(o.comptant), rabaisConcession: nombre(o.rabaisConcession), taxePct: TAXES[o.prov], province: o.prov, luxe: o.luxe, credit: o.credit, accResid: nombre(o.accResid), kmDemo: nombre(o.kmDemo), centsKm: o.centsKm, terme: o.terme, termeLoc: o.termeLoc, km: o.km, garde: o.garde,
-      tauxBanque: nombre(o.tauxBanque), banqueParTerme: o.tauxMain ? null : this.banqueParTerme, residuelPct: o.residuelMain ? nombre(o.residuelMain) : r, residuels: o.residuelMain ? null : g, conds: Object.assign({}, ec.conds, o.conds), retires: o.retires, parNiv: this.parNiv, siteNsc: this.siteNsc, ligneId: o.ligneId };
+      tauxBanque: nombre(o.tauxBanque), banqueParTerme: o.tauxMain ? null : this.banqueParTerme, residuelPct: o.residuelMain ? nombre(o.residuelMain) : r, residuels: o.residuelMain ? null : g, conds: Object.assign({}, ec.conds, o.conds), retires: o.retires, parNiv: this.parNiv, siteNsc: this.siteNsc, ligneId: o.ligneId, residuelEtat: r || o.residuelMain || !this.v ? '' : ((this.progsEtat || {})[this.cie] === 'attente' ? 'attente' : ((this.progsErreur || {})[this.cie] ? 'erreur' : (((this.res && this.res.liste) || []).length ? '' : 'aucun'))) };
   };
   Vue.prototype.champ = function (cle, lib, aide, opts) {
     var self = this, i = h('input.saisie', Object.assign({ type: 'text', inputmode: 'decimal', value: this.o[cle], placeholder: '0', autocomplete: 'off', id: 'dk-' + cle }, opts || {}));

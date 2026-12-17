@@ -382,6 +382,68 @@
     var selGenre = h('select.saisie', [h('option', { value: '', text: 'Neufs et occasions' }), h('option', { value: 'neuf', text: 'Neufs' }), h('option', { value: 'occasion', text: 'Occasions' }), h('option', { value: 'demo', text: 'Démos' })]);
     var vs = (d.vehicules || []).slice();
     var parVin = {}; vs.forEach(function (x) { parVin[x.vin] = x; });
+
+    /* 17 déc. : démos achetées (BMW FS, Manheim) qui ne sont pas sur le site. PDSF − rabais démo = prix final.
+       Rabais proposé = marge disponible (PDSF − coût − frais) − marge à garder. Le coût et la marge ne sortent jamais sur la page. */
+    var horsSel = {}; Object.keys((p && p.hors) || {}).forEach(function (v) { horsSel[v] = Object.assign({}, p.hors[v]); });
+    var horsC = (d.horsSite || []).slice(), montantsH = !!d.montants;
+    Object.keys(horsSel).forEach(function (v) { if (!horsC.some(function (c) { return c.vin === v; })) { var x = horsSel[v]; horsC.unshift({ vin: v, nom: x.nom, annee: x.annee, km: x.km, pdsf: x.pdsf, photo: (x.photos || [])[0], photos: x.photos || [], cout: x.cout }); } });
+    var zoneH = h('div.pgv-hors');
+    function nb(v) { var n = parseFloat(String(v || '').replace(/[^0-9.,\-]/g, '').replace(',', '.')); return isFinite(n) ? n : 0; }
+    function dessinerHors() {
+      A.vider(zoneH);
+      if (!horsC.length) return;
+      zoneH.appendChild(h('h4', { style: { margin: '14px 0 4px' }, text: 'Démos achetées pas sur le site (' + horsC.length + ')' }));
+      zoneH.appendChild(h('p', { style: { margin: '0 0 6px', fontSize: '14px', color: 'var(--encre-3)' }, text: 'Cochez pour les mettre sur la page avec les photos de BMW FS (améliorées). La page montre le PDSF, le rabais démo et le prix final.' + (montantsH ? ' Rabais proposé = marge disponible − marge à garder.' : '') }));
+      horsC.forEach(function (c) {
+        var sel = horsSel[c.vin], on = choisis.indexOf(c.vin) >= 0 && !!sel;
+        var x = sel || { pdsf: c.pdsf || 0, frais: 0, garder: 0, rabais: 0 };
+        var inP = h('input.saisie', { type: 'text', inputmode: 'numeric', value: x.pdsf ? String(x.pdsf) : '', placeholder: 'PDSF', style: { width: '110px' } });
+        var inF = h('input.saisie', { type: 'text', inputmode: 'numeric', value: x.frais ? String(x.frais) : '', placeholder: '0', style: { width: '90px' } });
+        var inG = h('input.saisie', { type: 'text', inputmode: 'numeric', value: x.garder ? String(x.garder) : '', placeholder: '0', style: { width: '90px' } });
+        var inR = h('input.saisie', { type: 'text', inputmode: 'numeric', value: x.rabais ? String(x.rabais) : '', placeholder: 'Rabais', style: { width: '110px' } });
+        var info = h('div', { style: { fontSize: '14px' } });
+        var rabaisTouche = !!(sel && sel.rabais);
+        function calc(auto) {
+          var pdsf = nb(inP.value), frais = nb(inF.value), garder = nb(inG.value);
+          var marge = montantsH && c.cout > 0 && pdsf > 0 ? pdsf - c.cout - frais : null;
+          if (auto && !rabaisTouche && marge !== null) inR.value = String(Math.max(0, Math.round(marge - garder)));
+          var rab = nb(inR.value), fin = pdsf > 0 ? pdsf - rab : 0;
+          var t = [];
+          if (montantsH && c.cout > 0) t.push('Coût ' + argent(c.cout) + (frais ? ' + frais ' + argent(frais) : ''));
+          if (marge !== null) t.push('Marge disponible ' + (marge >= 0 ? argent(marge) : '−' + argent(-marge)));
+          if (pdsf > 0) t.push('Prix final ' + argent(fin));
+          if (marge !== null && rab > marge) t.push('⚠ rabais plus grand que la marge');
+          info.textContent = t.join(' · ');
+          info.style.color = marge !== null && rab > marge ? '#b42318' : '';
+          if (horsSel[c.vin]) { horsSel[c.vin].pdsf = pdsf; horsSel[c.vin].frais = frais; horsSel[c.vin].garder = garder; horsSel[c.vin].rabais = rab; }
+        }
+        [inP, inF, inG].forEach(function (i) { i.addEventListener('input', function () { calc(true); }); });
+        inR.addEventListener('input', function () { rabaisTouche = true; calc(false); });
+        var cb = h('input', { type: 'checkbox' }); cb.checked = on;
+        cb.onchange = function () {
+          var i = choisis.indexOf(c.vin);
+          if (cb.checked) {
+            if (i < 0) { if (choisis.length >= (d.max || 60)) { cb.checked = false; A.toast('Au plus ' + (d.max || 60) + ' véhicules.', 'attention'); return; } choisis.push(c.vin); }
+            horsSel[c.vin] = horsSel[c.vin] || { pdsf: 0, frais: 0, garder: 0, rabais: 0 }; calc(true);
+          } else { if (i >= 0) choisis.splice(i, 1); delete horsSel[c.vin]; }
+          compte.textContent = choisis.length + ' choisi' + (choisis.length > 1 ? 's' : '');
+        };
+        var ph = (c.photos || []).slice(0, 4);
+        zoneH.appendChild(h('div', { style: { display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '10px', padding: '10px', border: '1px solid var(--trait)', borderRadius: '10px', marginBottom: '8px', background: '#fff' } }, [
+          h('div', { style: { display: 'flex', gap: '4px', alignItems: 'flex-start' } }, [cb].concat(ph.length ? ph.map(function (u, k) { return h('img', { src: u, alt: '', loading: 'lazy', style: { width: k ? '56px' : '120px', aspectRatio: '4/3', objectFit: 'cover', borderRadius: '6px', filter: 'brightness(1.06) contrast(1.08) saturate(1.12)' } }); }) : [h('span', { text: 'Pas de photo' })])),
+          h('div', [
+            h('div', { style: { fontWeight: 'bold', fontSize: '16px' }, text: (c.nom || c.vin) + (c.version ? ' ' + c.version : '') }),
+            h('div', { style: { fontSize: '14px', color: 'var(--encre-3)' }, text: [km(c.km), c.acheteLe ? 'acheté le ' + c.acheteLe : '', 'NIV …' + String(c.vin).slice(-8)].filter(Boolean).join(' · ') }),
+            h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'flex-end', margin: '6px 0' } }, [
+              h('label', ['PDSF', inP]), montantsH ? h('label', ['Frais', inF]) : null, montantsH ? h('label', ['Marge à garder', inG]) : null, h('label', ['Rabais démo', inR])
+            ]),
+            info
+          ])
+        ]));
+        calc(!sel);
+      });
+    }
     function dessiner() {
       compte.textContent = choisis.length + ' choisi' + (choisis.length > 1 ? 's' : '');
       A.vider(grille);
@@ -467,9 +529,10 @@
       h('div.pgv-choix-barre', [rech, selGenre, compte, h('button.btn.fantome', { type: 'button', text: 'Tout enlever', onclick: function () { choisis = []; dessiner(); } })]),
       h('p', { style: { margin: '0 0 6px', fontSize: '13px', color: 'var(--encre-3)' }, text: 'Cliquez les véhicules dans l\'ordre voulu sur la page. Les prix, photos et km viennent du site ; un véhicule vendu sort tout seul.' }),
       grille,
+      zoneH,
       zoneC
     ]);
-    dessiner(); dessinerContenu();
+    dessiner(); dessinerContenu(); dessinerHors();
     if (relireAuto) setTimeout(function () { if (document.body.contains(rBtn)) rBtn.onclick(); }, 400);
     A.modale({ titre: p ? 'Modifier ' + p.id : (br ? 'Page préparée par Einstein — ' : 'Nouvelle page — ') + ((d.sites || []).filter(function (s) { return s.cie === cie; })[0] || {}).nom, corps: corps, large: true,
       boutons: [{ texte: 'Annuler', action: function (f) { f(); return false; } },
@@ -478,7 +541,7 @@
           var infoP = (contenu.sections || []).length || (contenu.faq || []).length || (contenu.blocs || []).length;
           if (!choisis.length && !(pr.actif && pr.modeles.length) && !infoP) { A.toast('Choisissez au moins un véhicule, des modèles pour une promotion, ou ajoutez du contenu (page d\'information).', 'attention'); return false; }
           b.disabled = true; b.textContent = 'Enregistrement…';
-          poster({ action: 'pagesVehiculesEnregistrer', page: { id: p ? p.id : '', compagnie: cie, titre: inT.value, titreEn: inTe.value, intro: inI.value, introEn: inIe.value, slug: inS.value, slugEn: inSe.value, vins: choisis, contenu: contenu, promo: pr, menu: { ou: selMenu.value, titre: inOng.value.trim(), titreEn: inOng.value.trim() } } })
+          poster({ action: 'pagesVehiculesEnregistrer', page: { id: p ? p.id : '', compagnie: cie, titre: inT.value, titreEn: inTe.value, intro: inI.value, introEn: inIe.value, slug: inS.value, slugEn: inSe.value, vins: choisis, contenu: contenu, promo: pr, hors: (function () { var o = {}; Object.keys(horsSel).forEach(function (v) { if (choisis.indexOf(v) >= 0) o[v] = horsSel[v]; }); return o; })(), menu: { ou: selMenu.value, titre: inOng.value.trim(), titreEn: inOng.value.trim() } } })
             .then(function (r) { f(); A.toast(r.page.id + ' enregistrée — ' + r.page.montres + ' véhicule(s). ' + (r.page.enLigne && r.page.enLigne.installe ? 'La page du site se met à jour d\'ici 10 minutes.' : 'Pour la mettre en ligne : « Publier dans D2C ».') + (selMenu.value !== menuAct ? ' Menu changé : cliquez « Publier dans D2C » pour l\'appliquer au site.' : ''), 'ok', 9000); self.charger(); })
             .catch(function (e) { b.disabled = false; b.textContent = 'Enregistrer'; A.toast(A.erreurTexte ? A.erreurTexte(e) : String(e.message || e), 'erreur', 10000); });
           return false;

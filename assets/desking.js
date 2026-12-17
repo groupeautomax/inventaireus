@@ -567,6 +567,9 @@
     var v = Object.assign({}, l[0]); v.coutTotal = 0; v.fraisAj = 0;
     /* Fiche du site en premier (démo, sorti chez GM) : son prix comprend le transport et les hausses. Le collant est celui de GM ; sinon le PDSF est approximatif. */
     if (/^d2c/.test(v.source || '')) { var gm = l.filter(function (x) { return x.source === 'portail-gm' && x.compagnie === v.compagnie && Number(x.prix) > 1000 && Number((x.extra || {}).pdsf) > 1000; })[0]; if (gm) { v.prix = gm.prix; v.extra = Object.assign({}, v.extra, { pdsf: gm.extra.pdsf, transport: gm.extra.transport, options: gm.extra.options }); if (!v.modelNum) v.modelNum = gm.modelNum; } else if (!Number((v.extra || {}).transport)) v.pdsfEnviron = true; }
+    /* Démo chez GM ou à la concession : le document et les rabais doivent le savoir, peu importe la fiche retenue. */
+    if (l.some(function (x) { return x.compagnie === v.compagnie && (/DEMO/i.test(x.statut || '') || x.indisponible === 'demo'); })) v.statut = 'DEMO';
+    l.forEach(function (x) { if (x.compagnie === v.compagnie && (Number(x.km) || 0) > (Number(v.km) || 0)) v.km = x.km; });
     var vx = v.extra || {}, pt = Number(vx.prixTotal) || 0;
     /* Système de la concession : « prix » et « pdsf » sont ceux du modèle de base. Le prix total comprend les options et le transport. */
     if (/^drive/.test(v.source || '') && pt > (Number(v.prix) || 0)) { v.prix = pt; v.pdsfTotal = Math.max(Number(vx.pdsf) || 0, pt - (Number(vx.transport) || 0)); v.pdsfEnviron = true;

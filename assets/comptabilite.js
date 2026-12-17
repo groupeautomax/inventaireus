@@ -48,6 +48,10 @@
     '.rec-table tr.regle td, .rec-table tr.regle td .s { color: var(--vert); } .rec-table tr.regle { background: var(--vert-bg); }',
     '.rec-table .regle-bloc { margin-top: 6px; border-left: 3px solid var(--vert); padding: 6px 10px; background: var(--vert-bg); color: var(--vert); border-radius: 6px; font-size: 13px; font-weight: 600; }',
     '.rec-table .regle-bloc .lien { margin-left: 8px; font-weight: 400; }',
+    '.rec-table tr.ecarte td, .rec-table tr.ecarte td .s { color: var(--encre-3); } .rec-table tr.ecarte { background: var(--carte-2); }',
+    '.rec-table .regle-bloc.ecarte { border-left-color: var(--encre-3); background: var(--carte-2); color: var(--encre-2); }',
+    '.rec-table .regle-bloc.suspens { border-left-color: #B54708; background: #FFF4E5; color: #B54708; }',
+    '.rec-table .regle-bloc .note { display: block; font-weight: 400; margin-top: 2px; }',
     '.rgm-brut { white-space: pre; font: 12px/1.35 ui-monospace, Menlo, monospace; overflow: auto; max-height: 70vh; background: #F7F7F5; padding: 12px; border-radius: 8px; }'
   ].join('\n');
   function css() { if (!document.getElementById('css-comptabilite')) { var s = document.createElement('style'); s.id = 'css-comptabilite'; s.textContent = CSS; document.head.appendChild(s); } }
@@ -96,9 +100,23 @@
       self.rep = d; self.marquerRegles(); self.rendre();
     }).catch(function (er) { if (self.detruit) return; AMX.vider(self.elCorps); self.elCorps.appendChild(h('div.cex-avis', { text: AMX.erreurTexte(er) })); });
   };
-  /* 14 déc. 2026, Maxime : « dans les recevables il faut pouvoir indiquer que le montant est reçu d'un autre programme et mettre
-     en vert comme réglé ». Le serveur garde la note par clé de ligne (RecevablesRegles.gs, d.regles) ; la ligne reste dans la liste,
-     en vert, plus jamais en rouge, et sort des compteurs « non payés ». « Annuler » la remet comme avant. */
+  /* Statut mis à la main. 14 déc. 2026, Maxime : « reçu d'un autre programme … mettre en vert comme réglé ». 17 déc., Kimberley :
+     réglé ; réglé, en attente de paiement ; faux rejet ; perdu ou rétrofacturé (avec explication) ; en suspens. Le serveur garde la
+     note par clé de ligne (RecevablesRegles.gs, d.regles). La ligne reste dans la liste, plus en rouge, et sort des compteurs —
+     sauf « en suspens », qui reste à régler (compté, rouge après 30 jours). « Annuler » la remet comme avant. */
+  var STATUTS = [
+    { cle: 'regle', t: 'Réglé', classe: 'regle' },
+    { cle: 'attente', t: 'Réglé, en attente de paiement', classe: 'regle' },
+    { cle: 'faux', t: 'Faux rejet', classe: 'ecarte' },
+    { cle: 'perdu', t: 'Perdu ou rétrofacturé', classe: 'ecarte' },
+    { cle: 'suspens', t: 'En suspens (encore à régler)', classe: 'suspens', ouvert: true },
+    { cle: 'autre', t: 'Reçu d\'un autre programme', classe: 'regle' }
+  ];
+  function statutDe(g) { return STATUTS.filter(function (x) { return x.cle === ((g && g.statut) || 'autre'); })[0] || STATUTS[STATUTS.length - 1]; }
+  /* encore à régler : sans statut, ou en suspens */
+  function aRegler(o) { return !o.regle || !!statutDe(o.regle).ouvert; }
+  function classeLigne(o) { return !aRegler(o) ? '.' + statutDe(o.regle).classe : (o.rouge ? '.rouge' : ''); }
+  function texteClasses(l) { var n = l.filter(function (o) { return !aRegler(o); }).length; return n ? ' (+ ' + n + ' déjà classé' + (n > 1 ? 's' : '') + ')' : ''; }
   Vue.prototype.marquerRegles = function () {
     var R = (this.rep && this.rep.regles) || {};
     Object.keys((this.rep && this.rep.compagnies) || {}).forEach(function (c) {
@@ -106,45 +124,73 @@
       if (x.detail) listes.push(x.detail.ouverts || [], x.detail.attente || []);
       if (x.flotte) listes.push(x.flotte.ouverts || [], x.flotte.enRevue || []);
       listes.forEach(function (l) {
-        l.forEach(function (o) { o.regle = R[o.cle] || null; if (o.regle) o.rouge = false; });
-        l.sort(function (a, b) { return (a.regle ? 1 : 0) - (b.regle ? 1 : 0); });
+        l.forEach(function (o) {
+          if (o.rougeGM === undefined) o.rougeGM = !!o.rouge;
+          o.regle = R[o.cle] || null; o.rouge = o.rougeGM && aRegler(o);
+        });
+        l.sort(function (a, b) { return (aRegler(a) ? 0 : 1) - (aRegler(b) ? 0 : 1); });
       });
     }, this);
   };
+  Vue.prototype.envoyerStatut = function (corps, message) {
+    var self = this;
+    return AMX.post(Object.assign({ action: 'recevablesRegler' }, corps), { secours: false, delai: 60000 }).then(function (r) {
+      if (!r || r.ok === false || r.refuse) throw new Error((r && r.erreur) || PAS_A_JOUR);
+      /* un script d'avant le 17 déc. ignore le statut : ne pas laisser croire qu'il est gardé */
+      if (corps.statut && ((r.regles || {})[corps.cle] || {}).statut !== corps.statut) throw new Error(PAS_A_JOUR);
+      self.rep.regles = r.regles || {}; self.marquerRegles(); self.rendre(); AMX.toast(message, 'ok');
+    });
+  };
   Vue.prototype.boutonRegler = function (cie, o) {
     var self = this;
-    if (o.regle) {
-      var an = h('button.lien', { type: 'button', text: 'Annuler' });
-      an.addEventListener('click', function () {
-        an.disabled = true;
-        AMX.post({ action: 'recevablesRegler', compagnie: cie, cle: o.cle, annuler: true }, { secours: false, delai: 60000 }).then(function (r) {
-          if (!r || r.ok === false) throw new Error((r && r.erreur) || PAS_A_JOUR);
-          self.rep.regles = r.regles || {}; self.marquerRegles(); self.rendre(); AMX.toast('Ligne remise comme avant.', 'ok');
-        }).catch(function (er) { an.disabled = false; AMX.toast(AMX.erreurTexte(er), 'erreur'); });
-      });
-      var g = o.regle;
-      return h('div.regle-bloc', [h('span', { text: 'Réglé — reçu d\'un autre programme' + (g.programme ? ' : ' + g.programme : '') + (g.montant ? ' (' + argentPrecis(g.montant) + ')' : '')
-        + (g.par || g.le ? ' · ' + [g.par, dateCourte(g.le)].filter(Boolean).join(', ') : '') }), an]);
+    if (!o.regle) {
+      var b = h('button.bouton.petit', { type: 'button', text: 'Indiquer le statut', style: { marginLeft: '6px' } });
+      b.addEventListener('click', function () { self.fenetreStatut(cie, o); });
+      return b;
     }
-    var b = h('button.bouton.petit', { type: 'button', text: 'Reçu d\'un autre programme', style: { marginLeft: '6px' } });
-    b.addEventListener('click', function () {
-      var inProg = h('input.saisie', { type: 'text', placeholder: 'Ex. : Bonus de fidélité, Conquête, crédit sur facture…', style: { width: '100%' } });
-      var inMt = h('input.saisie', { type: 'text', inputmode: 'decimal', placeholder: 'Montant reçu (facultatif)', style: { width: '100%', marginTop: '8px' } });
-      var inNote = h('input.saisie', { type: 'text', placeholder: 'Note (facultatif)', style: { width: '100%', marginTop: '8px' } });
-      AMX.modale({ titre: 'Reçu d\'un autre programme', corps: h('div', [
-        h('p', { style: { margin: '0 0 10px' }, text: (o.niv ? 'NIV ' + o.niv + ' · ' : '') + (o.programme || o.demande || '') + ' — la ligne passera en vert, comme réglée.' }),
-        h('label', { text: 'Programme d\'où vient le montant' }), inProg, inMt, inNote]),
-        boutons: [{ texte: 'Annuler' }, { texte: 'Marquer réglé', classe: 'primaire', action: function () {
-          var prog = inProg.value.trim(), mt = Number(String(inMt.value).replace(/[\s$]/g, '').replace(',', '.'));
-          if (!prog) { AMX.toast('Indiquez le programme d\'où vient le montant.', 'attention'); return false; }
-          return AMX.post({ action: 'recevablesRegler', compagnie: cie, cle: o.cle, programme: prog, montant: mt > 0 ? mt : null, note: inNote.value.trim(), niv: o.niv || '' }, { secours: false, delai: 60000 }).then(function (r) {
-            if (!r || r.ok === false) throw new Error((r && r.erreur) || PAS_A_JOUR);
-            self.rep.regles = r.regles || {}; self.marquerRegles(); self.rendre(); AMX.toast('Marqué réglé : reçu de « ' + prog + ' ».', 'ok');
-          }).catch(function (er) { AMX.toast(AMX.erreurTexte(er), 'erreur'); return false; });
-        } }] });
-      setTimeout(function () { try { inProg.focus(); } catch (e) {} }, 50);
+    var g = o.regle, st = statutDe(g);
+    var mod = h('button.lien', { type: 'button', text: 'Modifier' }), an = h('button.lien', { type: 'button', text: 'Annuler' });
+    mod.addEventListener('click', function () { self.fenetreStatut(cie, o); });
+    an.addEventListener('click', function () {
+      an.disabled = true;
+      self.envoyerStatut({ compagnie: cie, cle: o.cle, niv: o.niv || '', annuler: true }, 'Ligne remise comme avant.').catch(function (er) { an.disabled = false; AMX.toast(AMX.erreurTexte(er), 'erreur'); });
     });
-    return b;
+    var nouvel = o.dernierAvis && g.le && dateCourte(o.dernierAvis) > dateCourte(g.le);
+    return h('div.regle-bloc' + (st.classe === 'regle' ? '' : '.' + st.classe), [
+      h('span', { text: st.t + (g.programme ? ' : ' + g.programme : '') + (g.montant ? ' (' + argentPrecis(g.montant) + ')' : '') + (g.par || g.le ? ' · ' + [g.par, dateCourte(g.le)].filter(Boolean).join(', ') : '') }),
+      mod, an,
+      g.note ? h('span.note', { text: g.note }) : null,
+      nouvel ? h('span.note', { text: 'Nouvel avis de refus le ' + dateCourte(o.dernierAvis) + ', après ce statut : à vérifier.' }) : null
+    ]);
+  };
+  Vue.prototype.fenetreStatut = function (cie, o) {
+    var self = this, g = o.regle || {}, large = { width: '100%', marginTop: '4px' };
+    var choix = h('select.saisie', { style: large, 'aria-label': 'Statut' }, [h('option', { value: '', text: 'Choisir un statut…' })].concat(STATUTS.map(function (x) { return h('option', { value: x.cle, text: x.t }); })));
+    choix.value = o.regle ? statutDe(g).cle : '';
+    var inProg = h('input.saisie', { type: 'text', placeholder: 'Ex. : Bonus de fidélité, Conquête, crédit sur facture…', style: large });
+    var inMt = h('input.saisie', { type: 'text', inputmode: 'decimal', placeholder: 'Facultatif', style: large });
+    var inNote = h('textarea.saisie', { maxlength: 300, style: large });
+    inProg.value = g.programme || ''; inMt.value = g.montant ? String(g.montant).replace('.', ',') : ''; inNote.value = g.note || '';
+    var blocAutre = h('div', { style: { marginTop: '10px' } }, [h('label', { text: 'Programme d\'où vient le montant' }), inProg]);
+    var blocMt = h('div', { style: { marginTop: '10px' } }, [h('label', { text: 'Montant reçu' }), inMt]);
+    var maj = function () {
+      var c = choix.value;
+      blocAutre.style.display = c === 'autre' ? '' : 'none'; blocMt.style.display = c === 'autre' || c === 'regle' ? '' : 'none';
+      inNote.placeholder = c === 'perdu' ? 'Ex. : vente annulée en juin, véhicule vendu en août, boni repris par GM' : 'Facultatif';
+    };
+    choix.addEventListener('change', maj); maj();
+    AMX.modale({ titre: 'Statut du refus', corps: h('div', [
+      h('p', { style: { margin: '0 0 10px' }, text: (o.niv ? 'NIV ' + o.niv + ' · ' : '') + (o.programme || o.demande || '') }),
+      h('label', { text: 'Statut' }), choix, blocAutre, blocMt,
+      h('div', { style: { marginTop: '10px' } }, [h('label', { text: 'Explication' }), inNote])]),
+      boutons: [{ texte: 'Fermer' }, { texte: 'Enregistrer', classe: 'primaire', action: function () {
+        var c = choix.value, prog = inProg.value.trim(), mt = Number(String(inMt.value).replace(/[\s$]/g, '').replace(',', '.'));
+        if (!c) { AMX.toast('Choisissez un statut.', 'attention'); return false; }
+        if (c === 'autre' && !prog) { AMX.toast('Indiquez le programme d\'où vient le montant.', 'attention'); return false; }
+        return self.envoyerStatut({ compagnie: cie, cle: o.cle, statut: c, programme: c === 'autre' ? prog : '', montant: (c === 'autre' || c === 'regle') && mt > 0 ? mt : null, note: inNote.value.trim(), niv: o.niv || '' },
+          'Statut enregistré : ' + statutDe({ statut: c }).t + '.').catch(function (er) { AMX.toast(AMX.erreurTexte(er), 'erreur'); return false; });
+      } }] });
+    setTimeout(function () { try { choix.focus(); } catch (e) {} }, 50);
   };
   Vue.prototype.cie = function () {
     var cies = Object.keys((this.rep && this.rep.compagnies) || {}), choisie = AMX.compagnieChoisie ? AMX.compagnieChoisie('inventaire') : '';
@@ -182,7 +228,7 @@
     var self = this; if (!this.rep) return;
     var cies = Object.keys(this.rep.compagnies), cie = this.cie();
     AMX.barreConcessions(this.elCies, { domaine: 'inventaire', valeur: cie, sansToutes: true,
-      compte: function (c) { var x = self.rep.compagnies[c]; return x ? (self.vue === 'flotte' ? x.flotte.ouverts.length : (self.vue === 'autres' ? (x.autres || []).length : x.detail.ouverts.length)) : ''; },
+      compte: function (c) { var x = self.rep.compagnies[c]; return x ? (self.vue === 'flotte' ? x.flotte.ouverts.filter(aRegler).length : (self.vue === 'autres' ? (x.autres || []).length : x.detail.ouverts.filter(aRegler).length)) : ''; },
       onchange: function () { self.rendre(); } });
     AMX.vider(this.elCorps);
     var x = this.rep.compagnies[cie];
@@ -251,11 +297,11 @@
   };
   Vue.prototype.rendreDetail = function (d, cie, per) {
     var self = this, rouges = d.ouverts.filter(function (o) { return o.rouge; }).length, hy = cie === 'HYUNDAI' && !!d.totaux;
-    var nRegles = d.ouverts.filter(function (o) { return o.regle; }).length, nOuverts = d.ouverts.length - nRegles;
+    var nonRegles = d.ouverts.filter(aRegler), nOuverts = nonRegles.length;
     if (hy) {
       var tt = d.totaux;
       this.elCorps.appendChild(h('div.rec-resume', [
-        h('div.tuile-chiffre', [h('b', { text: String(nOuverts) }), h('span', { text: 'réclamations refusées non réglées · ' + argent(tt.montantRefuse) })]),
+        h('div.tuile-chiffre', [h('b', { text: String(nOuverts) }), h('span', { text: 'réclamations refusées non réglées · ' + argent(nonRegles.reduce(function (t, o) { return t + (o.montant || 0); }, 0)) + texteClasses(d.ouverts) })]),
         h('div.tuile-chiffre' + (rouges ? '.rouge' : ''), [h('b', { text: String(rouges) }), h('span', { text: 'de plus de 30 jours' })]),
         h('div.tuile-chiffre', [h('b', { text: String(d.attente.length) }), h('span', { text: 'en attente chez Hyundai' })]),
         h('div.tuile-chiffre', [h('b', { text: String(tt.acceptees) }), h('span', { text: 'acceptées sur ' + tt.reclamations + ' · ' + argent(tt.montantAccepte) })])
@@ -263,7 +309,7 @@
       this.elCorps.appendChild(h('p.rec-intro', { text: 'Réclamations d\'incitatifs du portail des ventes Hyundai (Incentive › Claim Status), 13 derniers mois. Un refus disparaît dès que le même véhicule a une réclamation acceptée pour le même programme ; repris et pas encore réglé, il passe « en attente ».' }));
     } else
     this.elCorps.appendChild(h('div.rec-resume', [
-      h('div.tuile-chiffre', [h('b', { text: String(nOuverts) }), h('span', { text: 'refus non payés' + (nRegles ? ' (+ ' + nRegles + ' réglé' + (nRegles > 1 ? 's' : '') + ' par un autre programme)' : '') })]),
+      h('div.tuile-chiffre', [h('b', { text: String(nOuverts) }), h('span', { text: 'refus à régler' + texteClasses(d.ouverts) })]),
       h('div.tuile-chiffre' + (rouges ? '.rouge' : ''), [h('b', { text: String(rouges) }), h('span', { text: 'de plus de 30 jours' })]),
       h('div.tuile-chiffre', [h('b', { text: String(d.attente.length) }), h('span', { text: 'acceptés, pas encore payés' })]),
       h('div.tuile-chiffre', [h('b', { text: String(d.retires.length) }), h('span', { text: 'refus réglés ensuite (retirés)' })])
@@ -273,7 +319,7 @@
     if (types.length > 1) {
       var tb = h('div.rec-types');
       [''].concat(types).forEach(function (t) {
-        var b = h('button' + (self.type === t ? '.actif' : ''), { type: 'button', text: t ? t + ' (' + d.parType[t] + ')' : 'Tous (' + d.ouverts.length + ')' });
+        var b = h('button' + (self.type === t ? '.actif' : ''), { type: 'button', text: t ? t + ' (' + nonRegles.filter(function (o) { return o.type === t; }).length + ')' : 'Tous (' + nOuverts + ')' });
         b.addEventListener('click', function () { self.type = t; self.rendre(); }); tb.appendChild(b);
       });
       this.elCorps.appendChild(tb);
@@ -284,9 +330,9 @@
     var corps = h('tbody');
     l.forEach(function (o) {
       var cel = h('td.action', [h('div', { text: o.action })]);
-      if (!o.regle) cel.appendChild(self.boutonEinstein(cie, o.cle, cel));
+      if (aRegler(o)) cel.appendChild(self.boutonEinstein(cie, o.cle, cel));
       cel.appendChild(self.boutonRegler(cie, o));
-      corps.appendChild(h('tr' + (o.regle ? '.regle' : (o.rouge ? '.rouge' : '')), [
+      corps.appendChild(h('tr' + classeLigne(o), [
         h('td', [h('b', { text: o.type }), h('span.s', { text: o.message })]),
         h('td', [h('span.niv', { text: o.niv }), h('span.s', { text: (hy ? 'Réclamation ' + o.reclamation + ' · ' : o.code + ' · ') + o.programme + (hy && o.montant ? ' · ' + argentPrecis(o.montant) : '') })]),
         h('td', [h('span', { text: dateCourte(o.premierAvis) }), h('span.s', { text: o.jours + ' jours' + (o.nbAvis > 1 ? ' · refusé ' + o.nbAvis + ' fois' : '') }),
@@ -300,16 +346,15 @@
     this.elCorps.appendChild(bloc);
     if (d.attente.length) this.elCorps.appendChild(this.tableSimple(hy ? 'En attente chez Hyundai' : 'Acceptés, pas encore payés', d.attente, function (a) {
       return [h('td', [self.boutonRegler(cie, a)])].concat([h('td', [h('span.niv', { text: a.niv }), h('span.s', { text: (a.reclamation ? 'Réclamation ' + a.reclamation + ' · ' : a.code + ' · ') + a.programme })]), h('td', { text: a.message }), h('td' + (a.rouge ? '.rouge' : ''), { text: dateCourte(a.depuis) + ' · ' + a.jours + ' j' })]);
-    }, ['Réglé ?', 'NIV · incitatif', 'Dernier avis', 'Depuis']));
+    }, ['Statut', 'NIV · incitatif', 'Dernier avis', 'Depuis']));
     if (d.retires.length) this.elCorps.appendChild(this.tableSimple('Refus réglés ensuite (retirés du rapport)', d.retires, function (r) {
       return [h('td', [h('span.niv', { text: r.niv }), h('span.s', { text: r.code + ' · ' + r.programme })]), h('td', { text: r.type }), h('td', { text: r.resolu })];
     }, ['NIV · incitatif', 'Refus', 'Réglé'], true));
   };
   Vue.prototype.rendreFlotte = function (f, cie) {
-    var self = this, rouges = f.ouverts.filter(function (o) { return o.rouge; }), nonRegles = f.ouverts.filter(function (o) { return !o.regle; }), total = nonRegles.reduce(function (s, o) { return s + (o.montant || 0); }, 0);
-    var nRegF = f.ouverts.length - nonRegles.length;
+    var self = this, rouges = f.ouverts.filter(function (o) { return o.rouge; }), nonRegles = f.ouverts.filter(aRegler), total = nonRegles.reduce(function (s, o) { return s + (o.montant || 0); }, 0);
     this.elCorps.appendChild(h('div.rec-resume', [
-      h('div.tuile-chiffre', [h('b', { text: argent(total) }), h('span', { text: nonRegles.length + ' NIV refusés non payés' + (nRegF ? ' (+ ' + nRegF + ' réglé' + (nRegF > 1 ? 's' : '') + ' par un autre programme)' : '') })]),
+      h('div.tuile-chiffre', [h('b', { text: argent(total) }), h('span', { text: nonRegles.length + ' NIV refusés à régler' + texteClasses(f.ouverts) })]),
       h('div.tuile-chiffre' + (rouges.length ? '.rouge' : ''), [h('b', { text: argent(rouges.reduce(function (s, o) { return s + (o.montant || 0); }, 0)) }), h('span', { text: 'de plus de 30 jours' })]),
       h('div.tuile-chiffre', [h('b', { text: String(f.enRevue.length) }), h('span', { text: 'en revue chez ESC depuis plus de 14 jours' })]),
       h('div.tuile-chiffre', [h('b', { text: String(f.retires.length) }), h('span', { text: 'refus payés ailleurs (retirés)' })])
@@ -317,9 +362,9 @@
     var corps = h('tbody');
     f.ouverts.forEach(function (o) {
       var cel = h('td.action', [h('div', { text: o.action })]);
-      if (!o.regle) cel.appendChild(self.boutonEinstein(cie, o.cle, cel));
+      if (aRegler(o)) cel.appendChild(self.boutonEinstein(cie, o.cle, cel));
       cel.appendChild(self.boutonRegler(cie, o));
-      corps.appendChild(h('tr' + (o.regle ? '.regle' : (o.rouge ? '.rouge' : '')), [
+      corps.appendChild(h('tr' + classeLigne(o), [
         h('td', [h('b', { text: o.type }), h('span.s', { text: o.message })]),
         h('td', [h('span', { text: 'Demande ' + o.demande }), h('span.s', { text: o.client }), o.refusAvant ? h('span.s', { text: 'Déjà refusé : ' + o.refusAvant }) : null]),
         h('td', [h('span.niv', { text: o.niv })]),
@@ -336,7 +381,7 @@
     this.elCorps.appendChild(bloc);
     if (f.enRevue.length) this.elCorps.appendChild(this.tableSimple('En revue chez ESC depuis plus de 14 jours', f.enRevue, function (a) {
       return [h('td', [self.boutonRegler(cie, a)])].concat([h('td', { text: 'Demande ' + a.demande + ' · ' + a.client }), h('td', [h('span.niv', { text: a.niv })]), h('td', { text: argent(a.montant) }), h('td', { text: dateCourte(a.soumis) + ' · ' + a.jours + ' j' })]);
-    }, ['Réglé ?', 'Demande', 'NIV', 'Montant', 'Soumis']));
+    }, ['Statut', 'Demande', 'NIV', 'Montant', 'Soumis']));
     if (f.retires.length) this.elCorps.appendChild(this.tableSimple('Refus payés dans une autre demande (retirés)', f.retires, function (r) {
       return [h('td', { text: 'Demande ' + r.demande + ' · ' + r.client }), h('td', [h('span.niv', { text: r.niv })]), h('td', { text: argent(r.montant) }), h('td', { text: r.resolu })];
     }, ['Demande', 'NIV', 'Montant', 'Réglé'], true));
@@ -344,7 +389,7 @@
   };
   Vue.prototype.tableSimple = function (titre, lignes, cellules, entetes, replie) {
     var corps = h('tbody');
-    lignes.forEach(function (l) { corps.appendChild(h('tr' + (l.regle ? '.regle' : (l.rouge ? '.rouge' : '')), cellules(l))); });
+    lignes.forEach(function (l) { corps.appendChild(h('tr' + classeLigne(l), cellules(l))); });
     var table = h('div.carte', [h('div', { style: { overflowX: 'auto' } }, [h('table.tableau.rec-table', [h('thead', [h('tr', entetes.map(function (e) { return h('th', e); }))]), corps])])]);
     if (!replie) return h('div.rec-bloc', [h('h2', { text: titre + ' (' + lignes.length + ')' }), table]);
     var d = h('details.rec-bloc', [h('summary', { text: titre + ' (' + lignes.length + ')' }), table]);

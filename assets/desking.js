@@ -610,7 +610,7 @@
     this.v = v; var i = this.infoVehicule(v); this.pdsf = i.pdsf; this.transport = i.transport; this.pdsfBase = i.base; this.pdsfApprox = i.approx; this.o.prix = v.prix ? String(v.prix) : '';
     this.poserHausse();
     this.lireSite(); this.o.cout = v.coutTotal ? String(v.coutTotal) : (this.coutListe() ? String(this.coutListe()) : '');
-    if (/DEMO/i.test(v.statut || '') && v.km) this.o.kmDemo = String(v.km); this.choisirResiduel(); this.tauxAuto(); if (!silencieux) { this.onglet = 'transaction'; this.tout(); window.scrollTo(0, 0); }
+    if (/DEMO/i.test(v.statut || '') && v.km) this.o.kmDemo = String(v.km); this.choisirResiduel(); this.tauxAuto(); if (!silencieux) { this.onglet = 'transaction'; this.tout(); window.scrollTo(0, 0); this.chercherFacture(); }
   };
   /** Les hausses de GM depuis le collant de ce véhicule, comparées au prix annoncé sur le site. */
   Vue.prototype.hausse = function () { var v = this.v; return v ? Calcul.augmentationGm(this.P, v, traits(v), { prix: Number(v.prix) || 0, transport: this.transport || 0, affiche: v.prixAffiche || 0, recu: String(v.recuLe || '').slice(0, 10), facture: FACTURES[v.vin] && FACTURES[v.vin].f ? String(FACTURES[v.vin].f.dateTr || '').slice(0, 10) : '' }) : { montant: 0, details: [], doute: [], ecart: 0 }; };
@@ -623,6 +623,16 @@
     if (x.montant && mis !== x.montant) z.appendChild(mettre(x.montant, 'Ajouter ' + arg(x.montant))); if (x.ecart > 0 && x.ecart !== x.montant && mis !== x.ecart) z.appendChild(mettre(x.ecart, 'Ajouter ' + arg(x.ecart) + ', comme sur le site'));
     if (x.doute.length && !FACTURES[this.v.vin] && this.montants()) { var vin = this.v.vin; A.get({ factureManuf: vin }, { discret: true, secours: false, delai: 60000 }).then(function (d) { FACTURES[vin] = { f: d && d.factures && d.factures[0] || null, refuse: !!(d && d.refuse) }; if (!self.detruit && self.v && self.v.vin === vin && z.isConnected) z.parentNode.replaceChild(self.aideHausse(), z); }, function () {}); }
     return z;
+  };
+  /* La facture GM existe souvent sans être rattachée à la fiche du stock : on la lit à l'ouverture du véhicule. Le coûtant entré à la main reste. */
+  Vue.prototype.chercherFacture = function () {
+    var self = this, v = this.v, avant = this.o.cout; if (!v || !this.montants() || v.coutDe === 'facture') return;
+    var poser = function (f) {
+      if (!f || self.detruit || !self.v || self.v.vin !== v.vin) return; var net = Number(f.net) || 0, px = Number(v.prix) || 0; if (!net || (px && (net < px * 0.6 || net > px * 1.1))) return;
+      self.v = Object.assign({}, self.v, { coutTotal: Math.round(net * 100) / 100, coutDe: 'facture', fraisAj: 0 }); if (self.o.cout === avant) self.o.cout = String(self.v.coutTotal); self.calculer();
+    };
+    if (FACTURES[v.vin]) { poser(FACTURES[v.vin].f); return; }
+    A.get({ factureManuf: v.vin }, { discret: true, secours: false, delai: 60000 }).then(function (d) { FACTURES[v.vin] = { f: d && d.factures && d.factures[0] || null, refuse: !!(d && d.refuse) }; poser(FACTURES[v.vin].f); }, function () {});
   };
   function texteHtml(t) { var d = document.createElement('textarea'); d.innerHTML = String(t || ''); return d.value; }   /* « Employ&eacute;s » */
   Vue.prototype.lireSite = function () {

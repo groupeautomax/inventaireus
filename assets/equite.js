@@ -1432,6 +1432,7 @@
     }
     this.lignes = analyser(comptes, this.neufs(), this.params, { valeurs: valeurs, mode: modeCie(this.cie), programmes: (this.progs || {})[this.cie] || [], rabaisVin: AMX.rabaisD2c ? AMX.rabaisD2c.de : null, choixVersion: function (c) { return choix[(c.compagnie || '') + '|' + c.compte] || ''; }, fidelite: fid ? function (c) { return fid[(c.compagnie || '') + '|' + c.compte] || null; } : null });
     var us = this.us || {}, mmrs = AMX.memo.lire('eq_mmr', {}) || {};
+    if (AMX.mmr && !this.mmrDemande) { this.mmrDemande = true; AMX.mmr.charger().then(function () { if (!self0.detruit) self0.planifierRendu(0); }).catch(function () {}); }
     var P = AMX.export && AMX.export.params ? AMX.export.params() : null, T = AMX.export && AMX.export.taux ? AMX.export.taux() : null;
     var ecart = P ? (nombre(P.ecartEchangePct) !== null ? nombre(P.ecartEchangePct) : nombre(P.ecartPct)) : null;
     this.lignes.forEach(function (r) {
@@ -1441,6 +1442,7 @@
       var vin = texte(r.compte.vin).toUpperCase(), u = us[vin];
       if (u && nombre(u.grosUS) !== null) { r.us = u; r.grosUS = nombre(u.grosUS); r.mmr = nombre(u.mmr); r.usSource = 'evaluation'; }
       else if (nombre(mmrs[vin]) && T && nombre(T.taux) && AMX.export.calculer) { var cal = AMX.export.calculer(nombre(mmrs[vin]), T.taux, ecart, P ? P.ajustement : 0); r.grosUS = cal.grosUS; r.mmr = cal.mmr; r.usSource = 'mmr'; }
+      else if (AMX.mmr && nombre(AMX.mmr.valeur(vin)) && T && nombre(T.taux) && AMX.export.calculer) { var calM = AMX.export.calculer(AMX.mmr.valeur(vin), T.taux, ecart, P ? P.ajustement : 0); r.grosUS = calM.grosUS; r.mmr = calM.mmr; r.usSource = 'manheim'; }   /* 17 déc. : MMR lu chez Manheim (Mmr.gs), au km du contrat sinon moyenne selon l'âge */
       if (r.grosUS !== null && r.solde !== null) r.equiteUS = r.grosUS - r.solde;
       r.meilleurUS = r.equiteUS !== null && (r.equite === null || r.equiteUS > r.equite);
     });
@@ -2352,7 +2354,7 @@
     return h('div', { title: 'Gros É.-U. ' + fmt$(r.grosUS) + ' − dette ' + fmt$(r.solde) + (r.equite !== null ? ' ; au Canada (OpenLane) : ' + fmtSigne(r.equite) : '') }, [
       h('div' + cls, { text: r.equiteUS === null ? '—' : fmtKSigne(r.equiteUS) }),
       h('div.sous.coupe', { text: 'gros ' + fmtK(r.grosUS) + (r.meilleurUS && r.equite !== null ? ' · ★' : '') }),
-      r.usSource === 'evaluation' ? h('div.sous', [lienEval]) : h('div.sous', [mmrEl])
+      r.usSource === 'evaluation' ? h('div.sous', [lienEval]) : (r.usSource === 'manheim' ? h('div.sous', { text: 'MMR Manheim ' + fmtK(r.mmr) + ' US', title: 'Lu chez Manheim (édition É.-U.), au km du contrat ou au km moyen selon l\'âge. Tapez un MMR pour le remplacer.' }) : h('div.sous', [mmrEl]))
     ]);
   };
   var VOIES_VERSION = { meme: 'même version', proche: 'même finition, ensemble différent', autre: 'autre version (la même n\'est pas connue)', choisie: 'version choisie', inconnue: 'version du client inconnue' };

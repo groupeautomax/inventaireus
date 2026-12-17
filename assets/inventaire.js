@@ -1468,6 +1468,9 @@
       // Le km du moment vient de la fiche d'achat (comme la puce km de l'en-tête) : il sert à la prévision.
       AMX.ficheDe(v.vin).then(function (f) { return f ? AMX.kmValide(f['f-km']) : null; }, function () { return null; }).then(function (km) { AMX.openlaneBloc(v.vin, zoneOl, { km: km || undefined, source: 'inventaire', compagnie: String(v.compagnie || '').toUpperCase() }); }).catch(function () {});
     }
+    // MMR de Manheim (17 déc., Mmr.gs) : lu par le favori / l'extension « Automax ← MMR », au km de la fiche d'achat (sinon moyenne selon l'âge).
+    var blocMmr = null;
+    if (AMX.mmr) { var zoneMmr = h('div'); blocMmr = h('div.bloc', [h('h3', ['MMR Manheim ($ US)']), zoneMmr]); AMX.mmr.bloc(v.vin, zoneMmr); }
     // Prix du marché (24 oct., OccMarche.gs) : notre annonce comparée à celles des concessionnaires voisins (lecture du lundi).
     var blocMarche = null;
     if (cfg.feuille === 'DETAIL' && AMX.occMarche && v.statut !== 'arrive' && v.statut !== 'comptabilise') {
@@ -1662,7 +1665,7 @@
         ]),
         h('button.fermer', { title: 'Fermer', html: I.fermer, onclick: fermer })
       ]),
-      blocPreciser, AMX.achatsAuto ? AMX.achatsAuto.bloc(v.vin) : null, AMX.cfxPastilles ? h('div.bloc', [h('h3', 'CARFAX'), AMX.cfxPastilles.bloc(v.vin)]) : null, blocActions, blocStatut, (cfg.feuille === 'US' && AMX.exportUS && AMX.exportUS.peutVoir()) ? h('div.bloc', [h('h3', 'Exportation É.-U.'), AMX.exportUS.bloc(v)]) : null, (AMX.coutsDms && voitCouts()) ? AMX.coutsDms.bloc(v, { apres: function () { if (!self.detruit) self.rendre(); } }) : null, (cfg.feuille === 'DETAIL' && AMX.service && !verrouille && v.statut !== 'arrive') ? AMX.service.bloc(v) : null, blocTransport, blocEval, blocFicheEblock, blocManheim, blocEblock, blocMarche, blocOpenlane, blocRappel, blocPhotos, blocLiens, blocGestion
+      blocPreciser, AMX.achatsAuto ? AMX.achatsAuto.bloc(v.vin) : null, AMX.cfxPastilles ? h('div.bloc', [h('h3', 'CARFAX'), AMX.cfxPastilles.bloc(v.vin)]) : null, blocActions, blocStatut, (cfg.feuille === 'US' && AMX.exportUS && AMX.exportUS.peutVoir()) ? h('div.bloc', [h('h3', 'Exportation É.-U.'), AMX.exportUS.bloc(v)]) : null, (AMX.coutsDms && voitCouts()) ? AMX.coutsDms.bloc(v, { apres: function () { if (!self.detruit) self.rendre(); } }) : null, (cfg.feuille === 'DETAIL' && AMX.service && !verrouille && v.statut !== 'arrive') ? AMX.service.bloc(v) : null, blocTransport, blocEval, blocFicheEblock, blocManheim, blocEblock, blocMarche, blocOpenlane, blocMmr, blocRappel, blocPhotos, blocLiens, blocGestion
     ]);
     this.elPanneau.appendChild(carte);
   };

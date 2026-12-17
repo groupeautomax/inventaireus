@@ -1727,6 +1727,12 @@
     var vin = (this.vinCourant || this.elNiv.value || '').trim().toUpperCase();
     var p = AMX.export.params();
     var exportable = AMX.export.exportable(vin);
+    /* 17 déc. : le MMR lu chez Manheim (favori / extension « Automax ← MMR ») remplit la case vide ; un MMR tapé reste. */
+    if (AMX.mmr && vin.length === 17 && !this.us.mmr) {
+      var mmrLu = AMX.mmr.valeur(vin);
+      if (mmrLu) { this.us.mmr = String(Math.round(mmrLu)); this.usMmrManheim = vin; }
+      else if (this.mmrDemandeVin !== vin) { this.mmrDemandeVin = vin; AMX.mmr.charger().then(function () { if (AMX.mmr.valeur(vin) && !self.us.mmr && (self.vinCourant || '').toUpperCase() === vin) self.rendreExport(); }).catch(function () {}); }
+    }
     var montrer = exportable || this.exportForce;
     this.exportDisponible = montrer;
     // (8 oct., soir — Maxime) pas de phrases d'explication (« NIV en 1, 4, 5 »…) ; un NIV pas fabriqué aux É.-U.

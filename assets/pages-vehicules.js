@@ -394,38 +394,39 @@
       A.vider(zoneH);
       if (!horsC.length) return;
       zoneH.appendChild(h('h4', { style: { margin: '14px 0 4px' }, text: 'Démos achetées pas sur le site (' + horsC.length + ')' }));
-      zoneH.appendChild(h('p', { style: { margin: '0 0 6px', fontSize: '14px', color: 'var(--encre-3)' }, text: 'Cochez pour les mettre sur la page avec les photos de BMW FS (améliorées). La page montre le PDSF, le rabais démo et le prix final.' + (montantsH ? ' Rabais proposé = marge disponible − marge à garder.' : '') }));
+      zoneH.appendChild(h('p', { style: { margin: '0 0 6px', fontSize: '14px', color: 'var(--encre-3)' }, text: 'Cochez pour les mettre sur la page avec les photos de BMW FS (améliorées). La page montre le PDSF, le rabais démo et le prix final.' + (montantsH ? ' Rabais total = marge disponible − marge à garder + rabais additionnel (2 000 $ par défaut).' : '') }));
       horsC.forEach(function (c) {
         var sel = horsSel[c.vin], on = choisis.indexOf(c.vin) >= 0 && !!sel;
-        var x = sel || { pdsf: c.pdsf || 0, frais: 0, garder: 0, rabais: 0 };
+        var x = sel || { pdsf: c.pdsf || 0, frais: 0, garder: 0, plus: 2000, rabais: 0 };
         var inP = h('input.saisie', { type: 'text', inputmode: 'numeric', value: x.pdsf ? String(x.pdsf) : '', placeholder: 'PDSF', style: { width: '110px' } });
         var inF = h('input.saisie', { type: 'text', inputmode: 'numeric', value: x.frais ? String(x.frais) : '', placeholder: '0', style: { width: '90px' } });
         var inG = h('input.saisie', { type: 'text', inputmode: 'numeric', value: x.garder ? String(x.garder) : '', placeholder: '0', style: { width: '90px' } });
+        var inA = h('input.saisie', { type: 'text', inputmode: 'numeric', value: String(x.plus === undefined ? 2000 : (x.plus || 0)), placeholder: '0', style: { width: '90px' } });
         var inR = h('input.saisie', { type: 'text', inputmode: 'numeric', value: x.rabais ? String(x.rabais) : '', placeholder: 'Rabais', style: { width: '110px' } });
         var info = h('div', { style: { fontSize: '14px' } });
         var rabaisTouche = !!(sel && sel.rabais);
         function calc(auto) {
-          var pdsf = nb(inP.value), frais = nb(inF.value), garder = nb(inG.value);
+          var pdsf = nb(inP.value), frais = nb(inF.value), garder = nb(inG.value), plus = nb(inA.value);
           var marge = montantsH && c.cout > 0 && pdsf > 0 ? pdsf - c.cout - frais : null;
-          if (auto && !rabaisTouche && marge !== null) inR.value = String(Math.max(0, Math.round(marge - garder)));
+          if (auto && !rabaisTouche && marge !== null) inR.value = String(Math.max(0, Math.round(marge - garder + plus)));
           var rab = nb(inR.value), fin = pdsf > 0 ? pdsf - rab : 0;
           var t = [];
           if (montantsH && c.cout > 0) t.push('Coût ' + argent(c.cout) + (frais ? ' + frais ' + argent(frais) : ''));
           if (marge !== null) t.push('Marge disponible ' + (marge >= 0 ? argent(marge) : '−' + argent(-marge)));
           if (pdsf > 0) t.push('Prix final ' + argent(fin));
-          if (marge !== null && rab > marge) t.push('⚠ rabais plus grand que la marge');
+          if (marge !== null && rab > marge) t.push('vendu ' + argent(rab - marge) + ' sous le prix payé');
           info.textContent = t.join(' · ');
-          info.style.color = marge !== null && rab > marge ? '#b42318' : '';
-          if (horsSel[c.vin]) { horsSel[c.vin].pdsf = pdsf; horsSel[c.vin].frais = frais; horsSel[c.vin].garder = garder; horsSel[c.vin].rabais = rab; }
+          info.style.color = marge !== null && rab > marge + plus ? '#b42318' : '';
+          if (horsSel[c.vin]) { horsSel[c.vin].pdsf = pdsf; horsSel[c.vin].frais = frais; horsSel[c.vin].garder = garder; horsSel[c.vin].plus = plus; horsSel[c.vin].rabais = rab; }
         }
-        [inP, inF, inG].forEach(function (i) { i.addEventListener('input', function () { calc(true); }); });
+        [inP, inF, inG, inA].forEach(function (i) { i.addEventListener('input', function () { calc(true); }); });
         inR.addEventListener('input', function () { rabaisTouche = true; calc(false); });
         var cb = h('input', { type: 'checkbox' }); cb.checked = on;
         cb.onchange = function () {
           var i = choisis.indexOf(c.vin);
           if (cb.checked) {
             if (i < 0) { if (choisis.length >= (d.max || 60)) { cb.checked = false; A.toast('Au plus ' + (d.max || 60) + ' véhicules.', 'attention'); return; } choisis.push(c.vin); }
-            horsSel[c.vin] = horsSel[c.vin] || { pdsf: 0, frais: 0, garder: 0, rabais: 0 }; calc(true);
+            horsSel[c.vin] = horsSel[c.vin] || { pdsf: 0, frais: 0, garder: 0, plus: 2000, rabais: 0 }; calc(true);
           } else { if (i >= 0) choisis.splice(i, 1); delete horsSel[c.vin]; }
           compte.textContent = choisis.length + ' choisi' + (choisis.length > 1 ? 's' : '');
         };
@@ -436,7 +437,7 @@
             h('div', { style: { fontWeight: 'bold', fontSize: '16px' }, text: (c.nom || c.vin) + (c.version ? ' ' + c.version : '') }),
             h('div', { style: { fontSize: '14px', color: 'var(--encre-3)' }, text: [km(c.km), c.acheteLe ? 'acheté le ' + c.acheteLe : '', 'NIV …' + String(c.vin).slice(-8)].filter(Boolean).join(' · ') }),
             h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'flex-end', margin: '6px 0' } }, [
-              h('label', ['PDSF', inP]), montantsH ? h('label', ['Frais', inF]) : null, montantsH ? h('label', ['Marge à garder', inG]) : null, h('label', ['Rabais démo', inR])
+              h('label', ['PDSF', inP]), montantsH ? h('label', ['Frais', inF]) : null, montantsH ? h('label', ['Marge à garder', inG]) : null, h('label', ['Rabais additionnel', inA]), h('label', ['Rabais total', inR])
             ]),
             info
           ])

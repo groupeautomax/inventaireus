@@ -1,0 +1,780 @@
+/* =====================================================================================================
+   desking.js — Vente › Desking GM (17 déc. 2026)
+
+   Maxime : « version 1, mais avec GM, car tu as accès à tous les programmes et aux LSS » ; « assure-toi que le calcul est
+   simple, assure-toi de comprendre ce qui est cumulable ou non comme rabais ; propose des rabais quand on ne les met pas ;
+   propose une meilleure transaction, par exemple avec rabais comptant et taux de banque plutôt que taux réduit du
+   manufacturier ; je veux que le module soit intelligent ».
+
+   Cinq façons de payer, calculées ensemble pour le même véhicule :
+     comptant  : rabais, sans prêt
+     gm        : taux réduit GM (RBC, Scotia, TD). Perd la remise non cumulative.
+     banque    : remise non cumulative + taux ordinaire de la banque (Taux Einstein)
+     rcl       : remise non cumulative + taux spécial GM « RCL non cumulative » (certains camions)
+     location  : Financière GM
+   - Données : GET ?desking=1 (Desking.gs) : montants, dates et règles de cumul des lettres GM. Elles sont CONFIDENTIELLES et
+     le dépôt du site est public : jamais un montant ou un taux GM dans ce fichier, jamais de copie dans le navigateur.
+   - Les rabais « avant taxes » baissent le prix ; les rabais « taxes comprises » s'enlèvent après les taxes.
+   - La feuille du client ne nomme jamais une remise versée au concessionnaire (règle des lettres GM).
+   ===================================================================================================== */
+(function (racine) {
+  'use strict';
+  var A = (typeof AMX !== 'undefined') ? AMX : {};
+  var MODES = ['comptant', 'gm', 'banque', 'rcl', 'quasi', 'location'];
+  var NOMS = { comptant: 'Comptant', gm: 'Taux réduit GM', banque: 'Rabais + taux de banque', rcl: 'Rabais + taux spécial GM', quasi: 'Financière GM, crédit moyen', location: 'Location' };
+  var TERMES = [36, 48, 60, 72, 84], TERMES_LOC = [24, 36, 48, 60];
+
+  /* ======================================================= Le calcul (sans page : testé par desk/test.js) */
+  function mil(n) { return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, '\u00a0'); }
+  function cents(n) { return Math.round((n + Number.EPSILON) * 100) / 100; }
+  function nombre(x) {
+    if (x === null || x === undefined || x === '') return 0;
+    if (typeof x === 'number') return isNaN(x) ? 0 : x;
+    var t = String(x).replace(/[\s\u00a0\u202f$%]/g, '');
+    t = /^-?\d{1,3}(,\d{3})+(\.\d+)?$/.test(t) ? t.replace(/,/g, '') : t.replace(',', '.');
+    var n = Number(t); return isNaN(n) ? 0 : n;
+  }
+  function norm(t) { return String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/[^A-Z0-9]+/g, ' ').trim(); }
+  function versement(montant, taux, n) {
+    if (!(montant > 0) || !n) return 0;
+    var i = taux / 1200; return cents(i ? montant * i / (1 - Math.pow(1 + i, -n)) : montant / n);
+  }
+  function soldeApres(montant, taux, n, m) {
+    if (m >= n) return 0;
+    var i = taux / 1200; if (!i) return montant * (1 - m / n);
+    var f = Math.pow(1 + i, m); return montant * f - (montant * i / (1 - Math.pow(1 + i, -n))) * (f - 1) / i;
+  }
+  /** Le taux (%) qui donne ce versement ; null si même à 0 % le versement est plus bas. */
+  function tauxPour(montant, paie, n) {
+    if (!(montant > 0) || paie * n <= montant) return null;
+    var a = 0, b = 60; for (var k = 0; k < 60; k++) { var c = (a + b) / 2, i = c / 1200; if (montant * i / (1 - Math.pow(1 + i, -n)) < paie) a = c; else b = c; }
+    return (a + b) / 2;
+  }
+
+  /* -- Règles publiques des gouvernements (vérifiées le 17 déc. 2026) --
+     TAXE DE LUXE fédérale (Loi sur la taxe sur certains biens de luxe ; avis LTN2 de l'ARC) : véhicule neuf de PNBV de 3 856 kg ou
+     moins, plus de 100 000 $. Le moindre de 10 % de la base et 20 % de ce qui dépasse le seuil. Base = prix, transport, préparation,
+     accessoires et frais, moins les rabais du concessionnaire et les incitatifs versés au concessionnaire pour baisser le prix (position de l'ARC,
+     déc. 2024). L'échange, les primes du constructeur au client et les protections n'y changent rien. TPS/TVH et TVQ s'appliquent
+     ensuite sur la taxe de luxe. Électriques : seuil proposé de 150 000 $ depuis le 13 nov. 2026 (Finances Canada, 12 nov.), pas encore adopté.
+     PAVÉ fédéral (Transports Canada) : 5 000 $ pour un 100 % électrique en 2026 et 2027 si la valeur finale de la transaction est de
+     50 000 $ ou moins : PDSF, accessoires et frais du concessionnaire, moins les rabais ; sans transport, préparation, échange ni taxes.
+     Location : 48 mois et plus = 100 %, sinon durée / 48. S'enlève après les taxes.
+     ROULEZ VERT (Québec, date d'immatriculation) : 2026 : 2 000 $, PDSF sous 65 000 $ ; dès le 1er janv. 2027 (annonce du 10 déc. 2026) :
+     3 000 $ sous 40 000 $, 2 000 $ de 40 000 à moins de 50 000 $, rien au-dessus. PDSF de la version, sans options ni transport. Location : 25 % de 12 à
+     23 mois, 50 % de 24 à 35, 75 % de 36 à 47, 100 % à 48 et plus. S'enlève après les taxes. L'Ontario n'a pas de rabais à l'achat. */
+  var ELECTRIQUES = /^(BOLT|EQUINOX EV|BLAZER EV|LYRIQ|OPTIQ|VISTIQ|ESCALADE IQ|SILVERADO EV|SIERRA EV|HUMMER EV|BRIGHTDROP)$/;
+  var LOURDS = /^(SILVERADO HD|SIERRA HD|SILVERADO EV|SIERRA EV|HUMMER EV|ESCALADE IQ|EXPRESS|SAVANA|BRIGHTDROP)$/;   /* PNBV de plus de 3 856 kg */
+  var PLAFOND_FED = 50000;
+  function estElectrique(t) { return ELECTRIQUES.test(t.modele); }
+  function seuilLuxe(t, date) { return estElectrique(t) && date >= '2026-11-13' ? 150000 : 100000; }
+  function taxeLuxe(base, t, e) {
+    if (e.luxe === 'non' || (e.luxe !== 'oui' && LOURDS.test(t.modele))) return 0;
+    var s = seuilLuxe(t, e.date); return base > s ? cents(Math.min(base * 0.10, (base - s) * 0.20)) : 0;
+  }
+  function incitatifsVe(t, e, valeurFinale, mois) {
+    var out = []; if (!estElectrique(t) || e.usageParc) return out;
+    if (t.modele !== 'BRIGHTDROP' && e.date >= '2026-02-16' && e.date < '2028-01-01' && valeurFinale > 0 && valeurFinale <= PLAFOND_FED)
+      out.push({ id: 'pave', nom: 'Incitatif fédéral PAVÉ', montant: cents(5000 * (mois ? Math.min(1, mois / 48) : 1)), avant: 0, gouv: true, lss: 'Transports Canada' });
+    if (e.province === 'QC' && e.pdsfBase > 0) {
+      var q = e.date < '2027-01-01' ? (e.pdsfBase < 65000 ? 2000 : 0) : (e.pdsfBase < 40000 ? 3000 : (e.pdsfBase < 50000 ? 2000 : 0));
+      var part = !mois || mois >= 48 ? 1 : (mois >= 36 ? 0.75 : (mois >= 24 ? 0.5 : (mois >= 12 ? 0.25 : 0)));
+      if (q * part > 0) out.push({ id: 'roulezvert', nom: 'Roulez vert (Québec)', montant: q * part, avant: 0, gouv: true, lss: 'Gouvernement du Québec' });
+    }
+    return out.filter(function (x) { return !(e.retires || {})[x.id]; });
+  }
+
+  /* -- Reconnaître le véhicule : modèle, cabine, diesel (textes du portail GM, du DMS et du site). -- */
+  var MODELES = [[/SILVERADO EV/, 'SILVERADO EV'], [/SIERRA EV/, 'SIERRA EV'], [/SILVERADO.*(2500|3500)/, 'SILVERADO HD'], [/SIERRA.*(2500|3500)/, 'SIERRA HD'], [/SILVERADO/, 'SILVERADO 1500'], [/SIERRA/, 'SIERRA 1500'],
+    [/EQUINOX EV/, 'EQUINOX EV'], [/EQUINOX/, 'EQUINOX'], [/TRAILBLAZER/, 'TRAILBLAZER'], [/BLAZER EV/, 'BLAZER EV'], [/BLAZER/, 'BLAZER'], [/ESCALADE IQL?/, 'ESCALADE IQ'], [/ESCALADE/, 'ESCALADE'],
+    [/YUKON XL/, 'YUKON XL'], [/YUKON/, 'YUKON'], [/ENCORE GX/, 'ENCORE GX'], [/BRIGHTDROP/, 'BRIGHTDROP'], [/HUMMER/, 'HUMMER EV'],
+    [/\b(CORVETTE|CT5|ENVISTA|TRAX|ENVISION|ENCLAVE|TRAVERSE|ACADIA|COLORADO|CANYON|EXPRESS|SAVANA|TAHOE|SUBURBAN|XT5|BOLT|TERRAIN|OPTIQ|VISTIQ|LYRIQ|MALIBU)\b/, '']];
+  function traits(v) {
+    var x = v.extra || {}, mod = norm(v.modele), texte = norm([v.modele, v.version, x.options, v.modelNum].join(' ')), num = norm(v.modelNum).replace(/\s/g, ''), t = { an: parseInt(v.annee, 10) || null, modele: '', cab: '', diesel: null, texte: ' ' + texte + ' ', version: norm(v.version) };
+    for (var i = 0; i < MODELES.length; i++) { var m = MODELES[i][0].exec(mod); if (m) { t.modele = MODELES[i][1] || m[1]; break; } }
+    if (/^(SILVERADO|SIERRA) (1500|HD)$/.test(t.modele)) {
+      var c = /^[CT][CK]\d\d\d(\d\d)/.exec(num);
+      t.cab = /\bCREW\b|MULTIPLACE/.test(mod) ? 'crew' : (/\bDOUBLE\b/.test(mod) ? 'double' : (/\bREGULAR\b|CLASSIQUE/.test(mod) ? 'regular' : ''));
+      if (c) t.cab = { 43: 'crew', 53: 'double', '03': 'regular' }[c[1]] || t.cab;
+      if (/HD$/.test(t.modele)) t.diesel = /\bL5P\b|DURAMAX|DIESEL/.test(t.texte + ' ' + norm(v.moteur)) ? 1 : (/\bL8T\b|V8 ESSENCE|6 6L V8/.test(t.texte + ' ' + norm(v.moteur)) ? 0 : null);
+      /* Sinon la 8e position du NIV : Y = Duramax 6,6 L (L5P), 7 = V8 6,6 L à essence (L8T). */
+      if (/HD$/.test(t.modele) && t.diesel === null && v.vin) t.diesel = { Y: 1, 7: 0 }[String(v.vin).toUpperCase().charAt(7)]; if (t.diesel === undefined) t.diesel = null;
+    }
+    if (/^(EXPRESS|SAVANA)$/.test(t.modele)) t.cab = /CUTAWAY|TRONQUE/.test(texte) || /^[CT]G\d\d\d03/.test(num) ? 'tronque' : 'fourgon';
+    return t;
+  }
+  function convient(regle, t, an) {
+    if (an && t.an !== an) return false;
+    if (regle.an && regle.an.indexOf(t.an) < 0) return false;
+    if (regle.mod.indexOf(t.modele) < 0) return false;
+    if (regle.cab && t.cab && regle.cab !== t.cab) return false;
+    if (regle.pasCab && regle.pasCab === t.cab) return false;
+    if (regle.diesel !== undefined && t.diesel !== null && regle.diesel !== t.diesel) return false;
+    if (regle.pas && new RegExp(regle.pas).test(t.texte)) return false;
+    if (regle.v && !new RegExp(regle.v).test(t.texte)) return false;
+    return true;
+  }
+  /** La ligne du tableau GM à cette date : { ligne, choix: [lignes possibles], sur, raison }. */
+  function trouverLigne(P, t, date, idForce) {
+    var vives = P.lignes.filter(function (l) { return date >= l.du && date <= l.au; });
+    if (idForce) { var base = P.lignes.filter(function (l) { return l.id === idForce; })[0]; var f = base && vives.filter(function (l) { return l.nom === base.nom && l.an === base.an; })[0]; if (f) return { ligne: f, choix: vives, sur: true, raison: '' }; }
+    var ok = vives.filter(function (l) { return convient(l.regle, t, l.an); });
+    var precises = ok.filter(function (l) { return !l.regle.autres; });
+    var garde = precises.length ? precises : ok;
+    var inconnu = [];
+    if (/^(SILVERADO|SIERRA) (1500|HD)$/.test(t.modele) && !t.cab) inconnu.push('la cabine');
+    if (/HD$/.test(t.modele) && t.cab === 'crew' && t.an === 2026 && t.diesel === null) inconnu.push('le moteur (essence ou diesel)');
+    if (t.modele === 'SILVERADO 1500' && t.an === 2026 && t.cab === 'crew' && !t.version) inconnu.push('la version');
+    /* Le 2027 n'a que la cabine multiplace dans le tableau : une seule ligne possible pour un 1500, la cabine n'y change rien. */
+    if (inconnu.length === 1 && inconnu[0] === 'la cabine' && t.modele.indexOf('1500') > 0 && garde.length === 1 && vives.filter(function (l) { return l.an === t.an && l.regle.mod.indexOf(t.modele) >= 0; }).length === 1) inconnu = [];
+    var sur = garde.length === 1 && !inconnu.length;
+    return { ligne: garde[0] || null, choix: garde.length > 1 && !inconnu.length ? garde : vives.filter(function (l) { return l.an === t.an && (!t.modele || l.regle.mod.indexOf(t.modele) >= 0); }), sur: sur, raison: !garde.length ? 'Aucun programme GM trouvé pour ce véhicule à cette date.' : (inconnu.length ? 'Confirmez ' + inconnu.join(' et ') + ' : les rabais changent.' : (garde.length > 1 ? 'Plusieurs lignes possibles : choisissez la bonne version.' : '')) };
+  }
+
+  /* -- Les rabais possibles pour une façon de payer -- */
+  function rabaisPossibles(P, ligne, t, e, mode) {
+    var out = [], date = e.date, terme = mode === 'location' ? e.termeLoc : e.terme;
+    if (!ligne) return out;   /* véhicule pas confirmé ou hors programme : on ne promet aucun rabais GM */
+    var pr = P.principaux, ajout = function (id, montant) { if (!montant || pr[id].modes.indexOf(mode) < 0) return; if (pr[id].termes && pr[id].termes.indexOf(terme) < 0) return; out.push({ id: id, nom: pr[id].nom, code: pr[id].code, lss: pr[id].lss, montant: montant, avant: 1, concession: true }); };
+    if (ligne) {
+      ajout('cdt', ligne.cdt); ajout('nsc', ligne.nsc); ajout('fc5', ligne.fc5); ajout('fc6', ligne.fc6 && ligne.fc6[terme]); ajout('gfc', ligne.gfc); ajout('fc3', ligne.fc3);
+      if (ligne.boni500) P.bonis500.forEach(function (b) { out.push({ id: b.id, nom: b.nom, lss: b.lss, montant: 500, avant: 0, cond: b.cond }); });
+    }
+    P.speciaux.forEach(function (s) {
+      if (date < s.du || date > s.au || !convient(s.regle, t)) return;
+      var conf = (s.aConfirmer || []).indexOf(mode) >= 0;
+      if (s.modes.indexOf(mode) < 0 && !conf) return;
+      var m = s.montant; if (s.parNiv) { m = (e.parNiv || {})[s.id]; if (!m) return; }
+      out.push({ id: s.id, nom: s.nom, lss: s.lss, montant: m, avant: s.avant, cond: s.cond, baisseTaux: s.baisseTaux || 0, partConcession: s.partConcession || 0, verifier: !!s.verifier || conf, concession: !!s.avant });
+    });
+    return out;
+  }
+  function valeur(r, e, taux) { return r.montant * (r.avant ? 1 + e.taxePct / 100 : 1) + (r.baisseTaux ? r.baisseTaux * 1000 : 0); }
+  /** Le meilleur ensemble permis : aucun couple interdit par les lettres GM. Le nombre de rabais est petit : on les essaie tous. */
+  function meilleurEnsemble(P, liste, e) {
+    var interdit = function (a, b) { return P.exclusions.some(function (x) { return (x[0] === a && x[1] === b) || (x[0] === b && x[1] === a); }); };
+    var best = { v: -1, l: [] }, n = liste.length;
+    for (var m = 0; m < (1 << n); m++) {
+      var l = [], v = 0, ok = true;
+      for (var i = 0; i < n && ok; i++) if (m & (1 << i)) { for (var j = 0; j < l.length; j++) if (interdit(l[j].id, liste[i].id)) { ok = false; break; } if (ok) { l.push(liste[i]); v += valeur(liste[i], e); } }
+      if (ok && v > best.v + 0.001) best = { v: v, l: l };
+    }
+    return best.l;
+  }
+
+  /** Une façon de payer, au complet. e = ce que le vendeur a entré. */
+  function calculer(P, ligne, t, e, mode) {
+    var loc = mode === 'location', terme = loc ? e.termeLoc : e.terme, r = { mode: mode, nom: NOMS[mode], terme: mode === 'comptant' ? 0 : terme, possible: true, raison: '', avis: [] };
+    if (mode === 'gm') { r.taux = ligne && ligne.fin ? ligne.fin[terme] : undefined; if (r.taux === undefined) { r.possible = false; r.raison = 'Pas de taux réduit GM pour ce véhicule.'; } }
+    else if (mode === 'quasi') { r.taux = ligne && ligne.quasi && e.credit >= 1 ? ligne.quasi[e.credit - 1] : undefined; if (r.taux === undefined) { r.possible = false; r.raison = ligne && ligne.quasi ? 'Choisissez un niveau de crédit moyen.' : 'Pas offert pour ce véhicule.'; } }
+    else if (mode === 'rcl') { r.taux = ligne && ligne.dgz; if (!r.taux) { r.possible = false; r.raison = 'Pas offert pour ce véhicule.'; } }
+    else if (mode === 'banque') { r.taux = e.tauxBanque; if (!(r.taux >= 0)) { r.possible = false; r.raison = 'Entrez le taux de la banque.'; } }
+    else if (loc) { r.taux = ligne && ligne.loc ? ligne.loc[terme] : undefined; if (r.taux === undefined) { r.possible = false; r.raison = 'Pas de location de ' + terme + ' mois pour ce véhicule.'; } else if (!e.residuelPct) { r.possible = false; r.raison = 'Résiduel inconnu : choisissez la version ou entrez-le.'; } }
+    if (e.credit >= 1 && (mode === 'gm' || mode === 'rcl')) { r.possible = false; r.raison = 'Réservé au crédit préférentiel.'; }
+    var poss = rabaisPossibles(P, ligne, t, e, mode);
+    r.aVerifier = poss.filter(function (x) { return x.verifier; });
+    var admis = poss.filter(function (x) { return !x.verifier && !(e.retires || {})[x.id] && (!x.cond || (e.conds || {})[x.cond]); });
+    r.rabais = meilleurEnsemble(P, admis, e);
+    r.ecartes = admis.filter(function (x) { return r.rabais.indexOf(x) < 0; });
+    var somme = function (f) { return r.rabais.filter(f).reduce(function (s, x) { return s + x.montant; }, 0); };
+    r.avant = somme(function (x) { return x.avant; }); r.apres = somme(function (x) { return !x.avant; });
+    r.partConcession = r.rabais.reduce(function (s, x) { return s + (x.partConcession || 0); }, 0);
+    var tx = e.taxePct / 100; r.prixNet = e.prix - e.rabaisConcession - r.avant;
+    /* Valeur finale de la transaction du fédéral : sans transport ; tous les rabais comptent, avant ou après les taxes. */
+    r.valeurFinale = cents(r.prixNet - e.transport + e.frais - r.apres);
+    var ve = incitatifsVe(t, e, r.valeurFinale, loc ? terme : 0); r.rabais = r.rabais.concat(ve); r.gouv = ve.reduce(function (s, x) { return s + x.montant; }, 0); r.primes = r.apres; r.apres += r.gouv;
+    r.luxeBase = cents(r.prixNet + e.frais); r.luxe = taxeLuxe(r.luxeBase, t, e);
+    if (!loc) {
+      r.avantTaxes = r.prixNet + e.frais + e.protections + r.luxe - e.echange;
+      r.taxes = cents(Math.max(0, r.avantTaxes) * tx);
+      r.total = cents(r.avantTaxes + r.taxes + e.solde - r.apres);
+      r.montant = cents(Math.max(0, r.total - e.comptant));
+      if (mode === 'comptant') { r.paiement = 0; r.cout = cents(r.total); r.interets = 0; }
+      else { r.paiement = versement(r.montant, r.taux || 0, terme); r.cout = cents(r.paiement * terme + e.comptant); r.interets = Math.max(0, cents(r.paiement * terme - r.montant)); if (!r.taux) r.interets = 0; }
+      if (mode === 'gm' && e.pdsfTransport && r.montant > 1.2 * e.pdsfTransport) r.avis.push('Montant financé au-dessus de 120 % du PDSF et du transport : GM limite son taux réduit.');
+    } else if (r.possible) {
+      r.taux = Math.max(0, cents(r.taux - r.rabais.reduce(function (s, x) { return s + (x.baisseTaux || 0); }, 0)));
+      /* Accessoires GM résidualisés : ajoutés au PDSF ; démo de plus de 800 km : résiduel réduit au taux d'achat anticipé. */
+      r.residuel = cents((e.pdsf + e.accResid) * e.residuelPct / 100 - (e.kmDemo > 800 ? e.kmDemo * e.centsKm / 100 : 0));
+      r.montant = cents(r.prixNet + e.frais + e.protections + r.luxe - (e.echange - e.solde) - (e.comptant + r.apres) / (1 + tx));
+      r.paiementAvant = cents(Math.max(0, (r.montant - r.residuel) / terme + (r.montant + r.residuel) * r.taux / 2400));
+      r.paiement = cents(r.paiementAvant * (1 + tx)); r.taxes = cents(r.paiement - r.paiementAvant);
+      r.cout = cents(r.paiement * terme + e.comptant); r.rachat = cents(r.residuel * (1 + tx));
+      r.interets = cents(r.paiementAvant * terme - (r.montant - r.residuel));
+      r.duLivraison = cents(r.paiement + e.comptant);
+      if (e.kmDemo > 18000) { r.possible = false; r.raison = 'Démo de plus de 18 000 km : pas admissible à la location.'; }
+      r.equite = e.echange - e.solde; if (r.montant < Math.max(r.residuel * 1.05, r.residuel + 2500)) { r.possible = false; r.raison = 'Comptant ou échange trop élevé : le coût doit dépasser le résiduel d\'au moins 5 % et 2 500 $.'; }
+      if (e.pdsf && r.montant > 1.2 * e.pdsf) { r.possible = false; r.raison = 'Coût au-dessus de 120 % du PDSF : la Financière GM refuse.'; }
+    }
+    return r;
+  }
+
+  function completer(e0) { return Object.assign({ date: '', prix: 0, pdsf: 0, frais: 0, protections: 0, transport: 0, pdsfBase: 0, province: 'QC', luxe: '', echange: 0, solde: 0, comptant: 0, rabaisConcession: 0, taxePct: 14.975, terme: 72, termeLoc: 48, tauxBanque: 6.99, residuelPct: 0, conds: {}, retires: {}, parNiv: {}, credit: 0, accResid: 0, kmDemo: 0, centsKm: 10, surevaluation: 0 }, e0 || {}); }
+  /** Tout : les façons de payer, la recommandation et les propositions. */
+  function analyser(P, v, e0) {
+    var e = completer(e0);
+    var t = traits(v), tl = trouverLigne(P, t, e.date, e.ligneId);
+    /* Ligne choisie à la main : sa cabine et son moteur font foi (un choix « cabine double » enlève les bonis des cabines multiplaces). */
+    if (e.ligneId && tl.ligne) { if (tl.ligne.regle.cab) t.cab = tl.ligne.regle.cab; if (tl.ligne.regle.diesel !== undefined) t.diesel = tl.ligne.regle.diesel; }
+    var res = { traits: t, ligne: tl.sur ? tl.ligne : null, aChoisir: !tl.sur && !!tl.choix.length, lignes: tl.choix, sur: tl.sur, raison: tl.raison, e: e, parMode: {}, propositions: [], avis: [] };
+    res.echu = e.date > P.au || e.date < P.du;
+    if (res.echu) { res.raison = 'Les programmes chargés valent du ' + P.du + ' au ' + P.au + '. Aucun rabais GM n\'est calculé pour cette date.'; res.ligne = null; }
+    MODES.forEach(function (m) { res.parMode[m] = calculer(P, res.ligne, t, e, m); if (res.aChoisir) res.parMode[m].rabais = res.parMode[m].rabais || []; });
+    if (res.aChoisir) ['gm', 'rcl', 'quasi', 'location'].forEach(function (m) { res.parMode[m].possible = false; res.parMode[m].raison = 'Choisissez la version d\'abord.'; });
+    if (res.echu) res.parMode.gm.possible = res.parMode.location.possible = res.parMode.rcl.possible = res.parMode.quasi.possible = false;
+    recommander(res); if (!res.echu && res.ligne) proposer(P, v, res);
+    var lx = res.parMode.comptant; if (estElectrique(t) && !LOURDS.test(t.modele) && lx.luxeBase > 100000 && e.luxe !== 'non') res.avis.push('Taxe de luxe : le seuil de 150 000 $ des électriques est appliqué depuis le 13 novembre, mais le Parlement ne l\'a pas encore adopté.');
+    if (estElectrique(t) && !e.transport && e.prix) res.avis.push('Transport inconnu pour ce véhicule : le plafond fédéral de 50 000 $ est calculé comme s\'il était à 0 $.');
+    if (res.parMode.comptant.partConcession || res.parMode.rcl.partConcession) res.avis.push('Duramax sans frais : la concession paie ' + mil(res.parMode.comptant.partConcession || res.parMode.rcl.partConcession) + ' $ du rabais.');
+    /* Recoupement avec les rabais GM que le site de la concession affiche pour ce NIV (lus par le favori D2C). */
+    if (e.siteNsc && res.ligne && e.siteNsc !== (res.ligne.nsc || 0)) res.avis.push('Le site de la concession affiche une remise non cumulative de ' + mil(e.siteNsc) + ' $ pour ce NIV ; le tableau GM donne ' + mil(res.ligne.nsc || 0) + ' $. Vérifiez la version avant de présenter.');
+    return res;
+  }
+  function recommander(res) {
+    var e = res.e, prets = ['gm', 'rcl', 'banque', 'quasi'].map(function (m) { return res.parMode[m]; }).filter(function (r) { return r.possible && r.paiement > 0; });
+    /* Ce que le client aura déboursé s'il garde le véhicule `garde` mois : versements faits + solde à rembourser + comptant. */
+    var H = e.garde && e.garde < e.terme ? e.garde : e.terme;
+    prets.forEach(function (r) { r.coutGarde = cents(e.comptant + r.paiement * H + soldeApres(r.montant, r.taux || 0, r.terme, H)); });
+    res.horizon = H; prets.sort(function (a, b) { return a.coutGarde - b.coutGarde; });
+    res.prets = prets; res.meilleur = prets[0] || null; if (!res.meilleur) return;
+    var gm = res.parMode.gm, reb = prets.filter(function (r) { return r.mode !== 'gm'; })[0];
+    if (gm.possible && reb) {
+      var c = res.comparaison = { gm: gm, rabais: reb, ecartMois: cents(gm.paiement - reb.paiement), ecartTotal: cents(gm.coutGarde - reb.coutGarde), rabaisPerdu: cents(gm.total - reb.total) };
+      /* Le taux de banque jusqu'où le rabais reste gagnant ; c'est aussi le vrai taux du « taux réduit » quand on compte le rabais perdu. */
+      var bq = res.parMode.banque; c.tauxLimite = tauxPour(bq.montant, gm.paiement, e.terme);
+      /* Le mois où le taux réduit rattrape le rabais (si le client rembourse ou change avant, le rabais gagne). */
+      c.moisBascule = null;
+      for (var m = 1; m <= e.terme; m++) if (m * gm.paiement + soldeApres(gm.montant, gm.taux, e.terme, m) < m * reb.paiement + soldeApres(reb.montant, reb.taux, e.terme, m) - 0.5) { c.moisBascule = m; break; }
+    }
+  }
+  function dateAffiche(iso) { var M = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'], p = String(iso).split('-'); return (p[2] === '01' ? '1er' : String(+p[2])) + ' ' + M[+p[1] - 1]; }
+  function lendemain(iso, n) { var d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); }
+  /** Ce que le vendeur n'a pas mis, et ce qui rendrait la transaction meilleure. Chaque gain est recalculé au complet. */
+  function proposer(P, v, res) {
+    var e = res.e, t = res.traits, l = res.propositions;
+    var essai = function (chg) {
+      var e2 = Object.assign({}, e, chg), tl = trouverLigne(P, t, e2.date, e.ligneId || res.ligne.id), o = { ligne: tl.ligne, e: e2, parMode: {} };
+      MODES.forEach(function (m) { o.parMode[m] = calculer(P, tl.ligne, t, e2, m); }); recommander(o); return o;
+    };
+    var gainDe = function (o) { var g = { total: 0, mois: 0, mode: '', loc: 0 }; if (res.meilleur && o.meilleur) { g.total = cents(res.meilleur.coutGarde - o.meilleur.coutGarde); g.mois = cents(res.meilleur.paiement - o.meilleur.paiement); g.mode = o.meilleur.mode; } var a = res.parMode.location, b = o.parMode.location; if (a.possible && b.possible) g.loc = cents(a.paiement - b.paiement); var c1 = res.parMode.comptant, c2 = o.parMode.comptant; g.comptant = cents(c1.cout - c2.cout); return g; };
+    var utile = function (g) { return g.total > 1 || g.loc > 0.5 || g.comptant > 1; };
+    /* 1. Rabais retirés à la main */
+    Object.keys(e.retires || {}).forEach(function (id) {
+      if (!e.retires[id]) return; var r2 = Object.assign({}, e.retires); delete r2[id]; var g = gainDe(essai({ retires: r2 }));
+      if (utile(g)) { var nom = ''; MODES.forEach(function (m) { rabaisPossibles(P, res.ligne, t, e, m).forEach(function (x) { if (x.id === id) nom = x.nom; }); }); l.push({ type: 'oublie', id: id, titre: 'Rabais oublié : ' + nom, gain: g, action: { remettre: id } }); }
+    });
+    /* 2. Rabais qui dépendent du client et qu'on n'a pas demandés */
+    P.conditions.forEach(function (c) {
+      if (e.conds[c.id] !== undefined) return; var cs = Object.assign({}, e.conds); cs[c.id] = true;
+      var o = essai({ conds: cs }), g = gainDe(o); if (!utile(g)) return;
+      var noms = {}; MODES.forEach(function (m) { o.parMode[m].rabais.forEach(function (x) { if (x.cond === c.id) noms[x.nom] = x.montant ? x.montant : 0; }); });
+      var mt = Math.max.apply(null, Object.keys(noms).map(function (k) { return noms[k]; }));
+      l.push({ type: 'question', id: c.id, titre: c.q, montant: isFinite(mt) ? mt : 0, gain: g, preuve: c.preuve, action: { cond: c.id } });
+    });
+    /* 3. La durée : une prime GM disparaît au-delà de 60 mois */
+    if (res.ligne && res.ligne.fc5 && e.terme > 60) {
+      var o60 = essai({ terme: 60, tauxBanque: e.banqueParTerme ? e.banqueParTerme[60] : e.tauxBanque }), a = res.parMode.gm, b = o60.parMode.gm;
+      if (a.possible && b.possible) l.push({ type: 'terme', id: 'fc5', titre: 'À 60 mois, le taux réduit GM ajoute un rabais de ' + mil(res.ligne.fc5) + ' $', montant: res.ligne.fc5, detail: { mois: b.paiement, total: cents(a.cout - b.cout) }, gain: { total: cents(a.cout - b.cout), mois: cents(a.paiement - b.paiement), comptant: 0, loc: 0 }, action: { terme: 60 } });
+    }
+    /* 4. La date de livraison : un programme qui change pendant la période */
+    var dates = {}; P.lignes.concat(P.speciaux).forEach(function (x) { if (x.du > e.date && x.du <= P.au) dates[x.du] = 1; if (x.au >= e.date && x.au < P.au) dates[lendemain(x.au, 1)] = 1; });
+    if (estElectrique(t) && e.province === 'QC' && e.date < '2027-01-01') dates['2027-01-01'] = 1;   /* Roulez vert change */
+    var vus = [];
+    Object.keys(dates).sort().forEach(function (d) {
+      var o = essai({ date: d }); if (!o.ligne && res.ligne) return; var g = gainDe(o), k = [g.total, g.comptant, g.loc].join('/'); if (vus.indexOf(k) >= 0) return; vus.push(k);
+      if (g.total >= 250 || g.comptant >= 250) l.push({ type: 'date', id: d, titre: 'Livrer à partir du ' + dateAffiche(d) + ' rapporte plus au client', gain: g, action: { date: d } });
+      else if (g.total <= -250 || g.comptant <= -250) l.push({ type: 'urgence', id: d, titre: 'Livrer avant le ' + dateAffiche(d) + ' : le programme baisse ensuite', gain: g, action: null });
+    });
+    /* 4b. Le plafond fédéral de 50 000 $ : un petit rabais peut en débloquer un gros. */
+    if (estElectrique(t) && t.modele !== 'BRIGHTDROP' && !e.retires.pave && e.date < '2028-01-01') {
+      var manque = null; MODES.forEach(function (m) { var q = res.parMode[m]; if (q.possible && q.valeurFinale > PLAFOND_FED && q.valeurFinale - PLAFOND_FED <= 4000) { var k = Math.ceil(q.valeurFinale - PLAFOND_FED); if (manque === null || k < manque.k) manque = { k: k, m: m }; } });
+      if (manque) { var os = essai({ rabaisConcession: e.rabaisConcession + manque.k }), gs = gainDe(os); gs.comptant = cents(res.parMode.comptant.cout - os.parMode.comptant.cout); l.push({ type: 'seuil', id: 'pave', titre: 'Baisser le prix de ' + mil(manque.k) + ' $ débloque l\'incitatif fédéral de 5 000 $ (' + NOMS[manque.m] + ')', montant: 5000, gain: gs, action: { rabais: e.rabaisConcession + manque.k } }); }
+    }
+    /* 5. Le kilométrage de la location */
+    if (e.residuels && res.parMode.location.possible) Object.keys(e.residuels).forEach(function (km) {
+      if (+km >= e.km || !e.residuels[km][e.termeLoc]) return; var o = essai({ km: +km, residuelPct: e.residuels[km][e.termeLoc][1] }).parMode.location, g = cents(res.parMode.location.paiement - o.paiement);
+      if (g > 3) l.push({ type: 'km', id: km, titre: 'Location à ' + mil(km) + ' km par année au lieu de ' + mil(e.km), gain: { total: 0, mois: 0, comptant: 0, loc: g }, action: { km: +km } });
+    });
+    /* 6. À vérifier : jamais compté tout seul */
+    var dejaV = {}; ['comptant', 'banque'].forEach(function (m) { res.parMode[m].aVerifier.forEach(function (x) { if (dejaV[x.id]) return; dejaV[x.id] = 1; l.push({ type: 'verifier', id: x.id, titre: x.nom + (m === 'banque' ? ' avec un prêt ordinaire de la banque' : ''), montant: x.montant, gain: { total: 0, mois: 0, comptant: 0, loc: 0 }, lss: x.lss, action: null }); }); });
+    var rang = { oublie: 0, seuil: 0.5, urgence: 1, date: 2, terme: 3, question: 4, km: 5, verifier: 6 };
+    l.sort(function (a, b) { return (rang[a.type] - rang[b.type]) || (Math.max(b.gain.total, b.gain.comptant) - Math.max(a.gain.total, a.gain.comptant)); });
+  }
+
+  /* -- Travailler le prix : partir d'un paiement (ou d'un profit) et trouver ce qu'il faut changer. -- */
+  function paiementAvec(P, v, e, mode, chg) { var r = analyserUn(P, v, Object.assign({}, e, chg), mode); return r.possible ? r.paiement : null; }
+  function analyserUn(P, v, e, mode) {
+    var t = traits(v), tl = trouverLigne(P, t, e.date, e.ligneId); e = completer(e); if (e.ligneId && tl.ligne) { if (tl.ligne.regle.cab) t.cab = tl.ligne.regle.cab; if (tl.ligne.regle.diesel !== undefined) t.diesel = tl.ligne.regle.diesel; }
+    return calculer(P, tl.sur && !(e.date > P.au || e.date < P.du) ? tl.ligne : null, t, e, mode);
+  }
+  /** Les façons d'arriver au paiement voulu : rabais de plus, comptant de plus, ou durée plus longue. cible = $ par mois, taxes incluses. */
+  function viser(P, v, e, mode, cible) {
+    e = completer(e);
+    var base = paiementAvec(P, v, e, mode, {}), out = { base: base, cible: cible }; if (base === null || !(cible > 0)) return null;
+    var cherche = function (cle, min, max) {
+      var f = function (x) { var c = {}; c[cle] = x; return paiementAvec(P, v, e, mode, c); }, a = min, b = max, fb = f(b); if (fb === null) { /* trop loin : le résultat n'est plus permis (location) */ for (var z = 0; z < 24 && fb === null; z++) { b = a + (b - a) * 0.8; fb = f(b); } } if (fb === null || fb > cible) return null;
+      for (var k = 0; k < 50; k++) { var m = (a + b) / 2, y = f(m); if (y !== null && y > cible) a = m; else b = m; } return Math.ceil(b);
+    };
+    out.rabais = cherche('rabaisConcession', base > cible ? e.rabaisConcession : -Math.max(0, e.prix), e.prix * 0.6);
+    out.comptant = base > cible ? cherche('comptant', e.comptant, e.prix) : null;
+    if (mode !== 'location') TERMES.forEach(function (n) { if (out.terme || n <= e.terme || base <= cible) return; var y = paiementAvec(P, v, Object.assign({}, e, { tauxBanque: e.banqueParTerme ? e.banqueParTerme[n] : e.tauxBanque }), mode, { terme: n }); if (y !== null && y <= cible) out.terme = { mois: n, paiement: y }; });
+    return out;
+  }
+  /** Versement à une autre fréquence (12, 24, 26 ou 52 par an), même durée, même taux. */
+  function parFrequence(r, f) { if (!r || !r.possible || !r.paiement || f === 12) return r ? r.paiement : 0; if (r.mode === 'location') return cents(r.paiement * 12 / f); var n = Math.round(r.terme * f / 12), i = (r.taux || 0) / 100 / f; return cents(i ? r.montant * i / (1 - Math.pow(1 + i, -n)) : r.montant / n); }
+  /** Chercher dans le stock les véhicules qui entrent dans le paiement du client. liste = [{ v, e }], cible $ par mois, modes voulus. */
+  function parPaiement(P, liste, cible, modes) {
+    var out = []; liste.forEach(function (x) { var best = null; modes.forEach(function (m) { var r = analyserUn(P, x.v, x.e, m); if (r.possible && r.paiement > 0 && (!best || r.paiement < best.paiement)) best = r; }); if (best && best.paiement <= cible) out.push({ v: x.v, e: x.e, r: best }); });
+    return out.sort(function (a, b) { return b.r.paiement - a.r.paiement; });
+  }
+  /** Ce que l'échange dit tout seul : total, solde, surévaluation, et les réponses aux questions de GM. */
+  function echanges(liste) {
+    var o = { valeur: 0, solde: 0, surevaluation: 0, conds: {} };
+    (liste || []).forEach(function (x) { var val = nombre(x.valeur), vm = nombre(x.marchand), an = parseInt(x.annee, 10) || 0, n = norm([x.marque, x.modele].join(' ')); o.valeur += val; o.solde += nombre(x.solde); if (vm) o.surevaluation += val - vm;
+      if (an >= 2015 && val > 0) { o.conds.echange2015 = true; if (/SILVERADO|SIERRA|COLORADO|CANYON|F ?[1-4]50|F SERIES|RANGER|MAVERICK|\bRAM\b|TUNDRA|TACOMA|TITAN|FRONTIER|RIDGELINE|GLADIATOR|SANTA CRUZ|CYBERTRUCK|LIGHTNING/.test(n) && !/PROMASTER/.test(n)) o.conds.echangeCamion = true; }
+      if (val > 0 && (estElectrique(traits({ annee: an, modele: x.modele })) || /\b(PRIME|PHEV|HYBRID|HYBRIDE|EV|TESLA|IONIQ|LEAF|VOLT)\b/.test(n))) o.conds.proprioVe = true; if (/CADILLAC/.test(n) && val > 0) o.conds.fideliteCadillac = true; if (/\b(ACURA|ALFA|AUDI|BMW|GENESIS|INFINITI|JAGUAR|LAND ROVER|LINCOLN|LEXUS|MASERATI|MINI|MERCEDES|POLESTAR|PORSCHE|TESLA|VOLVO)\b/.test(n) && val > 0) o.conds.conqueteLuxe = true; });
+    return o;
+  }
+  /** Le tableau classique : paiement selon la durée et le comptant. */
+  function grillePaiements(P, v, e, mode, comptants) {
+    return (mode === 'location' ? TERMES_LOC : TERMES).map(function (n) {
+      return { terme: n, cases: comptants.map(function (c) { var chg = { comptant: c }; if (mode === 'location') { chg.termeLoc = n; if (e.residuels && e.residuels[e.km]) chg.residuelPct = e.residuels[e.km][n] ? e.residuels[e.km][n][1] : 0; } else { chg.terme = n; if (e.banqueParTerme) chg.tauxBanque = e.banqueParTerme[n]; } return paiementAvec(P, v, e, mode, chg); }) };
+    });
+  }
+  /** Profit avant : prix vendu − coûtant − part de la concession − ce qu'on donne de trop sur l'échange. */
+  function profit(e, r, cout) { if (!cout) return null; return cents(e.prix - e.rabaisConcession - cout - (r && r.partConcession || 0) - (e.surevaluation || 0)); }
+
+  /* -- Le taux ordinaire des banques (Taux Einstein) : le plus bas taux fixe offert à tous pour un neuf de cette année. -- */
+  var RESERVE = /EMPLOY|ARRIVANT|RESIDENT|DETENTEUR|COMPTE|SPECIALISE|NEAR PRIME|PRET SPL|INDEPENDANT|INDEPENDENT|AUTOCAPITAL|ICEBERG|\bVW\b|HONDA|NIVEAU \d/, VERT = /\bECO\b|\bVE\b|\bEV\b|VERTE?\b|HYBRID|ELECTRI|CLEAN ENERGY/;
+  function tauxBanques(progs, o) {
+    var out = {}; [36, 48, 60, 72, 84].forEach(function (n) {
+      (progs || []).forEach(function (p) {
+        if (p.actif === false || p.enVigueur === false || p.typeTaux !== 'fixe' || p.etat === 'occasion' || p.client === 'affaires') return;
+        var nom = norm(p.institution + ' ' + p.programme); if (RESERVE.test(nom) || RESERVE.test(norm(p.exige)) || (VERT.test(nom) && !o.electrique)) return;
+        if (o.province === 'QC' && /\bROC\b/.test(nom)) return; if (o.province !== 'QC' && /\bQC\b|QUEBEC/.test(nom)) return;
+        if ((p.concessions || []).length && p.concessions.indexOf(o.compagnie) < 0) return;
+        if ((p.anneeMin && o.an < p.anneeMin) || (p.anneeMax && o.an > p.anneeMax) || (p.montantMin && o.montant && o.montant < p.montantMin) || (p.montantMax && o.montant > p.montantMax)) return;
+        (p.paliers || []).forEach(function (x) {
+          if ((x.termeMin && n < x.termeMin) || (x.termeMax && n > x.termeMax) || (x.montantMin && o.montant && o.montant < x.montantMin) || (x.montantMax && o.montant > x.montantMax)) return;
+          if (!(x.taux > 0)) return; if (!out[n] || x.taux < out[n].taux) out[n] = { taux: x.taux, banque: p.institution, programme: p.programme };
+        });
+      });
+    }); return out;
+  }
+  var Calcul = { versement: versement, soldeApres: soldeApres, tauxPour: tauxPour, traits: traits, convient: convient, trouverLigne: trouverLigne, rabaisPossibles: rabaisPossibles, meilleurEnsemble: meilleurEnsemble, taxeLuxe: taxeLuxe, estElectrique: estElectrique, incitatifsVe: incitatifsVe, viser: viser, parFrequence: parFrequence, parPaiement: parPaiement, echanges: echanges, analyserUn: analyserUn, completer: completer, grillePaiements: grillePaiements, profit: profit, calculer: calculer, analyser: analyser, tauxBanques: tauxBanques, nombre: nombre, norm: norm, NOMS: NOMS, TERMES: TERMES, TERMES_LOC: TERMES_LOC, dateAffiche: dateAffiche };
+  if (typeof module !== 'undefined' && module.exports) { module.exports = Calcul; return; }
+
+  /* ======================================================= La page */
+  var h = A.h, CIES = { STM: { nom: 'Ste-Marie Automobiles', prov: 'QC', taxe: 14.975 }, HAWKS: { nom: 'Hawkesbury Chevrolet Cadillac', prov: 'ON', taxe: 13 } };
+  var TAXES = { QC: 14.975, ON: 13 }, LF = { 12: '', 24: 'Deux fois par mois', 26: 'Aux 2 semaines', 52: 'Par semaine' };
+  var EXCLUS = ['service', 'direction_service', 'marketing', 'utilisateur', 'rh', 'inactif'];
+  var STATUTS = { brouillon: 'En cours', aapprouver: 'À approuver', approuvee: 'Approuvée', refusee: 'À retravailler', vendue: 'Vendue', perdue: 'Perdue' };
+  var CSS = [
+    '.dk-page { max-width: 1280px; } .dk-cols { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 16px; align-items: start; }',
+    '.dk-form { display: flex; flex-direction: column; gap: 12px; } .dk-bloc { background: var(--carte); border: 1px solid var(--ligne); border-radius: var(--rayon); padding: 14px 16px; }',
+    '.dk-bloc h2 { font-size: 15px; margin: 0 0 10px; } .dk-g2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }',
+    '.dk-page input.saisie, .dk-page select.saisie { width: 100%; height: 36px; } .dk-page .champ > label { font-size: 12.5px; color: var(--encre-3); font-weight: 600; } .dk-aide { font-size: 12.5px; color: var(--encre-3); margin: 4px 0 0; }',
+    '.dk-sugg { max-height: 300px; overflow-y: auto; border: 1px solid var(--ligne-forte); border-radius: 8px; margin-top: 6px; background: var(--carte); } .dk-sugg button { display: block; width: 100%; text-align: left; border: 0; border-bottom: 1px solid var(--ligne); background: none; padding: 8px 10px; } .dk-sugg button:hover, .dk-sugg button:focus-visible { background: var(--vert-clair); } .dk-sugg small { color: var(--encre-3); display: block; }',
+    '.dk-veh strong { font-size: 15px; } .dk-veh p { margin: 2px 0; color: var(--encre-3); font-size: 13px; }',
+    '.dk-puces { display: flex; gap: 6px; flex-wrap: wrap; } .dk-puces button { border: 1px solid var(--ligne-forte); background: var(--carte); border-radius: 8px; padding: 7px 11px; min-height: 34px; } .dk-puces button[aria-pressed=true] { background: var(--vert); border-color: var(--vert); color: #fff; font-weight: 600; }',
+    '.dk-reco { background: var(--vert-clair); border: 1px solid #BFE0CD; border-radius: var(--rayon); padding: 16px 18px; } .dk-reco h2 { font-size: 20px; margin: 0 0 6px; } .dk-reco p { margin: 4px 0; font-size: 14.5px; line-height: 1.5; max-width: 75ch; } .dk-reco .dk-paie { font-variant-numeric: tabular-nums; }',
+    '.dk-res { display: flex; flex-direction: column; gap: 14px; min-width: 0; } .dk-avis { background: var(--ambre-bg); border: 1px solid var(--ambre-bord); color: #6B430A; border-radius: 8px; padding: 10px 12px; font-size: 13.5px; }',
+    '.dk-idees { list-style: none; margin: 0; padding: 0; } .dk-idees li { display: flex; gap: 12px; align-items: center; justify-content: space-between; padding: 10px 0; border-top: 1px solid var(--ligne); } .dk-idees li:first-child { border-top: 0; padding-top: 2px; } .dk-idees b { display: block; font-size: 14px; font-weight: 600; } .dk-idees small { color: var(--encre-3); font-size: 12.5px; display: block; } .dk-idees .dk-gain { color: var(--vert-fonce); font-weight: 600; font-size: 13px; } .dk-idees .dk-perte { color: var(--rouge); font-weight: 600; font-size: 13px; } .dk-gestes { display: flex; gap: 6px; flex: none; flex-wrap: wrap; justify-content: flex-end; }',
+    '.dk-defil { overflow-x: auto; } .dk-table { width: 100%; border-collapse: collapse; font-size: 13.5px; font-variant-numeric: tabular-nums; min-width: 760px; table-layout: fixed; } .dk-table th, .dk-table td { padding: 7px 10px; text-align: right; border-bottom: 1px solid var(--ligne); vertical-align: top; } .dk-table th:first-child, .dk-table td:first-child { text-align: left; color: var(--encre-3); font-weight: 500; width: 130px; } .dk-table thead th { font-size: 13.5px; color: var(--encre); font-weight: 700; } .dk-table .dk-gros td { font-size: 18px; white-space: nowrap; font-weight: 700; color: var(--encre); } .dk-table .dk-gros td:first-child { white-space: normal; font-size: 13.5px; font-weight: 500; } .dk-table .dk-bon { background: var(--vert-clair); } .dk-table .dk-non { white-space: normal; font-weight: 400; display: block; color: var(--encre-4); font-size: 12.5px; text-align: left; } .dk-rab { display: block; font-size: 12.5px; line-height: 1.35; margin-bottom: 5px; } .dk-rab b { white-space: nowrap; } .dk-rab button { border: 0; background: none; padding: 2px 0; color: var(--encre-3); text-decoration: underline; font-size: 12px; }',
+    '.dk-faits { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; } .dk-faits label { display: inline-flex; gap: 6px; align-items: center; border: 1px solid var(--ligne-forte); border-radius: 8px; padding: 5px 9px; font-size: 13px; cursor: pointer; } .dk-vide { color: var(--encre-3); padding: 28px 8px; text-align: center; }',
+    '@media (max-width: 980px) { .dk-cols { grid-template-columns: minmax(0, 1fr); } } @media (max-width: 560px) { .dk-idees li { flex-direction: column; align-items: stretch; } .dk-gestes { justify-content: flex-start; } }'
+    ,'.dk-onglets { display: flex; gap: 4px; flex-wrap: wrap; border-bottom: 1px solid var(--ligne-forte); margin-bottom: 14px; } .dk-onglets button { border: 0; background: none; padding: 10px 14px; font-weight: 600; color: var(--encre-3); border-bottom: 3px solid transparent; margin-bottom: -1px; } .dk-onglets button[aria-selected=true] { color: var(--vert-fonce); border-color: var(--vert); }',
+    '.dk-form details > summary { cursor: pointer; font-size: 15px; font-weight: 600; } .dk-form details[open] > summary { margin-bottom: 10px; } .dk-form summary small { float: right; font-weight: 500; color: var(--encre-3); font-size: 13px; font-variant-numeric: tabular-nums; }',
+    '.dk-ech { border: 1px solid var(--ligne); border-radius: 8px; padding: 10px; margin-bottom: 10px; } .dk-ech-tete { display: flex; justify-content: space-between; gap: 8px; align-items: flex-start; margin-bottom: 8px; } .dk-ech-tete b { font-size: 14px; } .dk-ech small { color: var(--encre-3); display: block; font-size: 12.5px; } .dk-etat { font-size: 12.5px; font-weight: 600; color: var(--ambre); } .dk-etat.ok { color: var(--vert-fonce); } .dk-etat.non { color: var(--rouge); }',
+    '.dk-prod { display: grid; grid-template-columns: minmax(0, 1fr) 84px 84px 30px; gap: 6px; margin-bottom: 6px; } .dk-prod.sans-cout { grid-template-columns: minmax(0, 1fr) 90px 30px; }',
+    '.dk-chiffres { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px 18px; margin-bottom: 14px; } .dk-chiffres span { display: block; font-size: 12.5px; color: var(--encre-3); } .dk-chiffres b { font-size: 18px; font-variant-numeric: tabular-nums; } .dk-chiffres b.neg { color: var(--rouge); }',
+    '.dk-ligne { display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-end; } .dk-ligne .champ { width: 170px; } .dk-stock { width: 100%; border-collapse: collapse; font-size: 13.5px; } .dk-stock th, .dk-stock td { padding: 8px 10px; border-bottom: 1px solid var(--ligne); text-align: right; font-variant-numeric: tabular-nums; } .dk-stock th:first-child, .dk-stock td:first-child { text-align: left; } .dk-stock tbody tr { cursor: pointer; } .dk-stock tbody tr:hover { background: var(--vert-clair); } .dk-stock small { color: var(--encre-3); display: block; } .dk-stock td.oui { background: var(--vert-clair); font-weight: 600; } .dk-lien { border: 0; background: none; padding: 0; color: var(--vert-fonce); font-weight: 600; text-align: left; }'
+  ].join('\n');
+  function css() { if (document.getElementById('css-desking')) return; var s = document.createElement('style'); s.id = 'css-desking'; s.textContent = CSS; document.head.appendChild(s); }
+  function role() { return String((A.session && (A.session.role || (A.session.perms || {}).role)) || '').toLowerCase(); }
+  function dirige() { var p = (A.session || {}).perms || {}; return ['proprietaire', 'admin', 'gestionnaire', 'direction_ventes', 'directeur_commercial'].indexOf(role()) >= 0 || !!p.gererUtilisateurs || !!p.gererAdmins; }
+  function cies() { return A.codesPour ? A.codesPour('inventaire').filter(function (c) { return CIES[c]; }) : []; }
+  function peutVoir() { var r = role(); return !!r && EXCLUS.indexOf(r) < 0 && cies().length > 0; }
+  function arg(n, d) { return A.fmtArgent(Math.abs(n) < (d ? 0.005 : 0.5) ? 0 : n, d === undefined ? 0 : d); }
+  function pct(n) { return Number(n).toLocaleString('fr-CA', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + '\u00a0%'; }
+  function ajd() { var d = new Date(); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+  function clone(x) { return JSON.parse(JSON.stringify(x)); }
+  /* La transaction en cours survit à un détour par l'évaluation (mémoire de la page seulement). */
+  var BROUILLON = null;
+
+  /* Programmes GM : en mémoire seulement (confidentiels), 2 h. */
+  var cache = { p: null, le: 0, enCours: null };
+  function charger() {
+    if (cache.p && Date.now() - cache.le < 7200000) return Promise.resolve(cache.p);
+    if (cache.enCours) return cache.enCours;
+    cache.enCours = A.get({ desking: '1' }, { secours: false, delai: 60000 }).then(function (d) {
+      cache.enCours = null; if (d && d.refuse) throw new Error(d.erreur || 'Accès refusé.');
+      if (!d || !d.programme) throw new Error('Le script n\'est pas à jour : déployez la version qui contient Desking.gs.');
+      cache.p = d.programme; cache.le = Date.now(); return cache.p;
+    }, function (e) { cache.enCours = null; throw e; });
+    return cache.enCours;
+  }
+  /* Résiduels : les locations du mois lues sur le site de la concession (?programmesMois). */
+  function jetons(t) {
+    t = norm(String(t || '').replace(/SIERRA\s*:\s*([^\/]+?)\s*\/\s*(?:YKN|YUKON)\s*\/\s*YKNXL\s*:\s*(.+)$/i, function (m, a, b, pos, tout) { return /YUKON|YKN/i.test(tout.slice(0, pos)) ? b : a; }));
+    t = t.replace(/PRIVILEGIE|\bPREF\b/g, 'PREFERRED').replace(/SPORT DE TOURISME?|SPORT TOURING/g, 'ST').replace(/WORK TRUCK/g, 'WT').replace(/PACKAGE (LT|LS|RS) OPTION (\d)/g, '$2$1').replace(/\bAU ULTIMATE\b/g, 'DENALI ULTIMATE').replace(/CUSTOM TRAIL BOSS/g, 'CUSTOM TRAILBOSS').replace(/LT TRAIL BOSS/g, 'LT TRAILBOSS').replace(/TRAIL BOSS/g, 'TRAILBOSS').replace(/HIGH COUNTRY/g, 'HIGHCOUNTRY').replace(/\bSIERRA PRO\b/g, 'PRO').replace(/CABRIOLET|CONVERTIBLE/g, 'CABRIO');
+    return t.split(' ').filter(function (x) { return /^([123]?LT|[12]?LS|[12]?RS|[123]LZ|LTZ|PREMIER|RST|Z71|ZR2|WT|CUSTOM|TRAILBOSS|HIGHCOUNTRY|PRO|SLE|SLT\d?|ELEVATION|AT4X?|DENALI|ULTIMATE|PREFERRED|ST|AVENIR|ACTIV|SS|2X|3X|CABRIO|HYBRID|PASSENGER|CARGO)$/.test(x); }).map(function (x) { return x === 'LTZ' ? 'PREMIER' : x.replace(/^[12](RS|LT|LS)$/, '$1').replace(/^SLT\d$/, 'SLT'); });
+  }
+  function residuels(progs, v, t) {
+    var num = (/(2500|3500)/.exec(norm(v.modele)) || [])[1] || '', pk = /PICKUP|SUT/.test(norm(v.modele)), a = jetons([v.modele, v.version].join(' '));
+    var l = (progs || []).filter(function (p) {
+      if (p.type !== 'location' || !p.grille || +p.anneeMin > t.an || +p.anneeMax < t.an) return false;
+      var pt = traits({ annee: t.an, modele: p.modele }); if (pt.modele !== t.modele) return false;
+      if (num && String(p.modele).indexOf(num) < 0) return false;
+      return t.modele !== 'HUMMER EV' || /PICKUP/i.test(p.modele) === pk;
+    }).map(function (p) {
+      var b = jetons([p.modele, p.version].join(' ')), s = 0; a.forEach(function (x) { s += b.indexOf(x) >= 0 ? 2 : -0.5; }); b.forEach(function (x) { if (a.indexOf(x) < 0) s -= 1; });
+      var g = null; try { g = JSON.parse(p.grille).l; } catch (e) {} return { id: p.id, modele: p.modele, version: p.version || '', nom: [p.modele, p.version].filter(Boolean).join(' '), s: s, g: g, exact: a.length > 0 && a.slice().sort().join() === b.slice().sort().join() };
+    }).filter(function (x) { return x.g; }).sort(function (x, y) { return y.s - x.s; });
+    var vus = {}; l = l.filter(function (x) { if (vus[x.nom]) return false; vus[x.nom] = 1; return true; });
+    /* Sûr : même version, ou tous les choix donnent le même résiduel. */
+    var memes = l.length > 0 && l.every(function (x) { return JSON.stringify(x.g) === JSON.stringify(l[0].g); });
+    return { liste: l, choix: l.length && (l[0].exact || memes) ? l[0] : null };
+  }
+
+
+  /* ---------------- L'évaluation : toutes les valeurs que la personne a le droit de voir ----------------
+     Représentant : ses demandes, montant confirmé seulement (evalDemandes). Les autres : aussi le registre des évaluations. */
+  function evaluationsConnues() {
+    var out = {}, portail = !!(A.representantEval && A.representantEval()), reg = !portail && A.evaluations && A.evaluations.enCache ? A.evaluations.enCache() : null, dem = A.evalDemandes ? A.evalDemandes.enCache() : null;
+    ((reg && reg.evaluations) || []).forEach(function (r) { if (!r.vin) return; var su = r.suivi || {}; out[String(r.vin).toUpperCase()] = { vin: String(r.vin).toUpperCase(), annee: r.annee, marque: r.marque, modele: r.modele, version: r.version, km: r.km, client: su.client || '', valeur: nombre(su.valeurClient) || 0, marchand: nombre(r.prixAchat) || 0, le: r.dateMaj || '', etat: nombre(su.valeurClient) ? 'faite' : 'sansvaleur' }; });
+    ((dem && dem.demandes) || []).forEach(function (x) {
+      if (!x.vin || x.etat === 'annulee') return; var k = String(x.vin).toUpperCase(), a = out[k] || { vin: k }, m = /^(\d{4})\s+(\S+)\s+(.*)$/.exec(String(x.vehicule || '')) || [];
+      a.annee = a.annee || x.annee || m[1] || ''; a.marque = a.marque || x.marque || m[2] || ''; a.modele = a.modele || x.modele || m[3] || ''; a.km = a.km || x.km || ''; a.client = a.client || x.client || ''; a.demande = x.id; a.valideJusqu = x.valideJusqu || ''; a.expiree = !!x.expiree; a.etat = x.etat; a.le = a.le || x.creeLe || x.le || '';
+      if (x.etat === 'faite' && Number(x.valeur)) a.valeur = Number(x.valeur); if (!portail && Number(x.valeurEvaluateur)) a.marchand = Number(x.valeurEvaluateur); out[k] = a;
+    });
+    return out;
+  }
+  function chargerEvaluations(force) { var l = []; if (A.evalDemandes) l.push(A.evalDemandes.charger(!!force)); if (!(A.representantEval && A.representantEval()) && A.voitEvaluations && A.voitEvaluations() && A.evaluations) { if (force) A.evaluations.vider(); l.push(A.evaluations.charger()); } return Promise.all(l.map(function (p) { return Promise.resolve(p).catch(function () {}); })); }
+  var ETAT_EVAL = { approbation: 'En attente de la direction', afaire: 'Chez l\'évaluateur', encours: 'En évaluation', aconfirmer: 'Montant à confirmer par la direction', refusee: 'Évaluation refusée', sansvaleur: 'Évalué, valeur client pas encore inscrite' };
+
+  function Vue(c, ctx) {
+    css(); A.vider(c); var self = this, p = (ctx && ctx.params) || {}, choisie = A.compagnieChoisie ? A.compagnieChoisie('inventaire') : '';
+    this.cie = CIES[choisie] ? choisie : cies()[0]; this.v = null; this.P = null; this.neufs = null; this.banques = null; this.progs = {}; this.detruit = false; this.onglet = 'transaction'; this.recherche = ''; this.triStock = 'jours'; this.portail = !!(A.representantEval && A.representantEval());
+    this.remiseAZero();
+    this.el = h('div.page.dk-page'); c.appendChild(this.el);
+    this.el.appendChild(h('div.entete-page', [h('div', [h('h1', 'Desking GM'), h('p', { text: 'Choisissez un neuf en stock, travaillez le prix et présentez la meilleure transaction.' })]), h('div.actions', [h('button.btn', { type: 'button', text: 'Nouvelle transaction', onclick: function () { self.v = null; self.remiseAZero(); self.onglet = 'transaction'; self.tout(); } })])]));
+    this.elForm = h('div.dk-form'); this.elRes = h('div.dk-res'); this.elOnglets = h('div.dk-onglets', { role: 'tablist' }); this.elCorps = h('div.dk-res'); this.elRes.appendChild(this.elOnglets); this.elRes.appendChild(this.elCorps);
+    this.elCols = h('div.dk-cols', [this.elForm, this.elRes]); this.el.appendChild(this.elCols); this.tout();
+    charger().then(function (P) { self.P = P; self.tauxAuto(); self.calculer(); }, function (e) { self.erreur = A.erreurTexte ? A.erreurTexte(e) : e.message; self.calculer(); });
+    A.neufs.charger().then(function (d) { self.neufs = d; if (p.vin) self.prendre(p.vin); else if (BROUILLON) self.reprendre(BROUILLON); else self.calculer(); if (p.transaction) self.ouvrirSauvee(p.transaction); }, function () {});
+    A.get({ tauxBanques: 1 }, { discret: true, secours: false, delai: 60000 }).then(function (d) { self.banques = d && d.programmes || null; self.tauxAuto(); self.calculer(); }, function () {});
+    if (A.rabaisD2c) A.rabaisD2c.charger().then(function () { self.lireSite(); self.calculer(); }, function () {});
+    this.chargerProgs(); chargerEvaluations().then(function () { self.majEchanges(); });
+    /* Une valeur vient d'être donnée ou confirmée : l'échange se met à jour tout seul. */
+    this.surEval = function () { self.majEchanges(); }; document.addEventListener('amx:evalDemandes', this.surEval);
+    this.surRetour = function () { if (!self.detruit && self.o.echanges.length) chargerEvaluations(true).then(function () { self.majEchanges(); }); }; window.addEventListener('focus', this.surRetour);
+  }
+  Vue.prototype.demonter = function () { this.detruit = true; document.removeEventListener('amx:evalDemandes', this.surEval); window.removeEventListener('focus', this.surRetour); BROUILLON = this.v ? this.paquet() : null; };
+  Vue.prototype.remiseAZero = function () { var c = CIES[this.cie] || CIES.STM; this.id = ''; this.statut = ''; this.versions = []; this.o = { client: '', telephone: '', actuel: '', prix: '', rabaisConcession: '', frais: '', accResid: '', comptant: '', prov: c.prov, terme: 72, termeLoc: 48, km: 20000, garde: 0, freq: 12, credit: 0, date: ajd(), tauxBanque: '', tauxMain: false, luxe: '', kmDemo: '', centsKm: 10, conds: {}, retires: {}, ligneId: '', resId: '', residuelMain: '', cout: '', echanges: [], produits: [], modeNeg: '' }; };
+  Vue.prototype.tout = function () { this.dessiner(); this.calculer(); };
+  Vue.prototype.paquet = function () { return { id: this.id, cie: this.cie, vin: this.v ? this.v.vin : '', o: clone(this.o), versions: clone(this.versions), statut: this.statut }; };
+  Vue.prototype.reprendre = function (b) { var o = b.o; this.prendre(b.vin, true); this.remiseAZero(); Object.assign(this.o, clone(o)); this.id = b.id || ''; this.versions = clone(b.versions || []); this.statut = b.statut || ''; if (!this.v) A.toast('Ce véhicule n\'est plus dans le stock.', 'erreur'); this.choisirResiduel(); this.tauxAuto(); this.tout(); };
+  Vue.prototype.chargerProgs = function () { var self = this, c = this.cie; if (this.progs[c]) return; this.progs[c] = []; A.get({ programmesMois: 1, compagnie: c }, { discret: true, secours: false, delai: 60000 }).then(function (d) { self.progs[c] = d && d.programmes || []; self.progsBase = self.progsBase || {}; self.progsBase[c] = d && d.pdsf || {}; self.choisirResiduel(); self.dessinerVehicule(); self.calculer(); }, function () { self.progs[c] = null; }); };
+  Vue.prototype.montants = function () { return !!(this.neufs && this.neufs.montants); };
+  Vue.prototype.stock = function (cie) {
+    cie = cie || this.cie; var vus = {}; return ((this.neufs && this.neufs.vehicules) || []).filter(function (v) { return v.enStock && v.compagnie === cie && v.indisponible !== 'vendu-constructeur' && !v.venduConstructeur && /CHEV|GMC|BUICK|CADILLAC/i.test(v.marque || ''); })
+      .sort(function (a, b) { return (b.source === 'portail-gm') - (a.source === 'portail-gm'); }).filter(function (v) { if (vus[v.vin]) return false; vus[v.vin] = 1; return true; });
+  };
+  Vue.prototype.infoVehicule = function (v) {
+    var x = v.extra || {}, tr = Number(x.transport) || 0, pd = Number(x.pdsf) || Math.max(0, (Number(v.prix) || 0) - tr); if (!tr && Number(v.prix) > pd) tr = Number(v.prix) - pd;
+    var t = traits(v), res = residuels(this.progs[v.compagnie], v, t), base = 0, b = (this.progsBase || {})[v.compagnie]; if (res.choix && b) base = b[[res.choix.modele, res.choix.version, t.an].join('|').toLowerCase()] || 0;
+    return { pdsf: pd, transport: tr, res: res, base: base || pd };
+  };
+  Vue.prototype.prendre = function (vin, silencieux) {
+    var v = ((this.neufs && this.neufs.vehicules) || []).filter(function (x) { return x.vin === vin; }).sort(function (a, b) { return (b.source === 'portail-gm') - (a.source === 'portail-gm'); })[0]; if (!v) { this.v = null; return; }
+    if (CIES[v.compagnie] && v.compagnie !== this.cie) { this.cie = v.compagnie; this.chargerProgs(); }
+    /* On change de véhicule en gardant le client, ses échanges et sa durée : c'est la même négociation. */
+    var g = this.o, vers = this.versions, id = this.id; this.remiseAZero(); ['client', 'telephone', 'actuel', 'frais', 'comptant', 'date', 'terme', 'termeLoc', 'km', 'garde', 'freq', 'credit', 'conds', 'echanges', 'produits'].forEach(function (k) { this.o[k] = g[k]; }, this); if (!silencieux) { this.versions = vers; this.id = id; }
+    this.v = v; var i = this.infoVehicule(v); this.pdsf = i.pdsf; this.transport = i.transport; this.pdsfBase = i.base; this.o.prix = v.prix ? String(v.prix) : ''; this.o.cout = v.coutFacture ? String(v.coutFacture) : '';
+    if (/DEMO/i.test(v.statut || '') && v.km) this.o.kmDemo = String(v.km); this.lireSite(); this.choisirResiduel(); this.tauxAuto(); if (!silencieux) { this.onglet = 'transaction'; this.tout(); window.scrollTo(0, 0); }
+  };
+  Vue.prototype.lireSite = function () {
+    this.parNiv = {}; this.siteNsc = 0; var l = this.v && A.rabaisD2c ? A.rabaisD2c.de(this.v.vin) : null, self = this;
+    (l || []).forEach(function (x) { if (x.source !== 'GMIOM') return; var n = norm(x.nom); if (/PRIX DES EMPLOYES/.test(n)) self.parNiv.employes = x.montant; if (/LIVRAISON NON CUMULATIVE/.test(n)) self.siteNsc = x.montant; if (/DURAMAX/.test(n) && !/DURAMAX/i.test(self.v.moteur || '')) self.v = Object.assign({}, self.v, { moteur: '6.6L Duramax' }); });
+  };
+  Vue.prototype.choisirResiduel = function () { if (!this.v) return; var i = this.infoVehicule(this.v), r = i.res; this.res = r; this.pdsfBase = i.base; if (!this.o.resId && r.choix) this.o.resId = r.choix.id; };
+  Vue.prototype.grille = function () { var id = this.o.resId, x = ((this.res && this.res.liste) || []).filter(function (y) { return y.id === id; })[0]; return x ? x.g : null; };
+  Vue.prototype.tauxAuto = function () {
+    var o = this.o, t = this.v ? traits(this.v) : null, b = t && this.banques ? tauxBanques(this.banques, { an: t.an, province: o.prov, compagnie: this.cie, electrique: estElectrique(t), montant: nombre(o.prix) }) : {};
+    this.parBanque = b; this.banqueParTerme = {}; var self = this; TERMES.forEach(function (n) { self.banqueParTerme[n] = b[n] ? b[n].taux : (self.P ? self.P.banqueRepli[n] : 6.99); });
+    if (!o.tauxMain) o.tauxBanque = String(this.banqueParTerme[o.terme]).replace('.', ',');
+  };
+  Vue.prototype.entrees = function () {
+    var o = this.o, g = this.grille(), km = g && (g[o.km] || null), r = km && km[o.termeLoc] ? km[o.termeLoc][1] : 0, ec = echanges(o.echanges), prot = 0; o.produits.forEach(function (x) { prot += nombre(x.prix); });
+    return { date: o.date, prix: nombre(o.prix), pdsf: this.pdsf || 0, pdsfBase: this.pdsfBase || 0, transport: this.transport || 0, pdsfTransport: (this.pdsf || 0) + (this.transport || 0), frais: nombre(o.frais), protections: prot, echange: ec.valeur, solde: ec.solde, surevaluation: ec.surevaluation, comptant: nombre(o.comptant), rabaisConcession: nombre(o.rabaisConcession), taxePct: TAXES[o.prov], province: o.prov, luxe: o.luxe, credit: o.credit, accResid: nombre(o.accResid), kmDemo: nombre(o.kmDemo), centsKm: o.centsKm, terme: o.terme, termeLoc: o.termeLoc, km: o.km, garde: o.garde,
+      tauxBanque: nombre(o.tauxBanque), banqueParTerme: o.tauxMain ? null : this.banqueParTerme, residuelPct: o.residuelMain ? nombre(o.residuelMain) : r, residuels: o.residuelMain ? null : g, conds: Object.assign({}, ec.conds, o.conds), retires: o.retires, parNiv: this.parNiv, siteNsc: this.siteNsc, ligneId: o.ligneId };
+  };
+  Vue.prototype.champ = function (cle, lib, aide, opts) {
+    var self = this, i = h('input.saisie', Object.assign({ type: 'text', inputmode: 'decimal', value: this.o[cle], placeholder: '0', autocomplete: 'off', id: 'dk-' + cle }, opts || {}));
+    i.addEventListener('input', function () { self.o[cle] = i.value; if (cle === 'tauxBanque') self.o.tauxMain = true; self.calculer(); });
+    return h('div.champ', [h('label', { 'for': 'dk-' + cle, text: lib }), i, aide ? h('p.dk-aide', { id: 'dk-aide-' + cle, text: aide }) : null]);
+  };
+  Vue.prototype.puces = function (cle, valeurs, lib) { var self = this; return h('div.champ', [h('label', { text: lib }), h('div.dk-puces', { role: 'group', 'aria-label': lib }, valeurs.map(function (x) { return h('button', { type: 'button', 'aria-pressed': String(self.o[cle] === x[0]), text: x[1], onclick: function () { self.o[cle] = x[0]; if (cle === 'terme' || cle === 'prov') self.tauxAuto(); self.dessiner(); self.calculer(); } }); }))]); };
+  Vue.prototype.bloc = function (titre, resume, corps, ouvert) { var d = h('details.dk-bloc', [h('summary', [titre, resume ? h('small', { text: resume }) : null])].concat(corps)), k = titre; this.ouverts = this.ouverts || {}; d.open = this.ouverts[k] !== undefined ? this.ouverts[k] : !!ouvert; var self = this; d.addEventListener('toggle', function () { self.ouverts[k] = d.open; }); return d; };
+  function esp() { return h('div', { style: { height: '10px' } }); }
+  Vue.prototype.choixCie = function () { var self = this; return cies().length > 1 ? h('div.dk-puces', { style: { marginBottom: '10px' } }, cies().map(function (c) { return h('button', { type: 'button', 'aria-pressed': String(self.cie === c), text: c === 'STM' ? 'Ste-Marie' : 'Hawkesbury', onclick: function () { if (self.cie === c) return; self.cie = c; self.v = null; self.o.prov = CIES[c].prov; self.chargerProgs(); self.tout(); } }); })) : null; };
+  Vue.prototype.dessinerVehicule = function () { if (this.v) this.dessiner(); };
+  Vue.prototype.dessiner = function () {
+    var self = this, o = this.o, v = this.v; A.vider(this.elForm); this.elCols.style.gridTemplateColumns = v ? '' : 'minmax(0, 1fr)'; this.elForm.hidden = !v; if (!v) return;
+    this.elForm.appendChild(h('section.dk-bloc', [h('h2', 'Véhicule'), h('div.dk-veh', [h('strong', { text: [v.annee, v.marque, v.modele].join(' ') }), h('p', { text: [v.version, v.moteur, v.couleur].filter(Boolean).join(' · ') }), h('p', { text: 'PDSF ' + (this.pdsf ? arg(this.pdsf) : 'inconnu') + (this.transport ? ' + transport ' + arg(this.transport) : '') }), h('p', { text: [v.stock ? '# ' + v.stock : '', 'NIV ' + v.vin, v.jours ? v.jours + ' jours en stock' : ''].filter(Boolean).join(' · ') }), h('button.btn.petit', { type: 'button', text: 'Changer de véhicule', onclick: function () { self.v = null; self.tout(); } })])]));
+    this.elForm.appendChild(this.bloc('Client', o.client, [h('div.dk-g2', [this.champ('client', 'Nom', '', { inputmode: 'text', placeholder: '' }), this.champ('telephone', 'Téléphone', '', { inputmode: 'tel', placeholder: '' })]), esp(), this.champ('actuel', 'Son paiement actuel par mois')], true));
+    this.elForm.appendChild(this.bloc('Prix', '', [h('div.dk-g2', [this.champ('prix', 'Prix avant rabais GM'), this.champ('rabaisConcession', 'Rabais de la concession'), this.champ('comptant', 'Comptant du client'), this.champ('frais', 'Accessoires et frais')])], true));
+    this.elForm.appendChild(this.blocEchanges());
+    this.elForm.appendChild(this.bloc('Financement', o.terme + ' mois', [this.puces('terme', TERMES.map(function (n) { return [n, n + ' mois']; }), 'Durée du prêt'), esp(), this.puces('freq', [[12, 'Mois'], [26, '2 semaines'], [52, 'Semaine']], 'Fréquence'), esp(), this.puces('credit', [[0, 'Préférentiel'], [1, 'Niveau 1'], [2, 'Niveau 2'], [3, 'Niveau 3']], 'Crédit du client'), esp(),
+      this.champ('tauxBanque', 'Taux ordinaire de la banque (%)', o.tauxMain ? 'Taux entré à la main.' : (this.parBanque && this.parBanque[o.terme] ? this.parBanque[o.terme].banque + ', ' + this.parBanque[o.terme].programme + '. Selon le crédit du client.' : 'Taux de repère : confirmez avec le F&I.')), esp(), this.puces('garde', [[0, 'Toute la durée'], [36, '36 mois'], [48, '48 mois'], [60, '60 mois']], 'Le client garde le véhicule')], true));
+    var res = (this.res && this.res.liste) || [], sel = h('select.saisie', { 'aria-label': 'Version pour le résiduel', onchange: function () { o.resId = sel.value; self.calculer(); } }, [h('option', { value: '', text: 'Choisir la version…' })].concat(res.map(function (x) { return h('option', { value: x.id, text: x.nom }); }))); sel.value = o.resId;
+    this.elForm.appendChild(this.bloc('Location', o.termeLoc + ' mois, ' + A.fmtNombre(o.km) + ' km', [this.puces('termeLoc', TERMES_LOC.map(function (n) { return [n, n + ' mois']; }), 'Durée'), esp(), this.puces('km', [[16000, '16 000'], [20000, '20 000'], [24000, '24 000']], 'Km par année'), esp(),
+      res.length ? h('div.champ', [h('label', { text: 'Version (résiduel)' }), sel]) : this.champ('residuelMain', 'Résiduel (%)', 'Pas trouvé dans les programmes du mois : entrez-le.'), esp(), h('div.dk-g2', [this.champ('accResid', 'Accessoires GM ajoutés au PDSF'), this.champ('kmDemo', 'Km au compteur (démo)')]),
+      this.P && this.P.accessoires ? h('p.dk-aide', { text: 'Maximum ajouté : ' + this.P.accessoires.map(function (x) { return x[0].toLowerCase() + ' ' + arg(x[1]); }).join(', ') + '.' }) : null, nombre(o.kmDemo) > 800 ? this.puces('centsKm', [[6, '6 ¢'], [8, '8 ¢'], [10, '10 ¢'], [12, '12 ¢']], 'Réduction du résiduel par km') : null]));
+    this.elForm.appendChild(this.blocProduits());
+    var d = h('input.saisie', { type: 'date', value: o.date, id: 'dk-date' }); d.addEventListener('change', function () { o.date = d.value || ajd(); self.calculer(); });
+    this.elForm.appendChild(this.bloc('Livraison et taxes', dateAffiche(o.date), [h('div.champ', [h('label', { 'for': 'dk-date', text: 'Date de livraison prévue' }), d, h('p.dk-aide', { text: 'Elle décide des rabais GM et, au Québec, de Roulez vert (date d\'immatriculation).' })]), esp(), this.puces('prov', [['QC', 'Québec'], ['ON', 'Ontario']], 'Province du client'), esp(), this.puces('luxe', [['', 'Automatique'], ['non', 'Ne s\'applique pas']], 'Taxe de luxe fédérale'), h('p.dk-aide', { text: '« Ne s\'applique pas » : démo déjà immatriculé (taxe payée à ce moment-là) ou acheteur exempté.' })]));
+  };
+
+  /* ---------------- Échanges, branchés sur l'évaluation ---------------- */
+  Vue.prototype.majEchanges = function () {
+    if (this.detruit) return; var c = evaluationsConnues(), chg = false; this.o.echanges.forEach(function (x) { var e = x.vin && c[x.vin]; if (!e) return; var avant = JSON.stringify([x.etat, x.evalue, x.marchand]); x.etat = e.etat; x.expiree = e.expiree; x.valideJusqu = e.valideJusqu; x.demande = e.demande; x.annee = x.annee || e.annee; x.marque = x.marque || e.marque; x.modele = x.modele || e.modele; if (e.marchand) x.marchand = e.marchand;
+      if (e.valeur && e.valeur !== x.evalue) { if (!nombre(x.valeur) || nombre(x.valeur) === x.evalue) x.valeur = String(e.valeur); x.evalue = e.valeur; } if (avant !== JSON.stringify([x.etat, x.evalue, x.marchand])) chg = true; });
+    if (chg) this.tout();
+  };
+  Vue.prototype.blocEchanges = function () {
+    var self = this, o = this.o, t = echanges(o.echanges), eq = t.valeur - t.solde, corps = [];
+    o.echanges.forEach(function (x, i) {
+      var ch = function (k, lib) { var n = h('input.saisie', { type: 'text', inputmode: 'decimal', value: x[k] || '', placeholder: '0', 'aria-label': lib }); n.addEventListener('input', function () { x[k] = n.value; self.calculer(); }); return h('div.champ', [h('label', { text: lib }), n]); };
+      var etat = x.etat === 'faite' && x.evalue ? h('span.dk-etat' + (x.expiree ? '.non' : '.ok'), { text: x.expiree ? 'Valeur échue : faites-la confirmer' : 'Évalué à ' + arg(x.evalue) + (x.valideJusqu ? ', valide jusqu\'au ' + dateAffiche(String(x.valideJusqu).slice(0, 10)) : '') }) : h('span.dk-etat', { text: ETAT_EVAL[x.etat] || 'Pas encore évalué' });
+      var vm = nombre(x.marchand), dif = vm ? nombre(x.valeur) - vm : 0, gestes = [];
+      if (!(x.etat === 'faite' && x.evalue && !x.expiree)) {
+        if (!self.portail && A.voitEvaluations && A.voitEvaluations()) gestes.push(h('button.btn.petit', { type: 'button', text: 'Évaluer maintenant', onclick: function () { window.open(A.lien('outils', 'evaluation', Object.assign({ vin: x.vin }, x.km ? { km: String(x.km) } : {})), '_blank'); } }));
+        if (A.evalDemandes && !(x.demande && !x.expiree)) gestes.push(h('button.btn.petit', { type: 'button', text: 'Demander l\'évaluation', onclick: function () { A.evalDemandes.demander({ compagnie: self.cie, vin: x.vin, km: String(x.km || ''), client: o.client, vehicule: [x.annee, x.marque, x.modele].filter(Boolean).join(' ') }); } }));
+      } else if (!self.portail && A.voitEvaluations && A.voitEvaluations()) gestes.push(h('button.btn.petit', { type: 'button', text: 'Voir l\'évaluation', onclick: function () { window.open(A.lien('outils', 'evaluation', { vin: x.vin }), '_blank'); } }));
+      corps.push(h('div.dk-ech', [h('div.dk-ech-tete', [h('div', [h('b', { text: [x.annee, x.marque, x.modele].filter(Boolean).join(' ') || 'Véhicule à identifier' }), h('small', { text: [x.vin ? 'NIV ' + x.vin.slice(-8) : '', x.km ? A.fmtNombre(nombre(x.km)) + ' km' : ''].filter(Boolean).join(' · ') }), etat]), h('button.btn.petit', { type: 'button', text: 'Enlever', 'aria-label': 'Enlever cet échange', onclick: function () { o.echanges.splice(i, 1); self.tout(); } })]),
+        h('div.dk-g2', [ch('valeur', 'Valeur donnée au client'), ch('solde', 'Solde dû')]), !self.portail ? h('p.dk-aide', { text: vm ? 'Valeur de l\'évaluateur : ' + arg(vm) + (dif > 0 ? '. On donne ' + arg(dif) + ' de plus : enlevé du profit.' : '') : '' }) : null, gestes.length ? h('div.dk-puces', { style: { marginTop: '8px' } }, gestes) : null]));
+    });
+    if (t.valeur || t.solde) corps.push(h('p.dk-aide', { style: { marginBottom: '8px' }, text: eq >= 0 ? 'Équité du client : ' + arg(eq) + '.' : 'Équité négative : ' + arg(-eq) + ' ajoutés au prêt.' }));
+    if (o.echanges.length < 3) {
+      var i = h('input.saisie', { type: 'text', placeholder: 'NIV, client ou modèle déjà évalué', 'aria-label': 'Ajouter un échange', autocomplete: 'off' }), l = h('div.dk-sugg', { hidden: true });
+      var poser = function (e) { o.echanges.push({ vin: e.vin || '', annee: e.annee || '', marque: e.marque || '', modele: e.modele || '', km: e.km || '', valeur: e.valeur ? String(e.valeur) : '', evalue: e.valeur || 0, marchand: e.marchand || 0, solde: '', etat: e.etat || '', expiree: !!e.expiree, valideJusqu: e.valideJusqu || '', demande: e.demande || '' }); if (!o.client && e.client) o.client = e.client; self.tout(); };
+      i.addEventListener('input', function () {
+        A.vider(l); var q = norm(i.value); l.hidden = q.length < 2; if (l.hidden) return; var c = evaluationsConnues();
+        Object.keys(c).map(function (k) { return c[k]; }).filter(function (e) { var s = norm([e.vin, e.annee, e.marque, e.modele, e.client].join(' ')); return q.split(' ').every(function (m) { return s.indexOf(m) >= 0; }); }).sort(function (a, b) { return String(b.le).localeCompare(String(a.le)); }).slice(0, 12).forEach(function (e) { l.appendChild(h('button', { type: 'button', onclick: function () { poser(e); } }, [h('b', { text: [e.annee, e.marque, e.modele].filter(Boolean).join(' ') || e.vin }), h('small', { text: [e.client, e.vin.slice(-8), e.valeur ? arg(e.valeur) : (ETAT_EVAL[e.etat] || 'sans valeur')].filter(Boolean).join(' · ') })])); });
+        var vin = i.value.trim().toUpperCase(); if (/^[A-HJ-NPR-Z0-9]{17}$/.test(vin) && !c[vin]) l.appendChild(h('button', { type: 'button', onclick: function () { l.hidden = true; A.get({ decoder: vin }, { secours: false, delai: 30000 }).then(function (d) { poser({ vin: vin, annee: d && d.annee, marque: d && d.marque, modele: d && d.modele }); }, function () { poser({ vin: vin }); }); } }, [h('b', { text: 'Ajouter ce NIV' }), h('small', { text: 'Pas encore évalué' })]));
+        l.appendChild(h('button', { type: 'button', onclick: function () { var m = /\b(20\d\d|19\d\d)\b/.exec(i.value) || [], w = i.value.replace(/\b(20\d\d|19\d\d)\b/, '').trim().split(/\s+/); poser({ annee: m[1], marque: w[0], modele: w.slice(1).join(' ') }); } }, [h('b', { text: 'Ajouter « ' + i.value.trim() + ' » sans NIV' }), h('small', { text: 'Écrivez année, marque, modèle' })]));
+      });
+      corps.push(h('div.champ', [h('label', { text: o.echanges.length ? 'Ajouter un autre échange' : 'Ajouter l\'échange du client' }), i, l]));
+    }
+    return this.bloc('Échange', o.echanges.length ? arg(eq) + ' net' : '', corps, true);
+  };
+  Vue.prototype.blocProduits = function () {
+    var self = this, o = this.o, voit = this.montants(), tot = 0; o.produits.forEach(function (x) { tot += nombre(x.prix); });
+    var ch = function (x, k, lib, opt) { var n = h('input.saisie', Object.assign({ type: 'text', value: x[k] || '', placeholder: lib, 'aria-label': lib }, opt || { inputmode: 'decimal' })); n.addEventListener('input', function () { x[k] = n.value; self.calculer(); }); return n; };
+    return this.bloc('Protections et garantie', tot ? arg(tot) : '', o.produits.map(function (x, i) { return h('div.dk-prod' + (voit ? '' : '.sans-cout'), [ch(x, 'nom', 'Produit', {}), ch(x, 'prix', 'Prix'), voit ? ch(x, 'cout', 'Coût') : null, h('button.btn.petit', { type: 'button', text: '×', 'aria-label': 'Enlever ' + (x.nom || 'ce produit'), onclick: function () { o.produits.splice(i, 1); self.tout(); } })]); }).concat([h('div.dk-puces', ['Garantie prolongée', 'Protection de remplacement', 'Pneus et jantes', 'Antirouille', 'Autre'].map(function (n) { return h('button', { type: 'button', text: '+ ' + n, onclick: function () { o.produits.push({ nom: n === 'Autre' ? '' : n, prix: '', cout: '' }); self.tout(); } }); })), h('p.dk-aide', { text: 'Ajoutés au montant financé. Facultatifs pour le client ; hors taxe de luxe et hors plafond fédéral VÉ.' })]));
+  };
+  Vue.prototype.gainTexte = function (g, montant) {
+    var t = []; if (g.mois > 0.5) t.push(arg(g.mois, 2) + ' de moins par mois'); else if (g.total > 1) t.push(arg(g.total) + ' de moins au total'); if (g.loc > 0.5) t.push('location : ' + arg(g.loc, 2) + ' de moins par mois'); if ((!t.length || montant) && g.comptant > 1) t.push('comptant : ' + arg(g.comptant) + ' de moins'); return t.join(' · ');
+  };
+  Vue.prototype.calculer = function () {
+    if (this.detruit) return; var self = this, o = this.o, el = this.elCorps; A.vider(this.elOnglets);
+    [['transaction', this.v ? 'Transaction' : 'Choisir en stock'], ['negocier', 'Négocier le prix'], ['paiement', 'Trouver par paiement'], ['sauvees', 'Transactions sauvées']].forEach(function (x) { if (x[0] === 'negocier' && !self.v) return; self.elOnglets.appendChild(h('button', { type: 'button', role: 'tab', 'aria-selected': String(self.onglet === x[0]), text: x[1], onclick: function () { self.onglet = x[0]; self.calculer(); } })); });
+    if (this.onglet === 'sauvees') { if (this.elSauvees !== el.firstChild || !this.elSauvees) this.pageSauvees(el); return; }
+    A.vider(el); if (this.erreur) { el.appendChild(h('div.dk-avis', { text: this.erreur })); return; }
+    if (this.onglet === 'paiement') { this.pagePaiement(el); return; }
+    if (!this.v) { this.onglet = 'transaction'; this.pageStock(el); return; }
+    if (!this.P) { el.appendChild(A.chargeur ? A.chargeur('Programmes GM') : h('p.dk-vide', 'Chargement…')); return; }
+    var e = this.entrees(), r = this.r = analyser(this.P, this.v, e);
+    if (r.raison) { var s = h('select.saisie', { 'aria-label': 'Ligne du programme GM', style: { marginTop: '8px' }, onchange: function () { o.ligneId = s.value; self.calculer(); } }, [h('option', { value: '', text: 'Choisir…' })].concat(r.lignes.map(function (l) { return h('option', { value: l.id, text: l.an + ' ' + l.nom }); }))); s.value = o.ligneId; el.appendChild(h('div.dk-avis', [h('div', { text: r.raison }), r.lignes.length && !r.echu ? s : null])); }
+    r.avis.forEach(function (x) { el.appendChild(h('div.dk-avis', { text: x })); });
+    if (!e.prix) { el.appendChild(h('div.dk-avis', { text: 'Entrez le prix du véhicule.' })); return; }
+    if (this.onglet === 'negocier') { this.pageNegocier(el, r); return; }
+    this.reco(el, r); this.idees(el, r); this.tableau(el, r); this.interne(el, r);
+  };
+
+  /* ---------------- Le stock à travailler ---------------- */
+  Vue.prototype.pageStock = function (el) {
+    var self = this, voit = this.montants(), b = h('section.dk-bloc'); el.appendChild(b); b.appendChild(this.choixCie() || h('span'));
+    if (!this.neufs) { b.appendChild(A.chargeur ? A.chargeur('Stock neuf') : h('p.dk-vide', 'Chargement du stock…')); return; }
+    var i = h('input.saisie', { type: 'text', value: this.recherche, placeholder: '# stock, NIV, modèle, version, couleur', 'aria-label': 'Chercher dans le stock', autocomplete: 'off' }), z = h('div.dk-defil');
+    var tri = h('select.saisie', { 'aria-label': 'Trier', style: { width: 'auto' }, onchange: function () { self.triStock = tri.value; liste(); } }, [['jours', 'Plus vieux en stock'], ['prix', 'Prix, du plus bas'], ['modele', 'Modèle']].map(function (x) { return h('option', { value: x[0], text: x[1] }); })); tri.value = this.triStock;
+    b.appendChild(h('div.dk-ligne', { style: { marginBottom: '10px' } }, [h('div', { style: { flex: '1 1 260px' } }, [i]), tri])); b.appendChild(z);
+    var liste = function () {
+      A.vider(z); var q = norm(i.value).split(' ').filter(Boolean), l = self.stock().filter(function (v) { var t = norm([v.annee, v.marque, v.modele, v.version, v.vin, v.stock, v.couleur].join(' ')); return q.every(function (m) { return t.indexOf(m) >= 0; }); });
+      l.sort(self.triStock === 'prix' ? function (a, c) { return (a.prix || 1e9) - (c.prix || 1e9); } : (self.triStock === 'modele' ? function (a, c) { return [a.modele, a.version].join(' ').localeCompare([c.modele, c.version].join(' ')); } : function (a, c) { return (c.jours || 0) - (a.jours || 0); }));
+      if (!l.length) { z.appendChild(h('p.dk-vide', 'Aucun neuf en stock ne correspond.')); return; }
+      z.appendChild(h('table.dk-stock', [h('thead', [h('tr', [h('th', 'Véhicule'), h('th', 'Jours'), h('th', 'Prix'), voit ? h('th', 'Coûtant') : null])]), h('tbody', l.slice(0, 80).map(function (v) { return h('tr', { onclick: function () { self.prendre(v.vin); } }, [h('td', [h('button.dk-lien', { type: 'button', text: [v.annee, v.marque, v.modele, v.version].filter(Boolean).join(' ') }), h('small', { text: [v.stock ? '# ' + v.stock : '', v.vin.slice(-8), v.couleur].filter(Boolean).join(' · ') })]), h('td', { text: v.jours || v.jours === 0 ? String(v.jours) : '—' }), h('td', { text: v.prix ? arg(v.prix) : '—' }), voit ? h('td', { text: v.coutFacture ? arg(v.coutFacture) : '—' }) : null]); }))]));
+      if (l.length > 80) z.appendChild(h('p.dk-aide', { text: '80 affichés sur ' + l.length + ' : précisez la recherche.' }));
+    };
+    i.addEventListener('input', function () { self.recherche = i.value; liste(); }); liste();
+  };
+
+  /* ---------------- Négocier : prix, profit, paiement visé, grille, banques, versions ---------------- */
+  Vue.prototype.pageNegocier = function (el, r) {
+    var self = this, o = this.o, P = this.P, v = this.v, e = r.e, dispo = MODES.filter(function (m) { return m !== 'comptant' && r.parMode[m].possible; }), mode = dispo.indexOf(o.modeNeg) >= 0 ? o.modeNeg : (r.meilleur ? r.meilleur.mode : dispo[0]), x = r.parMode[mode || 'comptant'], voit = this.montants(), vendu = e.prix - e.rabaisConcession;
+    var arriere = 0; o.produits.forEach(function (q) { if (nombre(q.cout)) arriere += nombre(q.prix) - nombre(q.cout); });
+    var cout = nombre(o.cout), pr = voit ? profit(e, x, cout) : null, chif = function (lib, val, neg) { return h('div', [h('span', { text: lib }), h('b' + (neg ? '.neg' : ''), { text: val })]); };
+    el.appendChild(h('section.dk-bloc', [h('h2', 'Prix et profit'), h('div.dk-chiffres', [chif('Prix vendu', arg(vendu)), chif('Sous le PDSF et transport', arg(e.pdsfTransport - vendu)), voit ? chif('Coûtant', cout ? arg(cout) : 'inconnu') : null, voit && pr !== null ? chif('Profit avant', arg(pr), pr < 0) : null, voit && o.produits.length ? chif('Profit des protections', arg(arriere)) : null, voit && pr !== null ? chif('Profit total', arg(pr + arriere), pr + arriere < 0) : null].filter(Boolean)),
+      h('div.dk-puces', [250, 500, 1000].map(function (n) { return h('button', { type: 'button', text: '−' + arg(n), onclick: function () { o.rabaisConcession = String(nombre(o.rabaisConcession) + n); self.tout(); } }); }).concat([h('button', { type: 'button', text: 'Sans rabais', onclick: function () { o.rabaisConcession = ''; self.tout(); } })])),
+      voit ? h('div.dk-ligne', { style: { marginTop: '12px' } }, [this.champ('cout', 'Coûtant du véhicule'), (function () { var i = h('input.saisie', { type: 'text', inputmode: 'decimal', placeholder: 'ex. 2 000', id: 'dk-vprofit' }); return h('div.champ', [h('label', { 'for': 'dk-vprofit', text: 'Profit avant voulu' }), i, h('button.btn.petit', { type: 'button', style: { marginTop: '6px' }, text: 'Calculer le prix', onclick: function () { if (!cout) { A.toast('Entrez le coûtant.', 'erreur'); return; } o.rabaisConcession = String(Math.max(0, Math.round(e.prix - cout - x.partConcession - e.surevaluation - nombre(i.value)))); self.tout(); } })]); })()]) : null,
+      voit && v.coutDetention ? h('p.dk-aide', { text: 'Détention accumulée : ' + arg(v.coutDetention) + ', pas comptée dans le profit.' }) : null]));
+    if (!mode) return;
+    var chMode = h('div.dk-puces', { style: { marginBottom: '12px' } }, dispo.map(function (m) { return h('button', { type: 'button', 'aria-pressed': String(m === mode), text: NOMS[m], onclick: function () { o.modeNeg = m; self.calculer(); } }); })), zone = h('div');
+    var inp = h('input.saisie', { type: 'text', inputmode: 'decimal', value: this.cible || '', placeholder: 'ex. 650', id: 'dk-cible' }), voir = function () {
+      A.vider(zone); self.cible = inp.value; var c = nombre(inp.value); if (!c) return; var s = viser(P, v, e, mode, c); if (!s) return; var li = [], plus = s.base <= c;
+      var aj = function (titre, det, f) { li.push(h('li', [h('div', [h('b', { text: titre }), det ? h('small', { text: det }) : null]), h('div.dk-gestes', [h('button.btn.petit.primaire', { type: 'button', text: 'Appliquer', onclick: function () { f(); self.tout(); } })])])); };
+      if (plus) { if (s.rabais !== null && s.rabais < e.rabaisConcession) { var g = e.rabaisConcession - s.rabais; aj('Le client paie déjà moins : il reste ' + arg(g) + ' de jeu sur le prix', s.rabais >= 0 ? 'Rabais de la concession à ' + arg(s.rabais) : 'Place pour des accessoires ou des protections', function () { o.rabaisConcession = String(Math.max(0, s.rabais)); }); } }
+      else {
+        if (s.rabais !== null) { var pf = voit && cout ? profit(Object.assign({}, e, { rabaisConcession: s.rabais }), x, cout) : null; aj('Baisser le prix de ' + arg(s.rabais - e.rabaisConcession), pf !== null ? 'Profit avant : ' + arg(pf) : 'Rabais total de la concession : ' + arg(s.rabais), function () { o.rabaisConcession = String(s.rabais); }); }
+        if (s.comptant !== null) aj('Demander ' + arg(s.comptant - e.comptant) + ' de comptant de plus', 'Comptant total : ' + arg(s.comptant), function () { o.comptant = String(s.comptant); });
+        if (s.terme) aj('Allonger à ' + s.terme.mois + ' mois', arg(s.terme.paiement, 2) + ' par mois', function () { o.terme = s.terme.mois; self.tauxAuto(); });
+      }
+      zone.appendChild(li.length ? h('ul.dk-idees', { style: { marginTop: '12px' } }, li) : h('p.dk-aide', { text: 'Impossible d\'atteindre ce paiement avec cette façon de payer.' }));
+    };
+    inp.addEventListener('input', voir);
+    el.appendChild(h('section.dk-bloc', [h('h2', 'Partir du paiement voulu'), chMode, h('div.dk-chiffres', [chif('Paiement actuel du calcul', arg(x.paiement, 2))]), h('div.dk-ligne', [h('div.champ', [h('label', { 'for': 'dk-cible', text: 'Paiement voulu par mois, taxes incluses' }), inp])]), zone])); voir();
+    var cs = [0, 2000, 5000, 10000]; if (e.comptant && cs.indexOf(e.comptant) < 0) { cs.push(e.comptant); cs.sort(function (a, b) { return a - b; }); } var cur = mode === 'location' ? o.termeLoc : o.terme;
+    el.appendChild(h('section.dk-bloc', [h('h2', { text: 'Paiements selon la durée et le comptant : ' + NOMS[mode] }), h('div.dk-defil', [h('table.dk-stock', [h('thead', [h('tr', [h('th', 'Durée')].concat(cs.map(function (c) { return h('th', { text: c ? arg(c) : 'Sans comptant' }); })))]), h('tbody', grillePaiements(P, v, e, mode, cs).map(function (l) { return h('tr', [h('td', { text: l.terme + ' mois' })].concat(l.cases.map(function (p, i) { return h('td' + (l.terme === cur && cs[i] === e.comptant ? '.oui' : ''), { title: 'Appliquer', text: p === null ? '—' : arg(p, 2), onclick: function () { if (p === null) return; if (mode === 'location') o.termeLoc = l.terme; else { o.terme = l.terme; self.tauxAuto(); } o.comptant = cs[i] ? String(cs[i]) : ''; self.tout(); } }); }))); }))])])]));
+    this.panneauBanques(el, r); this.panneauVersions(el, r, x);
+  };
+  Vue.prototype.panneauBanques = function (el, r) {
+    if (!this.banques || !A.taux || !A.taux.calcul || !A.taux.calcul.comparer) return; var self = this, o = this.o, t = r.traits, b = r.parMode.banque, res = null;
+    try { res = A.taux.calcul.comparer(this.banques, { annee: t.an, montant: b.montant, terme: o.terme, modalite: 'mois', etat: 'neuf', client: 'particulier', typeTaux: 'fixe', cie: this.cie }, TAXES[o.prov] / 100); } catch (e) { return; }
+    var l = []; (res && res.lignes || []).forEach(function (x) { var p = x.paliers.filter(function (q) { return q.taux > 0; }).sort(function (a, c) { return a.taux - c.taux; })[0]; if (p && !RESERVE.test(norm(x.p.institution + ' ' + x.p.programme)) && !(VERT.test(norm(x.p.programme)) && !estElectrique(t))) l.push({ nom: x.p.institution, prog: x.p.programme, taux: p.taux, rist: self.montants() ? p.ristBoni : null }); });
+    l.sort(function (a, c) { return a.taux - c.taux; }); if (!l.length) return;
+    el.appendChild(h('section.dk-bloc', [h('h2', { text: 'Banques, ' + o.terme + ' mois' }), h('div.dk-defil', [h('table.dk-stock', [h('thead', [h('tr', [h('th', 'Programme'), h('th', 'Taux'), h('th', 'Paiement'), this.montants() ? h('th', 'Ristourne et boni') : null])]), h('tbody', l.slice(0, 8).map(function (x) { return h('tr', { onclick: function () { o.tauxBanque = String(x.taux).replace('.', ','); o.tauxMain = true; o.modeNeg = 'banque'; self.tout(); } }, [h('td', [h('button.dk-lien', { type: 'button', text: x.nom }), h('small', { text: x.prog })]), h('td', { text: pct(x.taux) }), h('td', { text: arg(versement(b.montant, x.taux, o.terme), 2) }), x.rist === null ? null : h('td', { text: x.rist ? arg(x.rist) : '—' })]); }))])]), h('p.dk-aide', { text: 'Taux Einstein, selon l\'approbation de crédit. Cliquez pour utiliser ce taux.' })]));
+  };
+  Vue.prototype.panneauVersions = function (el, r, x) {
+    var self = this, o = this.o; el.appendChild(h('section.dk-bloc', [h('h2', 'Versions présentées au client'), this.versions.length ? h('table.dk-stock', [h('tbody', this.versions.map(function (y, i) { return h('tr', { onclick: function () { var b = self.paquet(); b.vin = y.vin; b.o = y.o; self.reprendre(b); } }, [h('td', [h('button.dk-lien', { type: 'button', text: 'Version ' + (i + 1) + ' : ' + y.vehicule }), h('small', { text: y.resume })]), h('td', { text: arg(y.paiement, 2) + ' par mois' })]); }))]) : h('p.dk-aide', { text: 'Gardez chaque offre faite au client pour y revenir ou la comparer.' }),
+      h('button.btn', { type: 'button', style: { marginTop: '10px' }, text: 'Garder cette version', onclick: function () { if (self.versions.length >= 8) self.versions.shift(); self.versions.push({ vin: self.v.vin, vehicule: [self.v.annee, self.v.modele, self.v.version].filter(Boolean).join(' '), paiement: x.paiement, resume: x.nom + ', ' + x.terme + ' mois, prix ' + arg(r.e.prix - r.e.rabaisConcession) + (r.e.comptant ? ', comptant ' + arg(r.e.comptant) : ''), o: clone(o) }); self.calculer(); } })]));
+  };
+
+  /* ---------------- Trouver un véhicule du stock d'après le paiement ---------------- */
+  Vue.prototype.pagePaiement = function (el) {
+    var self = this, o = this.o, b = h('section.dk-bloc'), z = h('div'); el.appendChild(b); this.q = this.q || { cible: '', types: ['gm', 'rcl', 'banque', 'location'], mot: '' }; var q = this.q; if (!this.v) b.appendChild(this.choixCie() || h('span'));
+    var c = h('input.saisie', { type: 'text', inputmode: 'decimal', value: q.cible, placeholder: 'ex. 600', id: 'dk-budget' }), m = h('input.saisie', { type: 'text', value: q.mot, placeholder: 'Silverado, VUS, Trax…', id: 'dk-mot' }), g = h('select.saisie', { id: 'dk-genre' }, [['tout', 'Prêt ou location'], ['pret', 'Prêt seulement'], ['location', 'Location seulement']].map(function (x) { return h('option', { value: x[0], text: x[1] }); })); g.value = q.genre || 'tout';
+    var go = function () {
+      q.cible = c.value; q.mot = m.value; q.genre = g.value; A.vider(z); var cible = nombre(c.value); if (!cible || !self.P || !self.neufs) return; var mots = norm(m.value).split(' ').filter(Boolean), base = self.entreesCommunes(), liste = [];
+      self.stock().forEach(function (v) { if (!v.prix) return; var t = norm([v.annee, v.marque, v.modele, v.version].join(' ')); if (!mots.every(function (w) { return t.indexOf(w) >= 0; })) return; var i = self.infoVehicule(v), gr = i.res.choix ? i.res.choix.g : null, k = gr && gr[o.km], rr = k && k[o.termeLoc] ? k[o.termeLoc][1] : 0; liste.push({ v: v, e: Object.assign({}, base, { prix: Number(v.prix), pdsf: i.pdsf, pdsfBase: i.base, transport: i.transport, pdsfTransport: i.pdsf + i.transport, residuelPct: rr }) }); });
+      var res = parPaiement(self.P, liste, cible, g.value === 'location' ? ['location'] : (g.value === 'pret' ? ['gm', 'rcl', 'banque', 'quasi'] : ['gm', 'rcl', 'banque', 'quasi', 'location']));
+      z.appendChild(h('p.dk-aide', { style: { margin: '10px 0' }, text: res.length + ' véhicule' + (res.length > 1 ? 's' : '') + ' sur ' + liste.length + ' à ' + arg(cible) + ' par mois ou moins, au prix affiché, ' + (g.value === 'location' ? '' : 'prêt de ' + o.terme + ' mois') + (g.value === 'tout' ? ', ' : '') + (g.value === 'pret' ? '' : 'location de ' + o.termeLoc + ' mois') + (base.comptant ? ', comptant ' + arg(base.comptant) : '') + (base.echange ? ', échange compris' : '') + '.' }));
+      if (res.length) z.appendChild(h('div.dk-defil', [h('table.dk-stock', [h('thead', [h('tr', [h('th', 'Véhicule'), h('th', 'Paiement'), h('th', 'Façon'), h('th', 'Prix'), h('th', 'Jours')])]), h('tbody', res.slice(0, 60).map(function (x) { return h('tr', { onclick: function () { self.prendre(x.v.vin); } }, [h('td', [h('button.dk-lien', { type: 'button', text: [x.v.annee, x.v.marque, x.v.modele, x.v.version].filter(Boolean).join(' ') }), h('small', { text: [x.v.stock ? '# ' + x.v.stock : '', x.v.vin.slice(-8), x.v.couleur].filter(Boolean).join(' · ') })]), h('td', { text: arg(x.r.paiement, 2) }), h('td', { text: NOMS[x.r.mode] + ', ' + x.r.terme + ' mois' }), h('td', { text: arg(x.v.prix) }), h('td', { text: x.v.jours || x.v.jours === 0 ? String(x.v.jours) : '—' })]); }))])]));
+    };
+    b.appendChild(h('h2', 'Quel véhicule entre dans son budget ?')); b.appendChild(h('div.dk-ligne', [h('div.champ', [h('label', { 'for': 'dk-budget', text: 'Budget par mois' }), c]), h('div.champ', [h('label', { 'for': 'dk-genre', text: 'Façon de payer' }), g]), h('div.champ', [h('label', { 'for': 'dk-mot', text: 'Modèle (facultatif)' }), m])])); b.appendChild(z);
+    var tm = null, att = function () { clearTimeout(tm); tm = setTimeout(go, 250); }; c.addEventListener('input', att); m.addEventListener('input', att); g.addEventListener('change', go); go();
+  };
+  Vue.prototype.entreesCommunes = function () { var garde = this.v, e; this.v = null; e = this.entrees(); this.v = garde; ['siteNsc', 'ligneId', 'rabaisConcession', 'accResid', 'kmDemo'].forEach(function (k) { e[k] = 0; }); e.ligneId = ''; e.parNiv = {}; e.retires = {}; e.residuels = null; e.luxe = ''; return e; };
+
+  /* ---------------- Sauvegarder, faire approuver, retrouver ---------------- */
+  Vue.prototype.sauver = function (statut, note) {
+    var self = this, r = this.r, m = r && (r.meilleur || r.parMode.comptant); if (!this.v || !m) return; if (!this.o.client) { A.toast('Entrez le nom du client avant de sauvegarder.', 'erreur'); return; }
+    var b = this.paquet(); return A.post({ action: 'deskingSauver', id: this.id, compagnie: this.cie, vin: this.v.vin, vehicule: [this.v.annee, this.v.marque, this.v.modele, this.v.version].filter(Boolean).join(' '), client: this.o.client, telephone: this.o.telephone, statut: statut || '', note: note || '', resume: m.nom + (m.terme ? ', ' + m.terme + ' mois, ' + arg(m.paiement, 2) + ' par mois' : ', ' + arg(m.total)) + ', prix ' + arg(r.e.prix - r.e.rabaisConcession), donnees: { o: b.o, versions: b.versions } }, { secours: false, rejouer: false, delai: 60000 }).then(function (d) {
+      if (!d || !d.ok) throw new Error((d && d.erreur) || 'Le script n\'est pas à jour : déployez Desking.gs.'); self.id = d.id; self.statut = d.statut; self.elSauvees = null; A.toast(statut === 'aapprouver' ? 'Envoyée au directeur pour approbation' : 'Transaction sauvegardée', 'ok'); self.calculer();
+    }).catch(function (e) { A.toast('Pas sauvegardée : ' + (A.erreurTexte ? A.erreurTexte(e) : e.message), 'erreur'); });
+  };
+  Vue.prototype.lireSauvees = function () { return A.get({ desking: 'transactions' }, { secours: false, delai: 60000 }).then(function (d) { if (!d || !d.ok) throw new Error((d && d.erreur) || 'Liste illisible.'); return d.transactions || []; }); };
+  Vue.prototype.ouvrirSauvee = function (id) { var self = this; this.lireSauvees().then(function (l) { var x = l.filter(function (y) { return y.id === id; })[0]; if (x) self.chargerSauvee(x); }); };
+  Vue.prototype.chargerSauvee = function (x) { if (CIES[x.compagnie] && x.compagnie !== this.cie) { this.cie = x.compagnie; this.chargerProgs(); } this.onglet = 'transaction'; this.reprendre({ id: x.id, statut: x.statut, vin: x.vin, o: Object.assign(clone(this.o), x.donnees.o), versions: x.donnees.versions }); var self = this; chargerEvaluations().then(function () { self.majEchanges(); }); };
+  Vue.prototype.pageSauvees = function (el) {
+    var self = this; A.vider(el); var b = this.elSauvees = h('section.dk-bloc', [h('h2', 'Transactions sauvées')]); el.appendChild(b);
+    if (this.v) b.appendChild(h('div.dk-puces', { style: { marginBottom: '12px' } }, [h('button.btn', { type: 'button', text: this.id ? 'Mettre à jour' : 'Sauvegarder celle en cours', onclick: function () { self.sauver(); } }), h('button.btn', { type: 'button', text: 'Demander l\'approbation du directeur', onclick: function () { self.sauver('aapprouver'); } })]));
+    var z = h('div'); b.appendChild(z); z.appendChild(h('p.dk-aide', 'Lecture…'));
+    this.lireSauvees().then(function (l) {
+      if (self.detruit) return; A.vider(z); if (!l.length) { z.appendChild(h('p.dk-vide', 'Aucune transaction sauvée.')); return; }
+      z.appendChild(h('div.dk-defil', [h('table.dk-stock', [h('thead', [h('tr', [h('th', 'Client et véhicule'), h('th', 'Vendeur'), h('th', 'État'), h('th', '')])]), h('tbody', l.map(function (x) {
+        var chg = function (s, note) { A.post({ action: 'deskingStatut', id: x.id, statut: s, note: note || '' }, { secours: false, rejouer: false }).then(function (d) { if (!d || !d.ok) throw new Error((d && d.erreur) || 'Refusé'); A.toast(STATUTS[s], 'ok'); self.pageSauvees(el); }).catch(function (e) { A.toast(A.erreurTexte ? A.erreurTexte(e) : e.message, 'erreur'); }); }, g = [];
+        if (x.statut === 'aapprouver' && dirige()) { g.push(h('button.btn.petit.primaire', { type: 'button', text: 'Approuver', onclick: function (ev) { ev.stopPropagation(); chg('approuvee'); } }), h('button.btn.petit', { type: 'button', text: 'À retravailler', onclick: function (ev) { ev.stopPropagation(); var i = h('input.saisie', { type: 'text', placeholder: 'Quoi changer ?' }); A.modale({ titre: 'Renvoyer au vendeur', corps: i, boutons: [{ texte: 'Annuler', action: function (f) { f(); } }, { texte: 'Renvoyer', classe: 'primaire', action: function (f) { f(); chg('refusee', i.value); } }] }); } })); }
+        else if (x.statut !== 'vendue' && x.statut !== 'perdue') g.push(h('button.btn.petit', { type: 'button', text: 'Vendue', onclick: function (ev) { ev.stopPropagation(); chg('vendue'); } }), h('button.btn.petit', { type: 'button', text: 'Perdue', onclick: function (ev) { ev.stopPropagation(); chg('perdue'); } }));
+        return h('tr', { onclick: function () { self.chargerSauvee(x); } }, [h('td', [h('button.dk-lien', { type: 'button', text: x.client }), h('small', { text: x.vehicule }), h('small', { text: x.resume })]), h('td', [x.parNom || '', h('small', { text: x.majLe ? dateAffiche(String(x.majLe).slice(0, 10)) : '' })]), h('td', [STATUTS[x.statut] || x.statut, x.note ? h('small', { text: x.note }) : null]), h('td', [h('div.dk-gestes', g)])]);
+      }))])]));
+    }).catch(function (e) { A.vider(z); z.appendChild(h('div.dk-avis', { text: A.erreurTexte ? A.erreurTexte(e) : e.message })); });
+  };
+
+  Vue.prototype.reco = function (el, r) {
+    var m = r.meilleur, c = r.comparaison, self = this; if (!m) return; var ph0 = '', l = [h('h2', { text: 'Meilleur prêt : ' + m.nom + ', ' }, []), null];
+    l[0].appendChild(h('span.dk-paie', { text: arg(m.paiement, 2) + ' par mois' })); if (this.o.freq !== 12) l[0].appendChild(h('span', { text: ' (' + arg(parFrequence(m, this.o.freq), 2) + ' ' + LF[this.o.freq].toLowerCase() + ')' })); if (nombre(this.o.actuel)) { var dA = m.paiement - nombre(this.o.actuel); ph0 = (Math.abs(dA) < 1 ? 'Même paiement qu\'aujourd\'hui.' : arg(Math.abs(dA), 2) + (dA > 0 ? ' de plus' : ' de moins') + ' par mois que son paiement actuel.'); }
+    var ph = ph0 ? [ph0] : [];
+    if (c) {
+      var autre = m.mode === 'gm' ? c.rabais : c.gm, dT = Math.abs(c.ecartTotal), dM = Math.abs(c.ecartMois), sur = r.horizon < r.e.terme ? ' s\'il garde le véhicule ' + r.horizon + ' mois' : ' sur ' + r.e.terme + ' mois';
+      ph.push('Le client économise ' + arg(dT) + sur + ' par rapport à « ' + autre.nom + ' » (' + arg(autre.paiement, 2) + ' par mois).');
+      if (c.rabaisPerdu > 1) {
+        ph.push(m.mode === 'gm' ? 'Il renonce à ' + arg(c.rabaisPerdu) + ' de rabais (taxes comprises), mais le taux réduit lui rapporte plus.' : 'Le taux réduit de GM à ' + pct(c.gm.taux) + ' fait perdre ' + arg(c.rabaisPerdu) + ' de rabais (taxes comprises).');
+        if (m.mode === 'gm' && c.moisBascule && c.moisBascule > 6) ph.push('Attention : s\'il rembourse ou change de véhicule avant le ' + c.moisBascule + 'e mois, « ' + autre.nom + ' » devient meilleur.');
+        if (m.mode !== 'gm' && c.moisBascule) ph.push('Passé le ' + c.moisBascule + 'e mois, le taux réduit GM reprend l\'avantage.');
+        if (c.tauxLimite !== null && c.rabais.mode === 'banque') ph.push('Avec un prêt de banque, le rabais gagne seulement sous ' + pct(c.tauxLimite) + '.');
+      }
+    }
+    el.appendChild(h('section.dk-reco', [l[0]].concat(ph.map(function (t) { return h('p', { text: t }); })).concat([h('div.dk-puces', { style: { marginTop: '10px' } }, [h('button.btn.primaire', { type: 'button', text: 'Feuille du client', onclick: function () { self.feuille(); } }), h('button.btn', { type: 'button', text: 'Copier pour texto', onclick: function () { A.copier(self.texto(), 'Résumé copié'); } }), h('button.btn', { type: 'button', text: 'Sauvegarder', onclick: function () { self.sauver(); } })])])));
+  };
+  Vue.prototype.idees = function (el, r) {
+    var self = this, o = this.o, conds = this.P.conditions, faits = conds.filter(function (c) { return o.conds[c.id] !== undefined; });
+    var refaire = function () { self.dessiner(); self.calculer(); };
+    var ENT = ['heros', 'etudiant', 'arrivant'], ent = r.propositions.filter(function (p) { return ENT.indexOf(p.id) >= 0; }), liEnt = false;
+    var li = r.propositions.map(function (p) {
+      /* Une seule de ces trois primes par livraison : une seule question. */
+      if (ENT.indexOf(p.id) >= 0) {
+        if (liEnt || ENT.some(function (k) { return o.conds[k]; })) return null; liEnt = true;
+        return h('li', [h('div', [h('b', { text: 'Prime de ' + arg(p.montant) + ' : le client (ou son conjoint) fait-il partie d\'un de ces groupes ?' }), h('span.dk-gain', { text: self.gainTexte(p.gain) }), h('small', { text: 'Une seule prime par livraison. Preuve au dossier avant la livraison.' })]),
+          h('div.dk-gestes', ent.map(function (q) { var c = conds.filter(function (k) { return k.id === q.id; })[0]; return h('button.btn.petit', { type: 'button', text: c.court, onclick: function () { ENT.forEach(function (k) { o.conds[k] = k === q.id; }); refaire(); } }); }).concat([h('button.btn.petit', { type: 'button', text: 'Aucun', onclick: function () { ENT.forEach(function (k) { o.conds[k] = false; }); refaire(); } })]))]);
+      }
+      var g = self.gainTexte(p.gain, p.type === 'date'), gestes = [], sous = [];
+      if (p.type === 'question') { sous.push(p.preuve); gestes = [h('button.btn.petit.primaire', { type: 'button', text: 'Oui', 'aria-label': 'Oui : ' + p.titre, onclick: function () { o.conds[p.id] = true; refaire(); } }), h('button.btn.petit', { type: 'button', text: 'Non', 'aria-label': 'Non : ' + p.titre, onclick: function () { o.conds[p.id] = false; refaire(); } })]; }
+      else if (p.type === 'verifier') { sous.push('À confirmer dans la lettre GM ' + p.lss + ' : pas compté dans les calculs.'); g = p.montant ? 'jusqu\'à ' + arg(p.montant) : ''; }
+      else if (p.type === 'urgence') { return h('li', [h('div', [h('b', { text: p.titre }), h('span.dk-perte', { text: p.gain.comptant < -1 ? 'Le client perdrait ' + arg(-p.gain.comptant) + ' au comptant.' : 'Le client perdrait ' + arg(-p.gain.total) + '.' })])]); }
+      else {
+        if (p.type === 'terme') { sous.push('Le paiement monte à ' + arg(p.detail.mois, 2) + ' par mois, mais le coût total baisse.'); g = p.detail.total > 0 ? arg(p.detail.total) + ' de moins au total' : ''; if (p.detail.total <= 0) return null; }
+        gestes = [h('button.btn.petit.primaire', { type: 'button', text: p.type === 'oublie' ? 'Remettre' : 'Appliquer', onclick: function () { var a = p.action; if (a.remettre) delete o.retires[a.remettre]; if (a.terme) { o.terme = a.terme; self.tauxAuto(); } if (a.date) o.date = a.date; if (a.km) o.km = a.km; if (a.rabais !== undefined) o.rabaisConcession = String(a.rabais); refaire(); } })];
+      }
+      return h('li', [h('div', [h('b', { text: p.titre }), g ? h('span.dk-gain', { text: g }) : null].concat(sous.map(function (s) { return h('small', { text: s }); }))), gestes.length ? h('div.dk-gestes', gestes) : null]);
+    }).filter(Boolean);
+    if (!li.length && !faits.length) return;
+    el.appendChild(h('section.dk-bloc', [h('h2', { text: 'Pour améliorer la transaction' }), li.length ? h('ul.dk-idees', li) : h('p.dk-aide', { text: 'Tous les rabais connus sont appliqués.' }),
+      faits.length ? h('div.dk-faits', faits.map(function (c) { var i = h('input', { type: 'checkbox' }); i.checked = !!o.conds[c.id]; i.addEventListener('change', function () { o.conds[c.id] = i.checked; refaire(); }); return h('label', [i, h('span', { text: c.court })]); })) : null]));
+  };
+  Vue.prototype.tableau = function (el, r) {
+    var self = this, o = this.o, ms = MODES.filter(function (m) { return (m !== 'rcl' || r.parMode.rcl.possible) && (m !== 'quasi' || o.credit); }), L = ms.map(function (m) { return r.parMode[m]; });
+    var rg = function (lib, f, cl) { if (!lib || (lib !== 'Paiement par mois' && L.every(function (x) { return !x.possible || !f(x); }))) return null; return h('tr' + (cl ? '.' + cl : ''), [h('td', { text: lib })].concat(L.map(function (x) { var bon = r.meilleur && x.mode === r.meilleur.mode ? '.dk-bon' : ''; if (!x.possible) return h('td' + bon, lib === 'Paiement par mois' ? [h('span.dk-non', { text: x.raison })] : ['—']); var v = f(x); return v && v.nodeType ? h('td' + bon, [v]) : h('td' + bon, { text: v === null || v === undefined || v === '' ? '—' : v }); }))); };
+    var rab = function (x) { var d = h('div'); x.rabais.filter(function (y) { return y.montant || y.baisseTaux; }).forEach(function (y) { d.appendChild(h('span.dk-rab', { title: (y.gouv ? y.lss : 'Lettre GM ' + y.lss) }, [h('b', { text: y.montant ? arg(y.montant) : '−' + y.baisseTaux + ' %' }), h('span', { text: ' ' + y.nom + ' ' }), h('button', { type: 'button', text: 'Retirer', 'aria-label': 'Retirer ' + y.nom, onclick: function () { if (y.cond) o.conds[y.cond] = false; else o.retires[y.id] = true; self.dessiner(); self.calculer(); } })])); }); return d.childNodes.length ? d : '—'; };
+    el.appendChild(h('section.dk-bloc', [h('h2', 'Toutes les façons de payer'), h('div.dk-defil', [h('table.dk-table', [h('thead', [h('tr', [h('th', { text: '' })].concat(L.map(function (x) { return h('th' + (r.meilleur && x.mode === r.meilleur.mode ? '.dk-bon' : ''), { scope: 'col', text: x.nom }); })))]), h('tbody', [
+      rg('Paiement par mois', function (x) { return x.mode === 'comptant' ? '—' : arg(x.paiement, 2); }, 'dk-gros'), rg('Durée et taux', function (x) { return x.mode === 'comptant' ? '' : x.terme + ' mois à ' + pct(x.taux); }), rg('Rabais et incitatifs', rab),
+      rg('Prix après rabais', function (x) { return arg(x.prixNet); }), rg('Taxe de luxe', function (x) { return x.luxe ? arg(x.luxe) : ''; }), rg('Taxes', function (x) { return x.mode === 'location' ? arg(x.taxes, 2) + ' par mois' : arg(x.taxes); }), rg('Montant financé', function (x) { return x.mode === 'comptant' ? '' : arg(x.montant); }), rg(LF[o.freq], function (x) { return o.freq !== 12 && x.paiement ? arg(parFrequence(x, o.freq), 2) : ''; }), rg('Dû à la livraison', function (x) { return x.mode === 'location' ? arg(x.duLivraison) : ''; }), rg('Intérêts', function (x) { return x.mode === 'comptant' ? '' : arg(x.interets); }),
+      rg('Valeur de rachat', function (x) { return x.mode === 'location' ? arg(x.residuel) + ' + taxes' : ''; }), rg('Total payé', function (x) { return arg(x.cout); })])])]), h('p.dk-aide', { text: 'Paiements estimés : confirmez-les au portail de la banque ou de la Financière GM. Programmes GM ' + this.P.revision + ', du ' + dateAffiche(this.P.du) + ' au ' + dateAffiche(this.P.au) + '.' })]));
+  };
+  Vue.prototype.interne = function (el, r) {
+    if (!this.montants()) return; var m = r.meilleur || r.parMode.comptant, c = nombre(this.o.cout), p = profit(r.e, m, c); if (p === null) return;
+    el.appendChild(h('details.dk-bloc', [h('summary', { text: 'Vue interne : profit (ne pas montrer au client)' }), h('p', { text: 'Prix ' + arg(r.e.prix - r.e.rabaisConcession) + ' − coûtant ' + arg(c) + (m.partConcession ? ' − part Duramax ' + arg(m.partConcession) : '') + (r.e.surevaluation ? ' − surévaluation de l\'échange ' + arg(r.e.surevaluation) : '') + ' = ' + arg(p) + '. Les rabais GM sont remboursés à la concession. Sans détention, retenue ni ristourne de banque.' })]));
+  };
+  Vue.prototype.texto = function () {
+    var r = this.r, v = this.v, m = r.meilleur, l = r.parMode.location, t = [[v.annee, v.marque, v.modele, v.version].filter(Boolean).join(' ')];
+    if (m) t.push('Financement ' + m.terme + ' mois : ' + arg(m.paiement, 2) + ' par mois à ' + pct(m.taux) + (this.o.freq !== 12 ? ' (' + arg(parFrequence(m, this.o.freq), 2) + ' ' + LF[this.o.freq].toLowerCase() + ')' : '')); if (l.possible) t.push('Location ' + l.terme + ' mois, ' + A.fmtNombre(r.e.km) + ' km par année : ' + arg(l.paiement, 2) + ' par mois');
+    t.push('Au comptant : ' + arg(r.parMode.comptant.total)); t.push('Taxes incluses' + (r.e.comptant ? ', comptant de ' + arg(r.e.comptant) : '') + (r.e.echange ? ', échange compris' : '') + '. Livraison d\'ici le ' + dateAffiche(r.e.date) + ', sujet à l\'approbation de crédit.'); t.push(CIES[this.cie].nom); return t.join('\n');
+  };
+  /* La feuille du client. Les remises versées à la concession ne sont jamais nommées (lettres GM 2026-229, 230, 250, 251) :
+     « Rabais » au total. Les primes au consommateur (taxes comprises) peuvent être nommées. */
+  Vue.prototype.feuille = function () {
+    var r = this.r, v = this.v, e = r.e, w = window.open('', '_blank'); if (!w) { if (A.toast) A.toast('Le navigateur a bloqué la fenêtre de la feuille.', 'erreur'); return; } w.document.write(feuilleHtml(r, v, e, CIES[this.cie].nom, this.o)); w.document.close();
+  };
+  function feuilleHtml(r, v, e, concession, o) {
+    o = o || { echanges: [], produits: [], freq: 12 };
+    var x = function (t) { return String(t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }, L = [];
+    if (r.meilleur) L.push(r.meilleur); if (r.parMode.location.possible) L.push(r.parMode.location); L.push(r.parMode.comptant);
+    var TIT = { gm: 'Financement', banque: 'Financement', rcl: 'Financement', location: 'Location', comptant: 'Comptant' };
+    var rg = function (lib, f) { var c = L.map(f); return c.every(function (y) { return !y; }) ? '' : '<tr><td>' + lib + '</td>' + c.map(function (y) { return '<td>' + (y || '—') + '</td>'; }).join('') + '</tr>'; };
+    var prix = function (q) { return e.prix + e.frais; }, rab = function (q) { return e.rabaisConcession + q.avant; };
+    /* Coût du crédit : intérêts + rabais au comptant auquel le client renonce. */
+    var credit = function (q) { return /gm|banque|rcl/.test(q.mode) ? q.interets + Math.max(0, q.total - r.parMode.comptant.total) : 0; };
+    var reel = function (q) { if (!/gm|banque|rcl/.test(q.mode)) return null; var t = tauxPour(Math.max(0, r.parMode.comptant.total - e.comptant), q.paiement, q.terme); return t === null ? 0 : t; };
+    return '<!DOCTYPE html><html lang="fr-CA"><head><meta charset="utf-8"><title>Proposition ' + x([v.annee, v.modele].join(' ')) + '</title><style>body{font:14px/1.5 Inter,system-ui,sans-serif;color:#111827;margin:32px auto;max-width:760px;padding:0 16px}h1{font-size:22px;margin:0}p{margin:4px 0}table{width:100%;border-collapse:collapse;margin:18px 0;font-variant-numeric:tabular-nums}td,th{padding:8px 10px;text-align:right;border-bottom:1px solid #E3E8EE}td:first-child,th:first-child{text-align:left}th{font-size:15px}.g td{font-size:20px;font-weight:700}.g td:first-child{font-size:14px;font-weight:400}small{color:#4B5563;font-size:12px}button{height:36px;padding:0 16px}@media print{button{display:none}body{margin:0}@page{size:letter;margin:.6in}}</style></head><body><h1>' + x([v.annee, v.marque, v.modele, v.version].filter(Boolean).join(' ')) + '</h1><p>' + x(concession) + ' · NIV ' + x(v.vin) + ' · livraison prévue le ' + dateAffiche(e.date) + '</p><table><tr><th></th>' + L.map(function (q) { return '<th>' + TIT[q.mode] + '</th>'; }).join('') + '</tr><tbody>' +
+      '<tr class="g"><td>Paiement par mois, taxes incluses</td>' + L.map(function (q) { return '<td>' + (q.mode === 'comptant' ? '—' : arg(q.paiement, 2)) + '</td>'; }).join('') + '</tr>' +
+      rg(LF[o.freq], function (q) { return o.freq !== 12 && q.paiement ? arg(parFrequence(q, o.freq), 2) : ''; }) + rg('Durée', function (q) { return q.terme ? q.terme + ' mois' : ''; }) + rg('Valeur au détail du véhicule (prix et frais)', function (q) { return arg(prix(q)); }) + rg('Protections choisies', function () { return e.protections ? arg(e.protections) : ''; }) + rg('Rabais', function (q) { return rab(q) ? '−' + arg(rab(q)) : ''; }) + rg('Valeur de l\'échange', function () { return e.echange ? '−' + arg(e.echange) : ''; }) + rg('Solde dû sur l\'échange', function () { return e.solde ? arg(e.solde) : ''; }) + rg('Taxe de luxe fédérale', function (q) { return q.luxe ? arg(q.luxe, 2) : ''; }) + rg('Taxes', function (q) { return q.mode === 'location' ? 'incluses au paiement' : arg(q.taxes, 2); }) +
+      rg('Primes du constructeur (taxes comprises)', function (q) { return q.primes ? '−' + arg(q.primes) : ''; }) + rg('Incitatifs gouvernementaux', function (q) { return q.gouv ? '−' + arg(q.gouv) : ''; }) + rg('Comptant du client', function (q) { return q.mode !== 'comptant' && e.comptant ? arg(e.comptant) : ''; }) + rg('Montant financé', function (q) { return q.mode === 'comptant' ? '' : arg(q.montant, 2); }) + rg('Taux annuel', function (q) { return q.mode === 'comptant' ? '' : pct(q.taux); }) +
+      rg('Taux de crédit, rabais au comptant compris', function (q) { var t = reel(q); return t === null ? '' : pct(t); }) + rg('Coût du crédit', function (q) { return q.mode === 'location' ? arg(q.interets, 2) : (q.mode === 'comptant' ? '' : arg(credit(q), 2)); }) + rg('Dû à la livraison', function (q) { return q.mode === 'location' ? arg(q.duLivraison, 2) : ''; }) + rg('Km par année', function (q) { return q.mode === 'location' ? A.fmtNombre(e.km) : ''; }) + rg('Rachat à la fin, avant taxes', function (q) { return q.mode === 'location' ? arg(q.residuel, 2) : ''; }) + rg('Total des paiements et du comptant', function (q) { return arg(q.cout, 2); }) +
+      '</tbody></table>' + (o.echanges.length ? '<p>Échange : ' + o.echanges.map(function (y) { return x([y.annee, y.marque, y.modele].filter(Boolean).join(' ')) + ', ' + arg(nombre(y.valeur)); }).join(' ; ') + '</p>' : '') + (o.produits.length ? '<p>Protections, facultatives : ' + o.produits.filter(function (y) { return nombre(y.prix); }).map(function (y) { return x(y.nom || 'Produit') + ', ' + arg(nombre(y.prix)); }).join(' ; ') + '</p>' : '') + '<p style="margin-top:34px;display:flex;gap:40px"><span style="flex:1;border-top:1px solid #111827;padding-top:4px">Client' + (o.client ? ' : ' + x(o.client) : '') + '</span><span style="flex:1;border-top:1px solid #111827;padding-top:4px">Représentant</span></p><p><small>Proposition, pas un contrat, sujette à l\'approbation de crédit et à la date de livraison. Les paiements exacts sont ceux du contrat de l\'institution financière.</small></p><p><button onclick="print()">Imprimer</button></p></body></html>';
+  }
+
+  A.section('desking', { titre: 'Desking GM', icone: 'vente', ordre: 17, visible: function () { return peutVoir(); }, monter: function (c, ctx) { return new Vue(c, ctx); } });
+  A.desking = { calcul: Calcul, peutVoir: peutVoir, residuels: residuels, feuilleHtml: feuilleHtml };
+
+}(this));

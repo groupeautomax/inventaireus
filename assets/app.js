@@ -1404,6 +1404,8 @@
       /* 21 nov. (Maxime : « c'est Intellitaux que je veux… fais le même outil ») : comparer les programmes des banques pour une
          transaction — taux, ristourne, boni, gain du client —, l'amortissement et le graphique de la garantie prolongée
          (taux.js, TauxBanques.gs). Réservé à la direction et au F&I : la page décide (AMX.taux.peutVoir), le serveur refuse. */
+      /* 17 déc. (Maxime : « version 1, mais avec GM… je veux que le module soit intelligent ») : desking.js, Desking.gs. */
+      { id: 'desking', titre: 'Desking GM', de: 'desking', onglet: '', icone: 'vente', couleur: 'vert', ouvrir: 'Monter une transaction', desc: 'Un neuf GM au comptant, financé ou loué : les rabais du mois, ce qui se cumule et la meilleure transaction.', visible: function () { return !!(AMX.desking && AMX.desking.peutVoir()); } },
       { id: 'taux', titre: 'Taux Einstein', de: 'taux', icone: 'resultat', couleur: 'sarcelle', ouvrir: 'Comparer les taux', desc: 'Les programmes des banques pour une transaction : taux, ristourne, boni, gain du client. Tableau d\'amortissement et garantie prolongée.', visible: function () { return !!(AMX.taux && AMX.taux.peutVoir()); }, vues: [{ id: 'comparateur', titre: 'Comparateur' }, { id: 'grilles', titre: 'Grilles de taux' }, { id: 'amortissement', titre: 'Amortissement' }, { id: 'garantie', titre: 'Garantie prolongée' }] },
       /* 3 nov. (Maxime : « regrouper offres reçues, en vente et acheteurs dans un onglet (Offre au marché) ; quand on clique
          sur l'onglet on voit clairement les choix de sous-menu en gros et non le détail ») : un onglet « page de choix »

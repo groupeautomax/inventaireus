@@ -23,13 +23,14 @@ function OFD_photo_(u) { return /^https:\/\/admin\.d2cmedia\.ca\/[\w\/.-]+\.(jpe
 /** Les lignes du prix, dans l'ordre. Leur somme donne le total ; contrôlée avant l'envoi. */
 function OFD_lignes_(d, en) {
   var T = function (f, e) { return en ? e : f; }, p = d.prix || {}, v = d.veh || {}, l = [], loc = d.genre === 'location';
-  var pdsf = Number(v.pdsf) || 0, opt = Number(v.options) || 0, tr = Number(v.transport) || 0, ecart = Math.round(((Number(p.vehicule) || 0) - pdsf - tr) * 100) / 100;
+  var collant = Number(v.pdsf) || 0, pdsf = Number(v.prixBase) || collant, opt = Number(v.options) || 0, tr = Number(v.transport) || 0, ecart = Math.round(((Number(p.vehicule) || 0) - pdsf - tr) * 100) / 100;
   if (pdsf && tr && ecart > -0.01) {
-    l.push([T('PDSF du véhicule', 'Vehicle MSRP'), pdsf - opt]); if (opt) l.push([T('PDSF des options', 'MSRP of options') + (v.optionsTexte ? ' (' + v.optionsTexte + ')' : ''), opt]);
+    l.push([pdsf === collant ? T('PDSF du véhicule', 'Vehicle MSRP') : T('Prix du véhicule', 'Vehicle price'), pdsf - opt]); if (opt) l.push([T('PDSF des options', 'MSRP of options') + (v.optionsTexte ? ' (' + v.optionsTexte + ')' : ''), opt]);
     l.push([T('Transport et préparation', 'Freight and pre-delivery inspection'), tr]); if (ecart > 0.01) l.push([T('Autres équipements et frais compris dans le prix affiché', 'Other equipment and fees included in the posted price'), ecart]);
   } else l.push([T('Prix du véhicule, transport et préparation compris', 'Vehicle price, freight and pre-delivery inspection included'), p.vehicule]);
-  if (p.augmentation) { l.push([T('Augmentation de prix', 'Price increase'), p.augmentation]); l.push([T('Prix final du véhicule', 'Final vehicle price'), Math.round(((Number(p.vehicule) || 0) + p.augmentation) * 100) / 100, 'sous']); }
-  if (p.frais) l.push([T('Accessoires et frais de la concession', 'Dealer-installed accessories and fees') + (d.fraisTexte ? ' (' + d.fraisTexte + ')' : ''), p.frais]);
+  var acc = (d.accessoires || []).filter(function (q) { return q.prix; }), sa = acc.reduce(function (s, q) { return s + q.prix; }, 0), reste = Math.round(((Number(p.frais) || 0) - sa) * 100) / 100; if (reste < -0.01) { acc = []; reste = p.frais; }
+  acc.forEach(function (q) { l.push([T('Accessoire : ', 'Accessory: ') + ((en && q.en) || q.nom || T('à préciser', 'to be specified')), q.prix]); });
+  if (reste > 0.01) l.push([(acc.length ? T('Autres frais de la concession', 'Other dealer fees') : T('Accessoires et frais de la concession', 'Dealer-installed accessories and fees')) + (d.fraisTexte ? ' (' + d.fraisTexte + ')' : ''), reste]);
   (d.produits || []).forEach(function (q) { if (q.prix) l.push([(q.nom || T('Protection', 'Protection')) + T(' (facultatif)', ' (optional)'), q.prix]); });
   if (p.rabais) l.push([T('Rabais', 'Discounts'), -p.rabais]);
   if (p.luxe) l.push([T('Taxe fédérale sur les biens de luxe', 'Federal luxury tax'), p.luxe]);
@@ -58,9 +59,9 @@ function OFD_manque_(d) {
   if (!c.nom) a('Nom complet du client'); if (!c.adresse || !c.ville) a('Adresse du client'); if (!co.nomLegal || !co.adresse) a('Nom légal et adresse de la concession'); if (!co.permis) a(on ? 'Numéro OMVIC de la concession' : 'Permis de commerçant de la concession'); if (!co.telephone) a('Téléphone de la concession', false);
   if (!/^[A-HJ-NPR-Z0-9]{17}$/.test(v.vin || '')) a('NIV du véhicule'); if (!p.vehicule) a('Prix du véhicule'); if (!d.livraison) a('Date de livraison'); if (!d.expire) a('Date limite de l\'offre'); if (!ve.nom) a('Nom du conseiller');
   if (d.co && !d.co.nom) a('Nom du co-acheteur');
-  (d.echanges || []).forEach(function (e) { if (!e.modele) a('Description du véhicule d\'échange'); if (e.vin && !/^[A-HJ-NPR-Z0-9]{11,17}$/i.test(e.vin)) a('NIV du véhicule d\'échange'); if (!e.km) a('Kilométrage du véhicule d\'échange', on); if (on && (!e.vin || !e.couleur)) a('NIV et couleur du véhicule d\'échange (Ontario)'); if (Number(e.solde) && !e.preteur) a('Nom du prêteur du véhicule d\'échange', false); });
+  (d.echanges || []).forEach(function (e) { if (!e.modele) a('Description du véhicule d\'échange'); if (e.vin && !/^[A-HJ-NPR-Z0-9]{11,17}$/i.test(e.vin)) a('NIV du véhicule d\'échange'); if (!e.km) a('Kilométrage du véhicule d\'échange', on); if (on && !e.vin) a('NIV du véhicule d\'échange (Ontario)'); if (Number(e.solde) && !e.preteur) a('Nom du prêteur du véhicule d\'échange', false); });
   if (on) {
-    if (!ve.permis) a('Numéro d\'inscription OMVIC du conseiller'); if (!v.couleur) a('Couleur du véhicule (Ontario)'); if (!v.carrosserie) a('Type de carrosserie (Ontario)'); if (v.kmMax === '' || v.kmMax === undefined || v.kmMax === null) a('Kilométrage maximal à la livraison (Ontario)');
+    if (!ve.permis) a('Numéro d\'inscription OMVIC du conseiller'); if (!v.couleur) a('Couleur du véhicule (Ontario)'); if (v.kmMax === '' || v.kmMax === undefined || v.kmMax === null) a('Kilométrage maximal à la livraison (Ontario)');
     if (!v.pdsf || !v.transport) a('PDSF et transport séparés (Ontario)');
   }
   if (!/^\S+@\S+\.\S+$/.test(c.courriel || '')) a('Courriel du client : il reçoit sa copie signée', false);
@@ -83,7 +84,7 @@ function OFD_corps_(d, langue, sigs, opts) {
   if (eco > 0.5) K(T('Vos rabais et primes', 'Your discounts and incentives'), A(eco), T('déjà enlevés du prix', 'already deducted')); else if (p.echange) K(T('Votre échange', 'Your trade-in'), A(p.echange), T('valeur accordée', 'allowance'));
   h.push('<table class="ofd-cle"><tr>' + cle.join('') + '</tr></table>');
   h.push(grille([[loc ? T('Locataire', 'Lessee') : T('Acheteur', 'Purchaser'), c.nom], [T('Date', 'Date'), J(d.date)], [T('Adresse', 'Address'), adr(c)], [T('Valable jusqu\'au', 'Valid until'), J(d.expire)], [T('Coordonnées', 'Contact'), [c.telephone, c.courriel].filter(Boolean).join(', ')], [T('Livraison au plus tard', 'Delivery no later than'), J(d.livraison)]].concat(d.co && d.co.nom ? [[loc ? T('Colocataire', 'Co-lessee') : T('Co-acheteur', 'Co-purchaser'), d.co.nom + ', ' + adr(d.co)], [T('Ses coordonnées', 'Contact'), [d.co.telephone, d.co.courriel].filter(Boolean).join(', ')]] : []).concat([[T('Conseiller', 'Salesperson'), ve.nom + (ve.permis ? ', ' + (on ? 'OMVIC ' : T('permis ', 'licence ')) + ve.permis : '')]])));
-  h.push('<h2>' + x(T('Véhicule', 'Vehicle')) + '</h2>' + grille([[T('NIV', 'VIN'), v.vin], [T('Couleur', 'Colour'), v.couleur], [T('Stock', 'Stock no.'), v.stock], [T('Carrosserie', 'Body type'), v.carrosserie], [T('Moteur', 'Engine'), v.moteur], [T('Compteur', 'Odometer'), v.km ? OFD_nb_(v.km, en) + ' km' : ''], [T('Maximum à la livraison', 'Maximum at delivery'), v.kmMax !== '' && v.kmMax !== undefined && v.kmMax !== null ? OFD_nb_(v.kmMax, en) + ' km' : '']]));
+  h.push('<h2>' + x(T('Véhicule', 'Vehicle')) + '</h2>' + grille([[T('NIV', 'VIN'), v.vin], [T('Couleur', 'Colour'), v.couleur], [T('Stock', 'Stock no.'), v.stock], [T('PDSF du collant', 'Window sticker MSRP'), on && v.prixBase && v.prixBase !== v.pdsf ? A(v.pdsf) : ''], [T('Carrosserie', 'Body type'), v.carrosserie], [T('Moteur', 'Engine'), v.moteur], [T('Compteur', 'Odometer'), v.km ? OFD_nb_(v.km, en) + ' km' : ''], [T('Maximum à la livraison', 'Maximum at delivery'), v.kmMax !== '' && v.kmMax !== undefined && v.kmMax !== null ? OFD_nb_(v.kmMax, en) + ' km' : '']]));
   h.push('<h2>' + x(loc ? T('Calcul de la valeur louée', 'Lease value') : T('Prix', 'Price')) + '</h2><table class="ofd-l ofd-prix">' + OFD_lignes_(d, en).map(function (l) { return rg(l[0], A(l[1]), l[2] ? 'ofd-' + l[2] : ''); }).join('') + '</table>');
   h.push('<p class="ofd-petit">' + x(T('Tous les frais de la concession sont compris. Immatriculation en sus.', 'All dealer fees are included. Vehicle registration is extra.')) + '</p>');
   if (f) {

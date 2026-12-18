@@ -134,6 +134,24 @@
     document.dispatchEvent(new CustomEvent('amx:exportUS'));
   }
   var ETQ_EN_COURS = {};
+  /* 18 déc. (Maxime : « ça prend une éternité pour voir les photos » ; Mathieu et Julien) : les véhicules à exporter ne sont pas
+     sur le site de la concession, leurs photos viennent toutes de l'app. Avant, un appel au script par véhicule (4 à 6 s, 3 à la
+     fois : 2 min 30 pour 83 véhicules). Maintenant UN appel (getPhotosByVins, Api.gs) pour toute la liste, gardé 10 min ; il remplit
+     aussi la mémoire de la page (amx_photos_<NIV>) pour que les fiches et les loads s'ouvrent tout de suite. */
+  var LOT_PHOTOS = { m: null, le: 0, p: null };
+  function photosLot(vins) {
+    var manque = vins.filter(function (v) { return !(LOT_PHOTOS.m && LOT_PHOTOS.m[v]); });
+    if (!manque.length && Date.now() - LOT_PHOTOS.le < 600000) return Promise.resolve(LOT_PHOTOS.m);
+    if (LOT_PHOTOS.p) return LOT_PHOTOS.p;
+    LOT_PHOTOS.p = AMX.post({ action: 'getPhotosByVins', vins: vins.slice(0, 400) }, { delai: 90000 }).then(function (d) {
+      LOT_PHOTOS.p = null; if (!d || !d.lot) return null;
+      LOT_PHOTOS.m = Object.assign(LOT_PHOTOS.m || {}, d.lot); LOT_PHOTOS.le = Date.now();
+      Object.keys(d.lot).forEach(function (v) { if (d.lot[v].length) try { sessionStorage.setItem('amx_photos_' + v, JSON.stringify({ t: Date.now(), p: d.lot[v] })); } catch (e) {} });
+      return LOT_PHOTOS.m;
+    }, function () { LOT_PHOTOS.p = null; return null; });
+    return LOT_PHOTOS.p;
+  }
+  function premiereApp(l) { var x = l && l[0]; var u = x && (typeof x === 'string' ? x : x.url); return u ? (AMX.vignetteDrive ? AMX.vignetteDrive(u, 400) : u) : ''; }
   function post(corps, opts) {
     return AMX.post(corps, Object.assign({ delai: 120000, secours: false }, opts || {})).then(function (r) {
       if (r && r.vehicules && !r.load && !r.apercu) throw new Error('Le script n\'est pas à jour (ExportationUS.gs) : il faut le déployer.');
@@ -376,6 +394,7 @@
     var self = this, g = this.elGrille; AMX.vider(g);
     var liste = this.candidatsVisibles();
     if (!liste.length) { g.appendChild(h('div.exu-vide', { style: { gridColumn: '1 / -1' }, text: 'Aucun véhicule Acheté ou En stock au registre É.-U.' + (this.compagnie ? ' pour ' + nomCie(this.compagnie) : '') + '.' })); }
+    this.vinsGrille = liste.map(function (x) { return x.vin; });
     liste.forEach(function (x) { g.appendChild(self.carteVehicule(x)); });
     this.rendreBas();
   };
@@ -420,14 +439,14 @@
         etq
       ])
     ]);
-    /* La photo : la même que partout (site de la concession, sinon l'app). */
-    if (AMX.photosVehicule) {
-      AMX.photosVehicule(x.vin).then(function (l) {
-        if (!l || !l.length) return;
-        AMX.vider(ph).appendChild(h('img', { src: l[0].vignette || l[0].url, alt: '', loading: 'lazy' }));
-        if (l.length > 1) { nbph.textContent = l.length + ' photos'; nbph.hidden = false; }
-      }).catch(function () {});
-    }
+    /* La photo : celle du site de la concession s'il y en a une, sinon la 1re prise dans l'app (lue pour toute la liste d'un coup). */
+    var poser = function (url, n) { if (!url) return; AMX.vider(ph).appendChild(h('img', { src: url, alt: '', loading: 'lazy' })); if (n > 1) { nbph.textContent = n + ' photos'; nbph.hidden = false; } };
+    var site = AMX.photosD2c && AMX.photosD2c.image(x.vin);
+    if (site && site.url) poser(site.url, AMX.photosD2c.nb(x.vin));
+    else { ph.firstChild.textContent = 'Photos…'; photosLot(this.vinsGrille || [x.vin]).then(function (m) {
+      if (m) { var l = m[x.vin] || []; if (l.length) poser(premiereApp(l), l.length); else ph.firstChild.textContent = 'Pas de photo'; return; }
+      if (AMX.photosVehicule) AMX.photosVehicule(x.vin).then(function (l) { if (l && l.length) poser(l[0].vignette || l[0].url, l.length); else ph.firstChild.textContent = 'Pas de photo'; }, function () {});   // ancien script : un par un
+    }); }
     carte.addEventListener('click', function () {
       if (x.load) { AMX.toast('Déjà dans la load ' + x.load + '.', 'info'); return; }
       if (self.choix[x.vin]) delete self.choix[x.vin]; else self.choix[x.vin] = x;
@@ -633,8 +652,10 @@
       return h('label', [lib, inp]);
     };
     var liste = h('div.exu-vehs');
+    var vinsLoad = l.vehicules.map(function (v) { return v.vin; }), lotPret = photosLot(vinsLoad);
     l.vehicules.forEach(function (v) {
-      var ph = h('div.ph', [AMX.vignetteVehicule ? AMX.vignetteVehicule(v.vin, { app: true, marque: v.marque }) : null]);
+      /* La vignette attend la lecture groupée : ensuite elle sort de la mémoire au lieu d'un appel par véhicule. */
+      var ph = h('div.ph'); lotPret.then(function (m) { if (AMX.vignetteVehicule) ph.appendChild(AMX.vignetteVehicule(v.vin, { app: !(m && m[v.vin] && !m[v.vin].length), marque: v.marque })); });   // aucune photo dans l'app : le logo, sans redemander
       var docs = h('div.exu-docs');
       l.docsDemandes.concat(l.docsDemandes.indexOf('bos') < 0 ? [] : []).forEach(function (t) { docs.appendChild(self.boiteDoc(l, v, t)); });
       if (l.docsDemandes.indexOf('bos') < 0) docs.appendChild(self.boiteDoc(l, v, 'bos', true));

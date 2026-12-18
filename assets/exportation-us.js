@@ -184,6 +184,7 @@
   }
   function etiquetteALire(v) {
     if (!v.etiquette) return true;
+    if (!v.couleur && v.etiquette.couleur === undefined) return true;   /* 18 déc. : couleur pas encore demandée */
     if (v.etiquette.trouve) return false;
     var t = Date.parse(v.etiquette.le || ''); return !t || Date.now() - t > 6 * 3600000;
   }
@@ -412,11 +413,12 @@
       etq.title = e && e.note ? e.note : 'Einstein AI lit le GVWR et la date de fabrication sur la photo de l\'étiquette de la porte.';
     };
     var lire = function (forcer) {
-      if (ETQ_EN_COURS[x.vin] || (!forcer && x.etiquette)) return;
+      if (ETQ_EN_COURS[x.vin] || (!forcer && x.etiquette && (x.couleur || x.etiquette.couleur !== undefined))) return;
       ETQ_EN_COURS[x.vin] = true; majEtq();
       post({ action: 'exuEtiquette', vin: x.vin }, { delai: 240000 }).then(function (r) {
         delete ETQ_EN_COURS[x.vin];
         if (r && r.etiquette) { x.etiquette = r.etiquette; if (self.choix[x.vin]) self.choix[x.vin].etiquette = r.etiquette; }
+        if (r && r.etiquette && r.etiquette.couleur && !x.couleur) { x.couleur = r.etiquette.couleur; var sC = carte.querySelector('.s'); if (sC) sC.textContent = [x.couleur, x.km ? nb(x.km) + ' km' : 'km à inscrire'].filter(Boolean).join(' · '); }
         majEtq(); if (r && r.message && forcer) AMX.toast(r.message, r.etiquette && r.etiquette.trouve ? 'ok' : 'attention');
       }).catch(function (err) { delete ETQ_EN_COURS[x.vin]; majEtq(); AMX.toast('Étiquette : ' + ((err && err.message) || err), 'erreur'); });
     };
@@ -452,7 +454,7 @@
       if (self.choix[x.vin]) delete self.choix[x.vin]; else self.choix[x.vin] = x;
       var on = !!self.choix[x.vin];
       carte.classList.toggle('choisie', on); carte.setAttribute('aria-pressed', on ? 'true' : 'false'); carte.querySelector('.coche').textContent = on ? '✓' : '';
-      if (on && !x.etiquette) lire(false);
+      if (on && (!x.etiquette || (!x.couleur && x.etiquette.couleur === undefined))) lire(false);
       self.rendreBas();
     });
     return carte;

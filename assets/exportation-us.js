@@ -35,6 +35,9 @@
     '.exu-puce.ambre { background: var(--ambre-bg); color: var(--ambre); } .exu-puce.ok { background: var(--vert-clair); color: var(--vert-fonce); } .exu-puce.rouge { background: var(--rouge-bg); color: var(--rouge); }',
     '.exu-vide { padding: 26px; text-align: center; color: var(--encre-3); border: 1px dashed var(--ligne); border-radius: 12px; }',
     /* Nouvelle load : grille de véhicules avec photo */
+    '.exu-groupe { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 10px; padding: 10px 14px; border-radius: 12px; background: var(--fond-2, #F4F6F8); font-size: 15px; }',
+    '.exu-groupe b { font-size: 16px; } .exu-groupe span { color: var(--encre-3); } .exu-groupe .btn { margin-left: auto; }',
+    '.exu-groupe.load { background: #E8F1FB; }',
     '.exu-grille { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; padding-bottom: 90px; }',
     '.exu-carte { position: relative; border: 2px solid var(--ligne); background: var(--carte); border-radius: 14px; overflow: hidden; cursor: pointer; text-align: left; font: inherit; color: var(--encre); padding: 0; display: flex; flex-direction: column; }',
     '.exu-carte:hover { border-color: var(--encre-4); } .exu-carte.choisie { border-color: var(--vert-fonce); box-shadow: 0 0 0 3px var(--vert-clair); }',
@@ -396,7 +399,19 @@
     var liste = this.candidatsVisibles();
     if (!liste.length) { g.appendChild(h('div.exu-vide', { style: { gridColumn: '1 / -1' }, text: 'Aucun véhicule Acheté ou En stock au registre É.-U.' + (this.compagnie ? ' pour ' + nomCie(this.compagnie) : '') + '.' })); }
     this.vinsGrille = liste.map(function (x) { return x.vin; });
-    liste.forEach(function (x) { g.appendChild(self.carteVehicule(x)); });
+    /* 18 déc. (Maxime : « les unités devraient se regrouper avec le numéro de load ») : les véhicules libres d'abord,
+       puis un groupe par load (titre, nombre, « Ouvrir la load »). */
+    var libres = liste.filter(function (x) { return !x.load; }), parLoad = {}, ordre = [];
+    liste.forEach(function (x) { if (!x.load) return; if (!parLoad[x.load]) { parLoad[x.load] = []; ordre.push(x.load); } parLoad[x.load].push(x); });
+    ordre.sort(function (a, b) { return (Number(String(b).replace(/\D/g, '')) || 0) - (Number(String(a).replace(/\D/g, '')) || 0); });
+    if (libres.length && ordre.length) g.appendChild(h('div.exu-groupe', [h('b', { text: 'Prêts à charger' }), h('span', { text: nb(libres.length) + ' véhicule' + (libres.length > 1 ? 's' : '') })]));
+    libres.forEach(function (x) { g.appendChild(self.carteVehicule(x)); });
+    ordre.forEach(function (id) {
+      var vs = parLoad[id];
+      g.appendChild(h('div.exu-groupe.load', [h('b', { text: 'Load ' + id }), h('span', { text: nb(vs.length) + ' véhicule' + (vs.length > 1 ? 's' : '') + ' déjà dans cette load' }),
+        h('button.btn.petit', { type: 'button', text: 'Ouvrir la load ›', onclick: function () { self.aller({ id: id }); } })]));
+      vs.forEach(function (x) { g.appendChild(self.carteVehicule(x)); });
+    });
     this.rendreBas();
   };
   VueExport.prototype.carteVehicule = function (x) {

@@ -302,8 +302,8 @@
 
 <!-- Lecteur de codes-barres ZXing (jsDelivr, repli sur unpkg). Sans lui, la
      page reste utilisable : le client tape le NIV à la main. -->
-<script src="https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js" defer
-        onerror="var s=document.createElement('script');s.src='https://unpkg.com/@zxing/library@0.21.3/umd/index.min.js';document.head.appendChild(s)"></script>
+<script src="https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js" defer integrity="sha384-BzBxP10ZE72aitqj5UMmUsbKFliP/DZqA8Wq+BNNhlIJDGoEd1tpkMYXOg9+n6sB" crossorigin="anonymous"
+        onerror="var s=document.createElement('script');s.src='https://unpkg.com/@zxing/library@0.21.3/umd/index.min.js';s.integrity='sha384-BzBxP10ZE72aitqj5UMmUsbKFliP/DZqA8Wq+BNNhlIJDGoEd1tpkMYXOg9+n6sB';s.crossOrigin='anonymous';document.head.appendChild(s)"></script>
 <script>
 "use strict";
 
@@ -899,7 +899,29 @@ function dessinerPhotos() {
 
 /* Réduit la photo avant l'envoi : un cellulaire produit 3 à 6 Mo par photo,
    1600 px de côté en JPEG suffisent largement pour une évaluation. */
+/* 17 déc. 2026 (SAE0A15F385) : photo HEIC / HEIF choisie par le client. Safari la lit ; ailleurs (Chrome, Android, Windows) elle est
+   convertie en JPEG dans le navigateur. Le convertisseur n'est chargé que dans ce cas. */
+function estHeic(f) { return /^image\/hei[cf]/i.test(f.type || "") || /\.(heic|heif)$/i.test(f.name || ""); }
+function chargerHeicTo() {
+  if (typeof window.HeicTo === "function") return Promise.resolve();
+  return new Promise((ok, ko) => {
+    const s = document.createElement("script");
+    s.src = "https://cdn.jsdelivr.net/npm/heic-to@1.5.0/dist/iife/heic-to.js"; s.integrity = "sha384-JQrOdtYQzVQSzuXLtXlnCy/SBoroUnAej+3DszSbKjSY541MthNguTRedvgZneuy"; s.crossOrigin = "anonymous";
+    s.onload = () => (typeof window.HeicTo === "function" ? ok() : ko(new Error("convertisseur")));
+    s.onerror = () => ko(new Error("convertisseur"));
+    document.head.appendChild(s);
+  });
+}
 async function compresser(fichier) {
+  if (!estHeic(fichier)) return compresserImage(fichier);
+  try { return await compresserImage(fichier); }
+  catch (e) {
+    await chargerHeicTo();
+    return compresserImage(await window.HeicTo({ blob: fichier, type: "image/jpeg", quality: 0.9 }));
+  }
+}
+
+async function compresserImage(fichier) {
   const url = URL.createObjectURL(fichier);
   try {
     const img = new Image();

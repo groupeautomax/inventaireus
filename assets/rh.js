@@ -224,8 +224,8 @@
     if (window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
     if (chargerPdfJs.p) return chargerPdfJs.p;
     chargerPdfJs.p = new Promise(function (res, rej) {
-      var s = document.createElement('script'); s.src = PDFJS; s.async = true;
-      s.onload = function () { if (!window.pdfjsLib) { chargerPdfJs.p = null; rej(new Error('Le lecteur de PDF ne s\'est pas chargé.')); return; } window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_TRAVAILLEUR; res(window.pdfjsLib); };
+      var s = document.createElement('script'); s.src = PDFJS; s.async = true; s.integrity = 'sha384-/1qUCSGwTur9vjf/z9lmu/eCUYbpOTgSjmpbMQZ1/CtX2v/WcAIKqRv+U1DUCG6e'; s.crossOrigin = 'anonymous';
+      s.onload = function () { if (!window.pdfjsLib) { chargerPdfJs.p = null; rej(new Error('Le lecteur de PDF ne s\'est pas chargé.')); return; } AMX.pdfTravailleur(PDFJS_TRAVAILLEUR).then(function (u) { window.pdfjsLib.GlobalWorkerOptions.workerSrc = u; res(window.pdfjsLib); }, function () { chargerPdfJs.p = null; rej(new Error('Le lecteur de PDF ne s\'est pas chargé.')); }); };
       s.onerror = function () { chargerPdfJs.p = null; rej(new Error('Impossible de charger le lecteur de PDF (réseau).')); };
       document.head.appendChild(s);
     });

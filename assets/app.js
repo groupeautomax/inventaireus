@@ -3327,10 +3327,11 @@
   (function () {
     var RE = /\.(heic|heif)$/i;
     function estHeic(f) { return !!f && (/^image\/hei[cf]/i.test(f.type || '') || RE.test(f.name || '')); }
-    function charger(url, test) {
+    /* 19 déc. : `empreinte` (integrity) — un fichier modifié chez le fournisseur est refusé par le navigateur. */
+    function charger(url, empreinte, test) {
       return new Promise(function (ok, non) {
         if (test()) { ok(); return; }
-        var sc = document.createElement('script'); sc.src = url; sc.async = true;
+        var sc = document.createElement('script'); sc.src = url; sc.async = true; sc.integrity = empreinte; sc.crossOrigin = 'anonymous';
         sc.onload = function () { test() ? ok() : non(new Error('Convertisseur HEIC illisible')); };
         sc.onerror = function () { non(new Error('Convertisseur HEIC injoignable')); };
         document.head.appendChild(sc);
@@ -3345,14 +3346,19 @@
       });
     }
     function parHeicTo(f) {
-      return charger('https://cdn.jsdelivr.net/npm/heic-to@1.5.0/dist/iife/heic-to.js', function () { return typeof window.HeicTo === 'function'; })
+      return charger('https://cdn.jsdelivr.net/npm/heic-to@1.5.0/dist/iife/heic-to.js', 'sha384-JQrOdtYQzVQSzuXLtXlnCy/SBoroUnAej+3DszSbKjSY541MthNguTRedvgZneuy', function () { return typeof window.HeicTo === 'function'; })
         .then(function () { return window.HeicTo({ blob: f, type: 'image/jpeg', quality: 0.9 }); });
     }
     function parHeic2any(f) {
-      return charger('https://cdnjs.cloudflare.com/ajax/libs/heic2any/0.0.4/heic2any.min.js', function () { return typeof window.heic2any === 'function'; })
+      return charger('https://cdnjs.cloudflare.com/ajax/libs/heic2any/0.0.4/heic2any.min.js', 'sha384-OTofQ0MEeiSgh62havBcemCIK0gqj809wX6UA0uPISNMRnR6NZyCdGzX3SbLrgwL', function () { return typeof window.heic2any === 'function'; })
         .then(function () { return window.heic2any({ blob: f, toType: 'image/jpeg', quality: 0.9 }); })
         .then(function (b) { return Array.isArray(b) ? b[0] : b; });
     }
+    /** Le travailleur de pdf.js, vérifié par son empreinte puis servi d'ici (un Worker n'a pas d'attribut integrity). 19 déc. */
+    AMX.pdfTravailleur = function (url) {
+      return fetch(url, { integrity: 'sha384-SnzOobpRMLXZ52iJvZm/C0fYw0OQemTXzTjIsdsfMcrCtCEe9qgzxTd3RSklO5x2', mode: 'cors', credentials: 'omit' }).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); })
+        .then(function (t) { return URL.createObjectURL(new Blob([t], { type: 'text/javascript' })); });
+    };
     /** Un fichier HEIC → un fichier JPEG du même nom (.jpg) ; tout autre fichier est rendu tel quel. */
     AMX.heicVersJpeg = function (f) {
       if (!estHeic(f)) return Promise.resolve(f);

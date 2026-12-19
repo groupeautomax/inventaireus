@@ -112,8 +112,20 @@
     if (i >= 0) cache.rep.demandes[i] = demande; else cache.rep.demandes.unshift(demande);
     if (!silencieux) annoncer();
   }
+  /* 18 déc. (S9B47BDB3F4, Eric Morin : « Le serveur est occupé : réessayez dans un instant ») : le serveur répond cela AVANT
+     de toucher à quoi que ce soit (DEV_verrou_) — la page réessaie donc seule, deux fois, au lieu de laisser la personne recliquer. */
+  var OCCUPE = /^Le serveur est occupé : réessayez/, ESSAIS_OCCUPE = 2, PAUSE_OCCUPE = 3000;
+  function posterPatient(corps, reste) {
+    var encore = function (texte) {
+      if (!OCCUPE.test(texte || '') || reste <= 0) return null;
+      AMX.toast('Le serveur est occupé : nouvel essai automatique, laissez la fenêtre ouverte…', 'attention', 6000);
+      return new Promise(function (r) { setTimeout(r, PAUSE_OCCUPE); }).then(function () { return posterPatient(corps, reste - 1); });
+    };
+    return AMX.post(corps, { secours: false }).then(function (x) { return (x && x.ok === false && encore(x.erreur)) || x; },
+      function (e) { var p = encore(e && e.message); if (p) return p; throw e; });
+  }
   function action(id, op, extra) {
-    return AMX.post(Object.assign({ action: 'evalDemandeAction', id: id, op: op }, extra || {}), { secours: false }).then(function (x) {
+    return posterPatient(Object.assign({ action: 'evalDemandeAction', id: id, op: op }, extra || {}), ESSAIS_OCCUPE).then(function (x) {
       if (!x || x.refuse || x.ok === false) throw new Error((x && x.erreur) || 'Refusé');
       if (!x.demande) throw new Error(SCRIPT_PAS_A_JOUR);
       if (x.ancienne) poser(x.ancienne, true);

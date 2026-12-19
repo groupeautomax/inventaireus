@@ -403,6 +403,8 @@
       '.eval-sommaire .item.pos .v { color: var(--vert-vif); } .eval-sommaire .item.neg .v { color: #F97066; }',
       '.eval-sommaire .item.marche { padding: 4px 12px; border-radius: 8px; background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.14); min-width: 118px; }',
       '.eval-sommaire .item.marche .v { font-size: 20px; letter-spacing: -.01em; }',
+      /* 19 déc. (S40A81B82A5) : les notes de l\'évaluation à la vue, sous le bandeau du prix */
+      '.eval-notes-vues { background: #FFF8E6; border: 1px solid #F5D78E; border-radius: var(--rayon); padding: 8px 14px; margin: -4px 0 12px; font-size: 13.5px; line-height: 1.4; } .eval-notes-vues .ligne { white-space: pre-wrap; overflow-wrap: anywhere; } .eval-notes-vues .ligne + .ligne { margin-top: 4px; } .eval-notes-vues .ligne.accident b { color: #B42318; }',
       '.eval-sommaire .item.marche.pos { background: rgba(31,160,90,.22); border-color: rgba(31,160,90,.5); } .eval-sommaire .item.marche.pos .v { color: var(--vert-vif); }',
       '.eval-sommaire .item.marche.moyen { background: rgba(245,158,11,.18); border-color: rgba(245,158,11,.45); } .eval-sommaire .item.marche.moyen .v { color: #FFC66D; }',
       '.eval-sommaire .item.marche.neg { background: rgba(239,68,68,.2); border-color: rgba(239,68,68,.5); } .eval-sommaire .item.marche.neg .v { color: #F97066; }',
@@ -1224,7 +1226,12 @@
       h('span', [h('b', 'Lecture seule'), ' — ', this.elLectureQui = h('span', 'un autre évaluateur fait cette évaluation'), '. Vos changements ici ne sont pas gardés ; donnez votre avis par « Messages ».']),
       h('button.btn.petit', { type: 'button', text: 'Relire l\'évaluation', title: 'Recharger ce que l\'évaluateur a fait jusqu\'ici', onclick: function () { var v = self.vinCourant || self.elNiv.value.trim(); if (v) { self.vinCharge = ''; self.charger(v); } } })
     ]);
-    this.el = h('div.page.eval-page', [entete, this.elRapide, this.elLecture, this.elDemande, this.elSommaire, vehicule, detail, this.elTuiles, this.elPanneaux]);
+    /* 19 déc. (S40A81B82A5, Louis : « les notes de nos évaluations en dessous du prix standard ; on voit tout à un clic ») */
+    this.elNotesVues = h('div.eval-notes-vues', { style: { display: 'none' }, 'aria-live': 'polite' });
+    var majNotesVues = AMX.debounce(function () { self.rendreNotesVues(); }, 300);
+    [this.elEtatNotes, this.elAccidentMontant, this.elPrixNote].forEach(function (el) { if (el) el.addEventListener('input', majNotesVues); });
+    if (this.elAccident) this.elAccident.addEventListener('change', majNotesVues);
+    this.el = h('div.page.eval-page', [entete, this.elRapide, this.elLecture, this.elDemande, this.elSommaire, this.elNotesVues, vehicule, detail, this.elTuiles, this.elPanneaux]);
     this.rendreSommaire();
     this.rendreLiens();
     this.rendreExport();
@@ -2010,7 +2017,21 @@
     if (st) this.elSommaire.appendChild(item('Suivi', st[1], 'suivi.s-' + st[2]));
     // 12 nov. : plus de boutons de saut (« pas besoin de toujours répéter les menus ») — les tuiles sous le prix suffisent.
     this.rendreEcartClient && this.rendreEcartClient();
+    this.rendreNotesVues && this.rendreNotesVues();
     this.majTuiles();
+  };
+  /* 19 déc. (S40A81B82A5) : sous le bandeau du prix (Marché std…), ce qu'il faut voir sans ouvrir l'état du véhicule :
+     accident déclaré et son montant (ex. CARFAX de plus de 10 000 $), note sur le prix, notes sur le véhicule. Rien = caché. */
+  Evaluation.prototype.rendreNotesVues = function () {
+    var el = this.elNotesVues; if (!el) return;
+    var v = function (x) { return x && x.value ? String(x.value).trim() : ''; };
+    var acc = v(this.elAccident), accM = nombre(v(this.elAccidentMontant)), prixN = v(this.elPrixNote), notes = v(this.elEtatNotes), lignes = [];
+    if (acc === 'oui' || accM) lignes.push(h('div.ligne.accident', [h('b', { text: 'Accident déclaré' + (accM ? ' : ' : '') }), accM ? fmt(accM) : '']));
+    if (prixN) lignes.push(h('div.ligne', [h('b', { text: 'Note sur le prix : ' }), prixN]));
+    if (notes) lignes.push(h('div.ligne', [h('b', { text: 'Notes : ' }), notes]));
+    AMX.vider(el);
+    lignes.forEach(function (l) { el.appendChild(l); });
+    el.style.display = lignes.length ? '' : 'none';
   };
 
   /* ------------- Client, suivi, état et photos (21 oct.) -------------
@@ -2369,6 +2390,7 @@
     this.appliquerDemande();   /* 2 nov. : le détail inscrit par le représentant remplit les cases restées vides */
     this.rendreSuiviStatut();
     this.rendreEcartClient();
+    if (this.rendreNotesVues) this.rendreNotesVues();   /* 19 déc. (S40A81B82A5) */
     this.rendrePhotos();
   };
 
@@ -2764,6 +2786,26 @@
         versCa.filter(function (x) { return cleTexte(x[0]) !== vk; }).slice(0, 6).forEach(function (x) {
           self.elChercherNote.appendChild(h('button.btn.petit', { type: 'button', text: x[0] + ' (' + x[1] + ')', title: x[1] + ' annonce' + (x[1] > 1 ? 's' : '') + ' au Canada', onclick: function () { self.elVersion.value = x[0]; self.rendreSommaire(); self.oublierAnalyses(); self.analyser(self.pays, true); self.rendreChercher(); } }));
         });
+      }
+    }
+    /* 19 déc. (SE53717B0D4, Louis : « on ne voit pas les versions », ex. 60205A) : depuis le 10 déc., les versions vendues au
+       Canada ne sont plus demandées d'office (vitesse). Un petit bouton les demande au clic (un seul appel), puis les montre. */
+    var cleL = 'ca|' + an + '|' + cleTexte(mq), listesIci = !!(L && L.cle === cleL);
+    if (!vNote && this.pays !== 'us' && an && mq.length >= 2 && md && !this.lectureSeule) {
+      if (listesIci && (versCa.length || this.versionsDemandees === cleL + '|' + cleTexte(md))) {
+        var vk2 = cleTexte(this.elVersion.value.trim()), autres = versCa.filter(function (x) { return cleTexte(x[0]) !== vk2; }).slice(0, 8);
+        if (autres.length) {
+          this.elChercherNote.appendChild(h('span', { text: 'Versions vendues au Canada :' }));
+          autres.forEach(function (x) {
+            self.elChercherNote.appendChild(h('button.btn.petit', { type: 'button', text: x[0] + ' (' + x[1] + ')', title: x[1] + ' annonce' + (x[1] > 1 ? 's' : '') + ' au Canada', onclick: function () { self.elVersion.value = x[0]; self.rendreSommaire(); self.oublierAnalyses(); self.analyser(self.pays, true); self.rendreChercher(); } }));
+          });
+        } else this.elChercherNote.appendChild(h('span', { text: versCa.length ? 'Aucune autre version vendue au Canada.' : 'Le marché ne donne pas de versions pour ce modèle.' }));
+      } else if (!listesIci) {
+        var bVers = h('button.btn.petit.fantome', { type: 'button', text: 'Voir les versions vendues au Canada', title: 'Demande au marché les versions de ce modèle (un appel)', onclick: function () {
+          self.versionsDemandees = cleL + '|' + cleTexte(md); bVers.classList.add('occupe'); self.listesCle = '';
+          self.majListes().then(function () { bVers.classList.remove('occupe'); self.rendreChercher(); });
+        } });
+        this.elChercherNote.appendChild(bVers);
       }
     }
     /* 21 nov. : le nom de modèle du marché (réponse de l'analyse). `nomMarche` = l'analyse a été faite sous un autre nom

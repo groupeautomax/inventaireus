@@ -996,7 +996,7 @@
     var champs = function () { var o = {}; Object.keys(ins).forEach(function (k) { o[k] = ins[k].value; }); if (estCie()) { o.entreprise = 'oui'; return o; } if (selLocataire.value === '__cie') o.compagnie = 'oui'; if (type === 'court') CH_CONTRAT.long.forEach(function (x) { delete o[x[0]]; }); else CH_CONTRAT.court.forEach(function (x) { delete o[x[0]]; }); return o; };
     var dire = function (t, doux) { AMX.vider(avis); if (t) avis.appendChild(h(doux ? 'p.doux' : 'div.lmb-erreur-source', { text: t })); };
     var m = AMX.modale({ titre: 'Contrat — ' + (f.stock || f.modele || ''), large: true, corps: corps, boutons: [{ texte: 'Fermer' },
-      { texte: 'Aperçu PDF', action: function () { ouvrirPdf(envoyer({ op: 'contratApercu', type: type, champs: champs()}), 'apercu.pdf'); return false; } },
+      { texte: 'Aperçu PDF', action: function () { ouvrirPdf(envoyer({ op: 'contratApercu', type: type, champs: champs(), locId: f.baseId || '', stock: f.stock || '' }), 'apercu.pdf'); return false; } },
       { texte: 'Signer et envoyer au client', classe: 'primaire', action: function () {
         if (occupe) return false;
         var png = tablette && tablette.image(); if (!png) { dire('Signez dans le cadre.'); return false; }
@@ -1005,7 +1005,7 @@
         AMX.confirmer('Envoyer le contrat', (estCie() ? 'Les deux contrats (court et long terme) partent' : 'Le courriel part') + ' à ' + ins.courriel.value.trim() + ', au nom de Location LMB.').then(function (oui) {
           if (!oui) { occupe = false; return; }
           dire('Envoi…', true);
-          return enJpeg(png).then(function (jpg) { return envoyer({ op: 'contratEnvoyer', type: type, champs: champs(), signature: jpg, locId: f.baseId || '', dpa: dpa() }, 120000); }).then(function (r) {
+          return enJpeg(png).then(function (jpg) { return envoyer({ op: 'contratEnvoyer', type: type, champs: champs(), signature: jpg, locId: f.baseId || '', stock: f.stock || '', dpa: dpa() }, 120000); }).then(function (r) {
             if (!r.contrat) throw new Error('Le script n\'est pas à jour — déployez la version LMB.');
             if (dpaOui.checked && !(r.contrats || []).some(function (c) { return c.type === 'dpa'; })) r.avertissement = 'L\'adhésion au prélèvement n\'est pas partie : le script n\'est pas à jour.';
             if (estCie() && !(r.contrats && r.contrats.filter(function (c) { return c.type !== 'dpa'; }).length === 2)) r.avertissement = 'Un seul contrat est parti : le script n\'est pas à jour.';

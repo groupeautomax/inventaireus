@@ -329,6 +329,46 @@
 
   AMX.photosOublier = function (vin) { vin = String(vin || '').toUpperCase(); delete cachePhotos[vin]; try { sessionStorage.removeItem('amx_photos_' + vin); } catch (e) {} };
 
+  /* 19 déc. (Maxime : « Oui, remplace-le ») : ajouter des photos à un NIV depuis la fiche, sans passer par l'ancienne page
+     scan.html. Réduites à 1600 px, 3 à la fois ; une photo refusée n'arrête pas les autres. → { ok, echecs, erreur } */
+  function reduirePhoto(fichier) {
+    return new Promise(function (res, rej) {
+      var url = URL.createObjectURL(fichier), img = new Image();
+      img.onload = function () {
+        try {
+          var k = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight)), c = document.createElement('canvas');
+          c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+          c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+          URL.revokeObjectURL(url);
+          res(c.toDataURL('image/jpeg', 0.82).replace(/^data:image\/jpeg;base64,/, ''));
+        } catch (e) { rej(e); }
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); rej(new Error('image illisible')); };
+      img.src = url;
+    });
+  }
+  AMX.ajouterPhotos = function (vin, fichiers, surAvance) {
+    vin = String(vin || '').trim().toUpperCase();
+    var bilan = { ok: 0, echecs: 0, erreur: '' }, suivant = 0;
+    var un = function () {
+      if (suivant >= fichiers.length) return Promise.resolve();
+      var f = fichiers[suivant++];
+      return reduirePhoto(f).then(function (b64) {
+        return AMX.post({ action: 'uploadPhoto', vin: vin, imageBase64: b64, mimeType: 'image/jpeg' }, { delai: 120000 });
+      }).then(function (r) {
+        if (!r || r.ok === false || r.refuse) throw new Error((r && (r.erreur || r.message)) || 'refusée par le serveur');
+        bilan.ok++;
+      }).catch(function (e) { bilan.echecs++; bilan.erreur = AMX.erreurTexte(e); }).then(function () {
+        if (surAvance) surAvance(bilan.ok + bilan.echecs, fichiers.length);
+        return un();
+      });
+    };
+    return Promise.all([un(), un(), un()]).then(function () {
+      AMX.photosOublier(vin);
+      return vignettesLire().then(function (m) { delete m[vin]; return bilan; });
+    });
+  };
+
   /* 16 nov. (Maxime : « quand on fait une recherche pour un véhicule en inventaire, en stock au détail ou ailleurs, il faut
      absolument que les photos suivent, comme 1G1YC3D41P5111218 ») : les photos d'un véhicule = celles du site de la concession
      (D2C, publiques : admin.d2cmedia.ca/dealer/<concession>/<id>/1.jpg … n.jpg), puis celles prises dans l'app (Drive).
@@ -1534,9 +1574,28 @@
     }).catch(function (err) { if (!zoneEval.isConnected) return; zoneEval.textContent = 'Évaluation indisponible : ' + AMX.erreurTexte(err); });
 
     // Photos
-    var blocPhotos = h('div.bloc', [h('h3', ['Photos', h('a.btn.petit', { href: 'scan.html', target: '_blank', rel: 'noopener', html: I.photo + '<span>Ajouter (scan)</span>' })])]);
+    // 19 déc. : les photos s'ajoutent ici même (sur un téléphone : appareil photo ou photothèque) — avant, l'ancienne page scan.html.
+    var zonePhotos = AMX.blocPhotosVehicule(v.vin), btnPhotos = null, champPhotos = null;
+    if (/^[A-HJ-NPR-Z0-9]{17}$/i.test(String(v.vin || '').trim()) && (AMX.perm('photos') || AMX.estAdmin())) {
+      var textePhotos = h('span', { text: 'Ajouter des photos' });
+      btnPhotos = h('button.btn.petit', { type: 'button', html: I.photo, onclick: function () { champPhotos.click(); } });
+      btnPhotos.appendChild(textePhotos);
+      champPhotos = h('input', { type: 'file', accept: 'image/*', multiple: true, style: { display: 'none' } });
+      champPhotos.addEventListener('change', function () {
+        var l = Array.prototype.slice.call(champPhotos.files || []); champPhotos.value = '';
+        if (!l.length) return;
+        btnPhotos.disabled = true; textePhotos.textContent = 'Envoi 0 / ' + l.length + '…';
+        AMX.ajouterPhotos(v.vin, l, function (n, t) { textePhotos.textContent = 'Envoi ' + n + ' / ' + t + '…'; }).then(function (b) {
+          btnPhotos.disabled = false; textePhotos.textContent = 'Ajouter des photos';
+          if (b.ok) AMX.toast(b.ok + ' photo' + (b.ok > 1 ? 's' : '') + ' ajoutée' + (b.ok > 1 ? 's' : ''), 'ok');
+          if (b.echecs) AMX.toast(b.echecs + ' photo' + (b.echecs > 1 ? 's' : '') + ' non envoyée' + (b.echecs > 1 ? 's' : '') + ' — ' + b.erreur, 'erreur', 8000);
+          if (b.ok && zonePhotos.isConnected) { var neuve = AMX.blocPhotosVehicule(v.vin); zonePhotos.replaceWith(neuve); zonePhotos = neuve; }
+        });
+      });
+    }
+    var blocPhotos = h('div.bloc', [h('h3', ['Photos', btnPhotos]), champPhotos]);
     // 16 nov. : les photos du site de la concession (D2C) d'abord, puis celles prises dans l'app — AMX.blocPhotosVehicule.
-    blocPhotos.appendChild(AMX.blocPhotosVehicule(v.vin));
+    blocPhotos.appendChild(zonePhotos);
 
     // Rapport CARFAX : le lien public du compte concessionnaire, par VIN.
     var lienCfx = AMX.carfax.lien(v.vin);

@@ -408,7 +408,7 @@
       if (!selCie.value) { AMX.toast('Choisissez la concession.', 'attention'); return false; }
       if (!vinValide(vin)) { AMX.toast('NIV invalide : 17 caractères (sans I, O ni Q).', 'attention'); inVin.focus(); return false; }
       if (!sansChoix && !(d.evaluateurs[selCie.value] || []).length) { AMX.toast('Aucun évaluateur pour cette concession.', 'erreur'); return false; }
-      var fichiers = choix.fichiers();
+      var fichiers = choix.fichiers(), videos = choix.videos();
       var choisis = picker ? picker.valeur() : ['disponible'];
       if (!sansChoix) AMX.memo.ecrire('evalDemande_evaluateur', choisis.join(','));
       return AMX.post({ action: 'evalDemander', compagnie: selCie.value, vin: vin, km: inKm.value, client: inClient.value, telephone: inTel.value, note: inNote.value, photos: fichiers.length,
@@ -419,6 +419,7 @@
         poser(x.demande);
         AMX.toast(x.message || 'Demande envoyée', x.deja || /absent/.test(x.message || '') ? 'attention' : 'ok', 6000);
         if (fichiers.length && !x.deja) envoyerPhotos(vin, fichiers);
+        if (videos.length && !x.deja && x.demande.id) envoyerVideos(x.demande.id, videos);
         if (prefill.apres) prefill.apres(x.demande);
       }).catch(function (e) { erreur(e); return false; });
     };
@@ -430,27 +431,46 @@
      qu'une) ; vignettes avec × pour en retirer une ; le bouton devient « Prendre une autre photo ». */
   function choixPhotos(texteVide) {
     var liste = [];
-    var inp = h('input', { type: 'file', accept: 'image/*', multiple: true, style: { display: 'none' } });
+    /* 19 déc. (SAE0A15F385, Gil, STM) : aussi des vidéos (jointes à la demande, pas au NIV) */
+    var inp = h('input', { type: 'file', accept: 'image/*,video/*', multiple: true, style: { display: 'none' } });
     var compte = h('span.mini', { text: texteVide || 'aucune photo' });
-    var lib = h('span', { text: 'Prendre ou ajouter des photos' });
+    var lib = h('span', { text: 'Prendre ou ajouter des photos ou vidéos' });
     var btn = h('button.btn.de-photos-btn', { type: 'button', onclick: function () { inp.click(); } });
     btn.innerHTML = I.photo; btn.appendChild(lib);
     var bande = h('div.de-photos-pretes');
     var dessiner = function () {
       AMX.vider(bande);
       liste.forEach(function (f, i) {
-        var url = URL.createObjectURL(f);
-        var img = h('img', { src: url, alt: 'Photo ' + (i + 1) });
-        img.addEventListener('load', function () { URL.revokeObjectURL(url); });
+        var url = URL.createObjectURL(f), estVid = /^video\//.test(f.type || '');
+        var img = estVid ? h('video', { src: url, muted: true, playsinline: true, preload: 'metadata', title: 'Vidéo ' + (i + 1) }) : h('img', { src: url, alt: 'Photo ' + (i + 1) });
+        if (!estVid) img.addEventListener('load', function () { URL.revokeObjectURL(url); });
         bande.appendChild(h('div.de-photo-pret', [img, h('button', { type: 'button', 'aria-label': 'Retirer la photo ' + (i + 1), text: '×', onclick: function () { liste.splice(i, 1); dessiner(); } })]));
       });
-      compte.textContent = liste.length ? liste.length + ' photo' + (liste.length > 1 ? 's' : '') + ' prête' + (liste.length > 1 ? 's' : '') : (texteVide || 'aucune photo');
-      lib.textContent = liste.length ? 'Prendre une autre photo' : 'Prendre ou ajouter des photos';
+      var nV = liste.filter(function (f) { return /^video\//.test(f.type || ''); }).length, nP = liste.length - nV;
+      compte.textContent = liste.length ? [nP ? nP + ' photo' + (nP > 1 ? 's' : '') : '', nV ? nV + ' vidéo' + (nV > 1 ? 's' : '') : ''].filter(Boolean).join(' et ') + ' prête' + (liste.length > 1 ? 's' : '') : (texteVide || 'aucune photo');
+      lib.textContent = liste.length ? 'Ajouter une autre photo ou vidéo' : 'Prendre ou ajouter des photos ou vidéos';
     };
     inp.onchange = function () { [].forEach.call(inp.files || [], function (f) { liste.push(f); }); inp.value = ''; dessiner(); };
-    return { el: h('div.de-photos-bloc', [h('div.de-photos-ligne', [btn, compte, inp]), bande]), fichiers: function () { return liste.slice(); } };
+    return { el: h('div.de-photos-bloc', [h('div.de-photos-ligne', [btn, compte, inp]), bande]),
+      fichiers: function () { return liste.filter(function (f) { return !/^video\//.test(f.type || ''); }); },
+      videos: function () { return liste.filter(function (f) { return /^video\//.test(f.type || ''); }); } };
   }
 
+  /* 19 déc. (SAE0A15F385) : chaque vidéo part à la demande (evalDemandeAction op « video »), une à la fois. */
+  var VIDEO_MAX = 34 * 1024 * 1024;
+  function envoyerVideos(id, videos) {
+    var n = 0, suite = Promise.resolve();
+    videos.forEach(function (f, i) {
+      suite = suite.then(function () {
+        if (f.size > VIDEO_MAX) { AMX.toast('Vidéo ' + (i + 1) + ' trop lourde (' + Math.round(f.size / 1048576) + ' Mo, maximum 34 Mo) : envoyez une vidéo plus courte.', 'erreur', 9000); return; }
+        AMX.toast('Envoi de la vidéo ' + (i + 1) + ' / ' + videos.length + ' (' + Math.round(f.size / 1048576) + ' Mo)… laissez la page ouverte.', 'info', 4000);
+        return new Promise(function (res, rej) { var r = new FileReader(); r.onload = function () { res(String(r.result || '')); }; r.onerror = function () { rej(new Error('Vidéo illisible')); }; r.readAsDataURL(f); })
+          .then(function (b64) { return action(id, 'video', { nom: f.name || '', mime: f.type || 'video/mp4', base64: b64 }); })
+          .then(function () { n++; });
+      });
+    });
+    suite.catch(function (e) { AMX.toast('Vidéo non envoyée — ' + AMX.erreurTexte(e), 'erreur', 8000); }).then(function () { if (n) AMX.toast(n + ' vidéo' + (n > 1 ? 's' : '') + ' jointe' + (n > 1 ? 's' : '') + ' à la demande', 'ok'); });
+  }
   function envoyerPhotos(vin, fichiers) {
     /* 9 déc. (SAFAF85452C, Gabriel, BMW) : 3 photos à la fois au lieu d'une après l'autre. */
     var n = 0, suite = Promise.resolve(), un = function (f) {
@@ -482,6 +502,8 @@
       question: !portail && ouverte && !x.deMoi && (x.pourMoi || moi.evaluateur || moi.direction),
       /* 2 nov. : le circuit du directeur */
       approuver: !portail && x.etat === 'approbation' && !!moi.diriger,
+      /* 19 déc. (S9DCA58F87A, Eric Morin) : la direction des ventes change le représentant d'une demande */
+      representant: !portail && !!moi.diriger && x.etat !== 'annulee' && x.etat !== 'refusee' && !/^EV-/.test(String(x.id || '')),
       confirmer: !portail && x.etat === 'aconfirmer' && !!moi.diriger,
       voirEvaluation: !portail && !!x.lien && (x.etat === 'faite' || x.etat === 'aconfirmer'),
       voirLecture: !portail && ouverte && priseParAutre(x) && !!x.vin && !!(moi.evaluateur || moi.direction || moi.diriger),
@@ -581,12 +603,13 @@
         h('div.champ.large', [h('span', 'Ajouter des photos'), choix.el]),
         h('label.champ.large', [h('span', 'Note pour l\'évaluateur'), inNote])])]),
       boutons: [{ texte: 'Annuler' }, { texte: 'Enregistrer les changements', classe: 'primaire', action: function () {
-        var fichiers = choix.fichiers();
+        var fichiers = choix.fichiers(), videos = choix.videos();
         var corps = { km: inKm.value, client: inClient.value, telephone: inTel.value, note: inNote.value, photosAjoutees: fichiers.length };
         if (detail) corps.detail = detail.get();
         return action(x.id, 'modifier', corps).then(function (r) {
           AMX.toast(r.message || 'Demande modifiée', r.kmApresValeur ? 'attention' : 'ok', r.kmApresValeur ? 9000 : 5000);
           if (fichiers.length) envoyerPhotos(x.vin, fichiers);
+          if (videos.length) envoyerVideos(x.id, videos);
         }).catch(function (e) { erreur(e); return false; });
       } }] });
   }
@@ -616,6 +639,23 @@
         var v = picker.valeur();
         return action(x.id, 'transferer', { evaluateurs: v, evaluateur: v.join(',') }).then(function (r) { AMX.toast(r.message, 'ok', 6000); }).catch(function (e) { erreur(e); return false; });
       } }] });
+  }
+  /* 19 déc. (S9DCA58F87A, Eric Morin, VW ; Maxime : « oui, direction des ventes ») : le nouveau représentant voit la demande
+     et reçoit la valeur (tout de suite si elle est déjà donnée) ; l'ancien la garde en lecture. */
+  function changerRep(x) {
+    posterPatient({ action: 'evalDemandeAction', id: x.id, op: 'candidatsRep' }, ESSAIS_OCCUPE).then(function (r) {
+      if (!r || r.refuse || r.ok === false) throw new Error((r && r.erreur) || 'Refusé');
+      if (!Array.isArray(r.candidats)) throw new Error(SCRIPT_PAS_A_JOUR);
+      if (!r.candidats.length) { AMX.toast('Aucun autre compte actif dans cette concession.', 'attention'); return; }
+      var sel = h('select.saisie', [h('option', { value: '', text: 'Choisir le représentant' })].concat(r.candidats.map(function (c) { return h('option', { value: c.courriel, text: c.nom + (c.role ? ' — ' + c.role : '') }); })));
+      AMX.modale({ titre: 'Changer de représentant — ' + (x.vehicule || x.id), corps: h('div', [
+        h('p.mini', { text: 'Actuellement : ' + (x.demandeParNom || '—') + '. Le nouveau représentant voit la demande et reçoit la valeur' + (x.etat === 'faite' ? ' (envoyée tout de suite, elle est déjà donnée)' : ' quand elle sera donnée') + '. ' + (x.demandeParNom || 'L\'ancien') + ' la garde en lecture.' }),
+        h('label.champ', [h('span', 'Nouveau représentant'), sel])]),
+        boutons: [{ texte: 'Annuler' }, { texte: 'Changer', classe: 'primaire', action: function () {
+          if (!sel.value) { AMX.toast('Choisissez le représentant.', 'attention'); return false; }
+          return action(x.id, 'representant', { courriel: sel.value }).then(function (r2) { AMX.toast(r2.message, 'ok', 6000); }).catch(function (e) { erreur(e); return false; });
+        } }] });
+    }).catch(erreur);
   }
   /* 4 nov. : choisir un ou plusieurs évaluateurs. « Premier disponible » est seul ; sinon on coche une ou plusieurs
      personnes (« Tous les présents » d'un clic). Renvoie { el, valeur() } : ['disponible'] ou les courriels choisis. */
@@ -880,8 +920,10 @@
        véhicule, cases à cocher, zones de dommages. Bâtie avec la demande et le décodeur seulement : jamais une valeur. */
     var travail = AMX.feuilleEvaluation && AMX.feuilleEvaluation.travailPossible && AMX.feuilleEvaluation.travailPossible(x) ? function (btn) { AMX.feuilleEvaluation.ouvrirTravail(x, { bouton: btn || null }); } : null;
     if (travail) autres.push({ texte: 'Feuille de travail (imprimer)', action: function () { travail(); } });
+    (x.videos || []).forEach(function (v, i) { autres.push({ texte: 'Voir la vidéo' + ((x.videos || []).length > 1 ? ' ' + (i + 1) : ''), action: function () { window.open(v.url, '_blank', 'noopener'); } }); });   /* 19 déc. (SAE0A15F385) */
     autres.push({ texte: (x.messages || []).length ? 'Messages (' + x.messages.length + ')' : 'Écrire un message', action: function () { fermerFiche(); ouvrirFil(x.id); } });
     if (dr.transferer) autres.push({ texte: x.etat === 'approbation' ? 'Changer les évaluateurs proposés' : 'Transférer à un autre évaluateur', action: function () { fermerFiche(); transferer(x, d); } });
+    if (dr.representant) autres.push({ texte: 'Changer de représentant', action: function () { fermerFiche(); changerRep(x); } });
     if (dr.approuver) autres.push({ texte: 'Refuser la demande', action: function () { fermerFiche(); refuser(x); } });
     if (dr.confirmer) autres.push({ texte: 'Renvoyer à l\'évaluateur', action: function () { fermerFiche(); renvoyer(x); } });
     if (dr.piloter) {
@@ -1571,7 +1613,7 @@
       '.de-court input.saisie, .de-court select { min-height: 42px; font-size: 16px; } .de-court .champ > span { font-size: 13px; font-weight: 600; color: var(--encre-2); }',
       '.de-photos-ligne { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; } .de-photos-btn { min-height: 48px; font-size: 15px; }',
       '.de-photos-pretes { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; } .de-photos-pretes:empty { display: none; } .de-photo-pret { position: relative; }',
-      '.de-photo-pret img { width: 84px; height: 63px; object-fit: cover; border-radius: 8px; display: block; } .de-photo-pret button { position: absolute; top: -6px; right: -6px; width: 24px; height: 24px; border-radius: 50%; border: none; background: #141A1F; color: #fff; font-size: 15px; line-height: 1; cursor: pointer; }',
+      '.de-photo-pret img, .de-photo-pret video { width: 84px; height: 63px; background: #000; object-fit: cover; border-radius: 8px; display: block; } .de-photo-pret button { position: absolute; top: -6px; right: -6px; width: 24px; height: 24px; border-radius: 50%; border: none; background: #141A1F; color: #fff; font-size: 15px; line-height: 1; cursor: pointer; }',
       '.de-plus { border: 1px solid var(--ligne, #E3E7EB); border-radius: 10px; padding: 8px 12px; margin-top: 8px; } .de-plus > summary { cursor: pointer; font-weight: 600; color: var(--encre-2); padding: 2px 0; }',
       '.de-plus[open] > summary { margin-bottom: 8px; } .de-cie-ligne { margin: 0 0 12px; font-weight: 700; display: flex; gap: 10px; align-items: baseline; }',
       'button.lien { background: none; border: 0; padding: 0; color: var(--vert-fonce, #0E5E31); text-decoration: underline; cursor: pointer; font: inherit; font-weight: 500; }',

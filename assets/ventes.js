@@ -16,7 +16,7 @@
   var CATEGORIES = {
     neuf: [['stock', 'Stock'], ['locate', 'Locate'], ['commande', 'Commande'], ['demo', 'Démo'], ['courtoisie', 'Courtoisie'], ['fleet', 'Flotte']],
     usage: [['certifie', 'Certifié'], ['noncertifie', 'Non certifié'], ['autremarque', 'Autre marque']],   /* 2 nov. : les rachats de bail, aftersales et accommodations ne vont plus au Livre des ventes */
-    wholesale: [['achat', 'Achat revendu'], ['echange', 'Échange revendu']]   /* 3 nov. : les stocks LMB ne vont plus au Livre des ventes (Exclues) */
+    wholesale: [['achat', 'Achat revendu'], ['echange', 'Échange revendu'], ['lmb', 'LMB']]   /* 19 déc. : un stock LMB vendu revient au livre (S628A069F48) ; 3 nov. : les stocks LMB ne vont plus au Livre des ventes (Exclues) */
   };
   /* 3 nov. (Maxime : « un filtre pour le wholesale dans le type d'achat : échange ou achat à la porte (indique Achat) ») :
      onglet Wholesale, pastilles Tous · Échange · Achat selon la catégorie de la vente (filtres.achat). */

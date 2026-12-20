@@ -506,7 +506,7 @@
       var pg = { titre: inT.value, titreEn: inTe.value, intro: inI.value, introEn: inIe.value, slug: inS.value, slugEn: inSe.value, vins: choisis, contenu: contenu, promo: lirePromo() };
       rBtn.disabled = true; eBtn.disabled = true; rBtn.textContent = 'Captures de la page…';
       capturerPage(cie, pg).then(function (imgs) {
-        if (!imgs.length) throw new Error('Aucune capture : rechargez l\'extension Automax ← Imports (3.9.0) et acceptez sa nouvelle permission.');
+        if (!imgs.length) throw new Error('Aucune capture : cliquez l\'icône de l\'extension Automax ← Imports en haut de Chrome, puis « Autoriser Einstein » (une seule fois), et réessayez.');
         rBtn.textContent = 'Einstein relit la page… (jusqu\'à 4 min)';
         return poster({ action: 'pagesVehiculesEinstein', compagnie: cie, demande: eTa.value.trim() || 'Relis la page et améliore-la.', page: pg, images: imgs }, 350000).then(function (r0) { return suivreEinstein(r0, function (n, ph) { rBtn.textContent = texteEtape('Einstein relit encore', n, ph); }); });
       }).then(function (r) {

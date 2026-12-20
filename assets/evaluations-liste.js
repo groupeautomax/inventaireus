@@ -120,13 +120,16 @@
   function Vue(conteneur, ctx) {
     var self = this;
     injecterCss();
+    this.n2 = !!(AMX.ui2 && AMX.ui2());   // nouvelle disposition (20 déc.), même modèle qu'Occasion et le Livre des ventes
+    if (this.n2) cssEvl2();
+    this.cleVue = this.n2 ? 'evl_vue2' : 'evl_vue';
     this.liste = null; this.erreur = ''; this.refus = ''; this.gen = 0; this.page = 1;
     this.onglet = ''; this.recherche = '';
-    this.vue = AMX.memo.lire('evl_vue', 'cartes'); if (['cartes', 'liste', 'stats'].indexOf(this.vue) < 0) this.vue = 'cartes';
+    this.vue = AMX.memo.lire(this.cleVue, this.n2 ? 'liste' : 'cartes'); if (['cartes', 'liste', 'stats'].indexOf(this.vue) < 0) this.vue = this.n2 ? 'liste' : 'cartes';
     this.tri = AMX.memo.lire('evl_tri', 'date'); if (!TRIS.some(function (t) { return t[0] === self.tri; })) this.tri = 'date';
     this.cols = AMX.memo.lire('evl_cols', null) || COLONNES.map(function (c) { return c[0]; });
     this.f = this.filtresVides(); var fm = AMX.memo.lire('evl_filtres', null); if (fm && typeof fm === 'object') Object.keys(this.f).forEach(function (k) { if (fm[k] !== undefined) self.f[k] = fm[k]; });
-    this.panneau = AMX.memo.lire('evl_panneau', window.innerWidth >= 1200 ? '1' : '0') === '1';
+    this.panneau = AMX.memo.lire('evl_panneau', window.innerWidth >= 1200 ? '1' : '0') === '1' && !this.n2;
     this.concession = AMX.COMPAGNIE_CONCESSION[AMX.compagnieChoisie('evaluations')] || '';
     if (this.concession && !AMX.concessionsPour('evaluations')[this.concession]) this.concession = '';
     this.construire();
@@ -189,7 +192,7 @@
     this.elTri = h('select.saisie.evl-tri', { 'aria-label': 'Trier' }, TRIS.map(function (t) { return h('option', { value: t[0], selected: t[0] === self.tri ? true : undefined, text: 'Tri : ' + t[1] }); }));
     this.elTri.addEventListener('change', function () { self.tri = self.elTri.value; AMX.memo.ecrire('evl_tri', self.tri); self.page = 1; self.rafraichir(); });
     this.elVues = h('div.segment.evl-vues', { role: 'group', 'aria-label': 'Vue' });
-    this.btnFiltres = h('button.btn.evl-btn-filtres', { type: 'button', onclick: function () { self.panneau = !self.panneau; AMX.memo.ecrire('evl_panneau', self.panneau ? '1' : '0'); self.majPanneau(); } });
+    this.btnFiltres = h('button.btn.evl-btn-filtres', { type: 'button', onclick: function () { self.panneau = !self.panneau; if (!self.n2) AMX.memo.ecrire('evl_panneau', self.panneau ? '1' : '0'); self.majPanneau(); } });
     this.btnCols = h('div.evl-cols');
     this.elMesVues = h('div.evl-mesvues');
     var outils = h('div.evl-outils', [h('div.recherche.evl-cherche', [h('span', { html: I.recherche }), this.elRecherche]), this.elMesVues, this.elTri, this.elVues, this.btnCols, this.btnFiltres]);
@@ -199,6 +202,7 @@
     this.elFiltres = h('aside.evl-panneau', { 'aria-label': 'Filtrer les évaluations' });
     this.elGrille = h('div.evl-grille', [h('div.evl-principal', [this.elOnglets, outils, this.elPortee, this.elCorps, this.elPlus]), this.elFiltres]);
     this.el = h('div.page.evl-page', [entete, this.elCies, this.elBande, this.elGrille]);
+    if (this.n2) this.disposer2(entete);
     this.rendreVues();
     this.rendreMesVues();
     this.majPanneau();
@@ -206,13 +210,13 @@
 
   Vue.prototype.rendreVues = function () {
     var self = this; AMX.vider(this.elVues);
-    [['cartes', 'Cartes', '▦'], ['liste', 'Liste', '☰'], ['stats', 'Statistiques', '▲']].forEach(function (v) {
+    (this.n2 ? [['liste', 'Liste', ''], ['cartes', 'Photos', ''], ['stats', 'Statistiques', '']] : [['cartes', 'Cartes', '▦'], ['liste', 'Liste', '☰'], ['stats', 'Statistiques', '▲']]).forEach(function (v) {
       self.elVues.appendChild(h('button' + (self.vue === v[0] ? '.actif' : ''), { type: 'button', 'aria-pressed': self.vue === v[0] ? 'true' : 'false', title: v[1], html: '<span class="evl-ic" aria-hidden="true">' + v[2] + '</span><span>' + v[1] + '</span>',
-        onclick: function () { self.vue = v[0]; AMX.memo.ecrire('evl_vue', v[0]); self.page = 1; self.rendreVues(); self.rafraichir(); } }));
+        onclick: function () { self.vue = v[0]; AMX.memo.ecrire(self.cleVue, v[0]); self.page = 1; self.rendreVues(); self.rafraichir(); } }));
     });
     // « Informations à afficher » (vue Liste seulement)
     AMX.vider(this.btnCols);
-    if (this.vue !== 'liste') return;
+    if (this.vue !== 'liste' || this.n2) return;
     var det = h('details.evl-choix', [h('summary.btn', { text: 'Colonnes' }), h('div.evl-choix-liste', COLONNES.map(function (c) {
       var cb = h('input', { type: 'checkbox', checked: self.cols.indexOf(c[0]) >= 0 ? true : undefined });
       cb.addEventListener('change', function () { self.cols = COLONNES.map(function (x) { return x[0]; }).filter(function (k) { return k === c[0] ? cb.checked : self.cols.indexOf(k) >= 0; }); AMX.memo.ecrire('evl_cols', self.cols); self.rafraichir(); });
@@ -228,7 +232,7 @@
     var self = this; this.f = this.filtresVides(); Object.keys(this.f).forEach(function (k) { if (e.f && e.f[k] !== undefined) self.f[k] = e.f[k]; });
     this.onglet = e.onglet || ''; this.recherche = e.recherche || ''; this.elRecherche.value = this.recherche;
     if (e.tri) { this.tri = e.tri; this.elTri.value = e.tri; }
-    if (e.vue) { this.vue = e.vue; AMX.memo.ecrire('evl_vue', e.vue); }
+    if (e.vue) { this.vue = e.vue; AMX.memo.ecrire(this.cleVue, e.vue); }
     this.page = 1; this.memoriser(); this.rendreVues(); this.majPanneau(); this.rafraichir();
   };
   Vue.prototype.rendreMesVues = function () {
@@ -260,6 +264,14 @@
     setTimeout(function () { champ.focus(); champ.select(); }, 50);
   };
   Vue.prototype.majPanneau = function () {
+    if (this.n2) {
+      var nf = this.nbFiltres();
+      this.elFiltres.hidden = !this.panneau;
+      this.btnFiltres.textContent = 'Filtres' + (nf ? ' · ' + nf : '');
+      this.btnFiltres.classList.toggle('actif', nf > 0 || this.panneau);
+      this.btnFiltres.setAttribute('aria-expanded', this.panneau ? 'true' : 'false');
+      return;
+    }
     this.elGrille.classList.toggle('avec-panneau', !!this.panneau);
     var n = this.nbFiltres();
     this.btnFiltres.innerHTML = (I.filtre || '') + '<span>' + (this.panneau ? 'Cacher les filtres' : 'Filtres') + (n ? ' · ' + n : '') + '</span>';
@@ -345,6 +357,11 @@
     var cie = AMX.compagnieChoisie('evaluations');
     var l = [];
     try { l = D.aFairePourMoi(cie) || []; } catch (e) { l = []; }
+    if (this.n2) {
+      if (l.length) el.appendChild(h('div.evl2-regler', [h('span', { text: 'À vous :' }),
+        h('a', { href: AMX.lien('inventaire', 'evaluations', { vue: 'demandes' }), text: l.length + ' demande' + (l.length > 1 ? 's' : '') + ' d\'évaluation ' + (l.length > 1 ? 'attendent' : 'attend') + ' votre geste' })]));
+      return;
+    }
     if (!l.length) return;
     el.appendChild(h('a.evl-avous', { href: AMX.lien('inventaire', 'evaluations', { vue: 'demandes' }) }, [
       h('span.evl-avous-n', { text: String(l.length) }),
@@ -359,8 +376,8 @@
     if (!this.liste) return;
     // Onglets de statut, comptés avec les autres filtres
     var base = this.filtrees('onglet');
-    AMX.vider(this.elOnglets);
-    ONGLETS.forEach(function (o) {
+    if (this.n2) this.rendreTuiles2(base); else AMX.vider(this.elOnglets);
+    if (!this.n2) ONGLETS.forEach(function (o) {
       var n = base.filter(o.test).length, actif = self.onglet === o.id;
       if (!n && !actif && o.id) return;
       self.elOnglets.appendChild(h('button.evl-onglet' + (actif ? '.actif' : '') + (o.ton ? '.' + o.ton : ''), { type: 'button', role: 'tab', 'aria-selected': actif ? 'true' : 'false',
@@ -382,7 +399,7 @@
     if (this.vue === 'stats') { this.rendreStats(lignes); return; }
     if (!lignes.length) { this.elCorps.appendChild(h('div.vide', [h('h3', 'Aucune évaluation'), h('div', { text: 'Aucune évaluation ne correspond à ces filtres.' })])); return; }
     var montrer = lignes.slice(0, this.page * PAR_PAGE);
-    if (this.vue === 'liste') this.rendreListe(montrer); else this.rendreCartes(montrer);
+    if (this.vue === 'liste') { if (this.n2) this.rendreListe2(montrer); else this.rendreListe(montrer); } else this.rendreCartes(montrer);
     if (lignes.length > montrer.length) {
       this.elPlus.appendChild(h('button.btn', { type: 'button', text: 'Afficher ' + Math.min(PAR_PAGE, lignes.length - montrer.length) + ' de plus (' + (lignes.length - montrer.length) + ' restantes)',
         onclick: function () { self.page++; self.rafraichir(); } }));
@@ -410,7 +427,7 @@
     };
     var per = h('select.saisie', { 'aria-label': 'Période' }, PERIODES.map(function (p) { return h('option', { value: p[0], selected: p[0] === self.f.periode ? true : undefined, text: p[1] }); }));
     per.addEventListener('change', function () { self.f.periode = per.value; self.page = 1; self.memoriser(); self.majPanneau(); self.rafraichir(); });
-    el.appendChild(h('div.evl-panneau-tete', [h('h2', 'Filtrer les évaluations'), h('button.btn.petit', { type: 'button', text: 'Réinitialiser', onclick: function () { self.reinitialiser(); } })]));
+    el.appendChild(h('div.evl-panneau-tete', [this.n2 ? this.elMesVues : h('h2', 'Filtrer les évaluations'), h('button.btn.petit', { type: 'button', text: 'Réinitialiser', onclick: function () { self.reinitialiser(); } })]));
     el.appendChild(h('label.evl-champ', [h('span', { text: 'Date' }), per]));
     el.appendChild(choix('conseiller', 'Conseiller', function (r) { return r.suivi && r.suivi.conseiller; }));
     el.appendChild(choix('evaluateur', 'Évaluateur', function (r) { return evaluateur(r); }));
@@ -498,6 +515,148 @@
     }));
     this.elCorps.appendChild(h('div.carte', [h('div.carte-corps.evl-table', [h('table.tableau', [h('thead', [h('tr', cols.map(function (c) { return h('th' + (c[0] === 'valeurs' ? '.num' : ''), { text: c[1] }); }))]), corps])])]));
   };
+
+
+  /* ------------------------------ Nouvelle disposition (20 déc. 2026) ------------------------------
+     Quatre grosses tuiles qui filtrent, « À vous » en une ligne, une seule rangée (recherche · suivi · tri · Filtres),
+     puis la liste en grosses lignes. L'ancienne interface garde la page d'avant. */
+  var TUILES2 = [['', 'Évaluations', 'toutes, avec ces filtres'], ['attente', 'En attente', 'pas encore réglées avec le client'],
+    ['relancer', 'À relancer', 'la date de rappel est passée'], ['echue', 'Valeur échue', 'à réévaluer avant d\'acheter']];
+  Vue.prototype.disposer2 = function (entete) {
+    var self = this;
+    this.el.classList.add('evl2');
+    this.elTuiles2 = h('div.evl2-tuiles');
+    this.elStatut2 = h('select.saisie.evl2-statut', { 'aria-label': 'Suivi du client' });
+    this.elStatut2.addEventListener('change', function () { self.onglet = self.elStatut2.value; self.page = 1; self.rafraichir(); });
+    AMX.vider(this.elTri); TRIS.forEach(function (t) { self.elTri.appendChild(h('option', { value: t[0], selected: t[0] === self.tri ? true : undefined, text: t[1] })); });
+    this.elVues.className = 'evl2-vues';
+    this.btnFiltres.className = 'btn evl2-filtres';
+    this.elFiltres.className = 'evl-panneau evl2-pan';
+    var rech = h('div.evl2-rech', [h('span', { html: I.recherche }), this.elRecherche]);
+    AMX.vider(this.el);
+    [entete, this.elCies, this.elTuiles2, this.elBande, h('div.evl2-rang', [rech, this.elStatut2, this.elTri, this.btnFiltres]), this.elFiltres,
+      h('div.evl2-sous-rang', [this.elPortee, this.elVues]), this.elCorps, this.elPlus].forEach(function (x) { self.el.appendChild(x); });
+  };
+  Vue.prototype.rendreTuiles2 = function (base) {
+    var self = this;
+    AMX.vider(this.elTuiles2);
+    TUILES2.forEach(function (t) {
+      var o = ONGLETS.filter(function (x) { return x.id === t[0]; })[0]; if (!o) return;
+      var n = base.filter(o.test).length, actif = self.onglet === t[0];
+      self.elTuiles2.appendChild(h('button.evl2-tuile' + (actif ? '.choisie' : '') + (n && (t[0] === 'relancer' || t[0] === 'echue') ? '.ambre' : ''), { type: 'button', 'aria-label': t[1] + ' : ' + n,
+        onclick: function () { self.onglet = actif ? '' : t[0]; self.page = 1; self.rafraichir(); } },
+        [h('b', { text: n.toLocaleString('fr-CA') }), h('span', { text: t[1] }), h('small', { text: t[2] })]));
+    });
+    AMX.vider(this.elStatut2);
+    ONGLETS.forEach(function (o) {
+      var n = base.filter(o.test).length; if (!n && o.id && self.onglet !== o.id) return;
+      self.elStatut2.appendChild(h('option', { value: o.id, selected: self.onglet === o.id ? true : undefined, text: (o.id ? o.titre : 'Tous les suivis') + ' (' + n + ')' }));
+    });
+  };
+  Vue.prototype.rendreListe2 = function (lignes) {
+    var self = this, couts = AMX.voitCouts ? AMX.voitCouts() : true;
+    var el = h('div.evl2-liste' + (couts ? '' : '.sans-valeur'), [h('div.evl2-tetes', { 'aria-hidden': 'true' }, [h('span'), h('span', { text: 'Véhicule' }), h('span', { text: 'Client' }), h('span', { text: 'Évaluée' }), couts ? h('span.evl2-n', { text: 'Valeur' }) : null, h('span', { text: 'Suivi' })])]);
+    lignes.forEach(function (r) {
+      var su = r.suivi || {}, v = validite(r), vin = String(r.vin || '').toUpperCase(), vc = valeurClient(r), vi = nombre(r.prixPaye);
+      var nb = (self.doubles || {})[vin] || 0;
+      var sousVeh = [r.version, kmTexte(r.km), vin ? vin.slice(-8) : ''].filter(Boolean).join(' · ');
+      el.appendChild(h('a.evl2-ligne' + (aRelancer(r) ? '.relancer' : ''), { href: lienEval(r), title: 'Ouvrir l\'évaluation' }, [
+        zonePhoto(r, false),
+        h('div.evl2-veh', [h('div.evl2-nom', { text: vehicule(r) }), h('div.evl2-sous', { text: sousVeh }),
+          (self.inv && self.inv[vin]) || nb > 1 ? h('div.evl2-sous.vert', { text: [self.inv && self.inv[vin] ? 'En inventaire' : '', nb > 1 ? nb + ' évaluations de ce NIV' : ''].filter(Boolean).join(' · ') }) : null]),
+        h('div.evl2-cli', [h('div.evl2-nom2', { text: su.client || 'Sans client' , class: su.client ? '' : 'vide2' }), su.conseiller ? h('div.evl2-sous', { text: su.conseiller }) : null]),
+        h('div.evl2-date', [h('div.evl2-nom2', { text: r.dateMaj ? AMX.fmtDate(r.dateMaj) : '—' }), h('div.evl2-sous', { text: [evaluateur(r), self.concession ? '' : (AMX.CONCESSIONS_TOUTES[concessionDe(r)] || '')].filter(Boolean).join(' · ') })]),
+        couts ? h('div.evl2-n', [h('b', { text: vc !== null ? argent(vc) : argent(vi) }), vc !== null && vi !== null ? h('div.evl2-sous', { text: 'interne ' + argent(vi) }) : null]) : null,
+        h('div.evl2-etat', [pastilleStatut(r), v ? h('div.evl2-sous' + (v.echue ? '.rouge' : (v.reste <= 2 ? '.ambre' : '')), { text: texteValidite(v) }) : null])
+      ]));
+    });
+    this.elCorps.appendChild(el);
+  };
+  function cssEvl2() {
+    if (document.getElementById('css-evl2')) return;
+    var P = 'html.ui2 .evl-page.evl2 ', s = document.createElement('style'); s.id = 'css-evl2';
+    var regles = [
+      ['.entete-page h1', 'font-size:30px;line-height:1.15'],
+      ['.entete-page p', 'font-size:15px;color:#4B5563'],
+      ['.entete-page .btn', 'height:44px;font-size:15px;border-radius:12px'],
+      ['.evl2-tuiles', 'display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin:8px 0 14px'],
+      ['.evl2-tuile', 'background:#fff;border:2px solid transparent;border-radius:16px;padding:16px 20px;text-align:left;min-width:0;cursor:pointer;font:inherit;color:#141A1F'],
+      ['.evl2-tuile:hover', 'border-color:#D5DBE1'],
+      ['.evl2-tuile.choisie', 'border-color:#008840'],
+      ['.evl2-tuile b', 'display:block;font-size:34px;line-height:1.1;font-weight:700'],
+      ['.evl2-tuile.ambre b', 'color:#955F10'],
+      ['.evl2-tuile span', 'display:block;font-size:15px;font-weight:600;margin-top:4px'],
+      ['.evl2-tuile small', 'display:block;font-size:14px;color:#4B5563;margin-top:2px'],
+      ['.evl-bande', 'margin:0'],
+      ['.evl2-regler', 'display:flex;flex-wrap:wrap;gap:6px 12px;font-size:15px;color:#4B5563;margin:0 2px 14px'],
+      ['.evl2-regler span', 'font-weight:700;color:#141A1F'],
+      ['.evl2-regler a', 'font-weight:600;color:#955F10;text-decoration:underline;text-underline-offset:3px'],
+      ['.evl2-rang', 'display:flex;gap:10px;flex-wrap:wrap;margin:0 0 12px'],
+      ['.evl2-rech', 'position:relative;flex:1 1 280px;min-width:0'],
+      ['.evl2-rech > span', 'position:absolute;left:14px;top:13px;width:20px;height:20px;color:#5F6978;pointer-events:none;display:block'],
+      ['.evl2-rech > span svg', 'width:20px;height:20px'],
+      ['.evl2-rech input.saisie', 'width:100%;max-width:none;height:46px;font-size:16px;border-radius:12px;background:#fff;padding-left:44px;margin:0'],
+      ['.evl2-rang > select.saisie', 'height:46px;font-size:15px;border-radius:12px;width:auto;max-width:240px;background-color:#fff;margin:0'],
+      ['.evl2-rang > .btn', 'height:46px;font-size:15px;border-radius:12px;background:#fff;padding:0 18px'],
+      ['.evl2-rang > .btn.actif', 'border-color:#008840;color:#00652F'],
+      ['.evl2-pan', 'display:grid;position:static;width:auto;max-height:none;overflow:visible;background:#fff;border:0;border-radius:16px;box-shadow:none;padding:16px 20px;margin:0 0 14px;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px 16px;align-items:end'],
+      ['.evl2-pan[hidden]', 'display:none'],
+      ['.evl2-pan .evl-panneau-tete', 'grid-column:1/-1;display:flex;justify-content:space-between;align-items:center;gap:10px;margin:0;padding:0;border:0'],
+      ['.evl2-pan .evl-champ', 'margin:0;font-size:14px'],
+      ['.evl2-pan .evl-champ > span', 'font-size:14px;color:#4B5563'],
+      ['.evl2-pan .evl-champ select', 'height:44px;font-size:15px;border-radius:10px;width:100%'],
+      ['.evl2-pan .evl-bascules', 'grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px 24px;margin:0;padding:0;border:0'],
+      ['.evl2-pan .evl-bascule', 'font-size:15px;margin:0'],
+      ['.evl2-sous-rang', 'display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:6px 20px;margin:0 2px 10px'],
+      ['.evl2-sous-rang .portee-chiffres', 'font-size:14px;color:#4B5563;margin:0;background:none;border:0;padding:0;flex:1 1 300px;min-width:0'],
+      ['.evl2-vues', 'display:flex;gap:18px'],
+      ['.evl2-vues button', 'background:none;border:0;padding:4px 0;font:inherit;font-size:15px;font-weight:600;color:#5F6978;cursor:pointer;border-bottom:2px solid transparent'],
+      ['.evl2-vues button.actif', 'color:#141A1F;border-bottom-color:#008840'],
+      ['.evl2-vues .evl-ic', 'display:none'],
+      ['.evl2-liste', 'background:#fff;border-radius:16px;overflow:hidden;--c:84px minmax(0,1.6fr) minmax(0,1fr) minmax(0,1.15fr) 112px 168px'],
+      ['.evl2-liste.sans-valeur', '--c:84px minmax(0,1.6fr) minmax(0,1fr) minmax(0,1.15fr) 168px'],
+      ['.evl2-ligne,.evl2-tetes', 'display:grid;grid-template-columns:var(--c);gap:0 16px;align-items:center;padding:12px 16px;border-bottom:1px solid #EDF0F3'],
+      ['.evl2-tetes', 'font-size:14px;font-weight:600;color:#5F6978;padding-top:10px;padding-bottom:10px'],
+      ['.evl2-ligne', 'min-height:84px;color:#141A1F;text-decoration:none;font-size:15px'],
+      ['.evl2-ligne:last-child', 'border-bottom:0'],
+      ['.evl2-ligne:hover', 'background:#F7F9FA'],
+      ['.evl2-ligne > div', 'min-width:0'],
+      ['.evl2-ligne .evl-photo.mini', 'width:84px;height:62px;border-radius:10px'],
+      ['.evl2-nom', 'font-size:16px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap'],
+      ['.evl2-nom2', 'font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap'],
+      ['.evl2-nom2.vide2', 'color:#5F6978'],
+      ['.evl2-sous', 'font-size:14px;color:#4B5563;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:2px'],
+      ['.evl2-sous.vert', 'color:#00652F'], ['.evl2-sous.ambre', 'color:#955F10'], ['.evl2-sous.rouge', 'color:#B3261E'],
+      ['.evl2-n', 'text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;font-size:16px'],
+      ['.evl2-tetes .evl2-n', 'font-size:14px'],
+      ['.evl2-etat .evl-statut', 'position:static;display:inline-block;font-size:14px;padding:4px 11px;border-radius:99px;box-shadow:none;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap'],
+      ['.evl-plus', 'margin-top:14px;text-align:center'],
+      ['.evl-plus .btn', 'height:46px;font-size:15px;border-radius:12px']
+    ];
+    var ecrire = function (l) { return l.map(function (x) { return x[0].split(',').map(function (y) { return P + y; }).join(',') + '{' + x[1] + '}'; }).join('\n'); };
+    var css = ecrire(regles);
+    css += '\n@media (max-width:1250px){' + ecrire([
+      ['.evl2-liste', '--c:84px minmax(0,1.5fr) minmax(0,1fr) 104px 160px'], ['.evl2-liste.sans-valeur', '--c:84px minmax(0,1.5fr) minmax(0,1fr) 160px'],
+      ['.evl2-date,.evl2-tetes > span:nth-child(4)', 'display:none']]) + '}';
+    css += '\n@media (max-width:760px){' + ecrire([
+      ['.entete-page h1', 'font-size:26px'],
+      ['.evl2-tuiles', 'grid-template-columns:repeat(2,minmax(0,1fr));gap:10px'],
+      ['.evl2-tuile', 'padding:12px 14px'], ['.evl2-tuile b', 'font-size:26px'], ['.evl2-tuile small', 'display:none'],
+      ['.evl2-rech', 'flex:1 1 100%'],
+      ['.evl2-rang > select.saisie', 'flex:1 1 0;min-width:0;max-width:none'],
+      ['.evl2-rang > .btn', 'padding:0 14px'],
+      ['.evl2-sous-rang .portee-chiffres', 'flex:1 1 100%'],
+      ['.evl2-tetes', 'display:none'],
+      ['.evl2-liste,.evl2-liste.sans-valeur', 'background:none;border-radius:0;display:grid;gap:10px;overflow:visible'],
+      ['.evl2-ligne', 'grid-template-columns:84px minmax(0,1fr) auto;gap:8px 12px;background:#fff;border:0;border-radius:16px;padding:14px'],
+      ['.evl2-ligne .evl2-veh', 'grid-column:2/-1'],
+      ['.evl2-ligne .evl2-cli', 'grid-column:1/3'],
+      ['.evl2-ligne .evl2-n', 'grid-column:3'],
+      ['.sans-valeur .evl2-ligne .evl2-cli', 'grid-column:1/-1'],
+      ['.evl2-ligne .evl2-etat', 'grid-column:1/-1;display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center'],
+      ['.evl2-nom', 'white-space:normal']]) + '}';
+    s.textContent = css; document.head.appendChild(s);
+  }
 
   /* ------------------------------ Statistiques ------------------------------ */
   function prenomCle(x) { return String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/@.*/, '').split(/[\s._\/&,-]+/)[0] || ''; }

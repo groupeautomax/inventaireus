@@ -1179,6 +1179,8 @@
   }
   Vue.prototype.construire = function () {
     var self = this;
+    this.n2 = !!(AMX.ui2 && AMX.ui2());   // nouvelle disposition (20 déc.), comme Occasion et le Livre des ventes
+    if (this.n2) cssDm2();
     this.btnDemander = h('button.btn.primaire.de-nouvelle', { type: 'button', html: I.plus + '<span>Nouvelle évaluation</span>', onclick: function () { demander({ compagnie: AMX.compagnieChoisie('evaluations') }); } });
     /* 20 nov. (Maxime) : « Évaluation sans enregistrer » à côté de « Nouvelle évaluation » — l'analyse d'un véhicule par NIV, ou
        par année, marque, modèle et version, sans rien écrire au registre. Seulement pour qui voit les évaluations. */
@@ -1190,13 +1192,15 @@
     this.elMenu = h('span');
     this.elDispo = h('span');
     /* 19 nov. : `.page` = les marges de toutes les pages (le titre collait au bord gauche de l'écran). */
-    this.el.appendChild(h('div.page.de-page' + (this.portail ? '.de-portail' : ''), [
+    this.el.appendChild(h('div.page.de-page' + (this.portail ? '.de-portail' : '') + (this.n2 ? '.dm2' : ''), [
       h('div.entete-page', [h('div', { style: { minWidth: 0 } }, [h('div.de-titre', [h('h1', 'Évaluations'), this.elDispo])]), h('div.actions', [this.elMenu, this.btnCherche, this.btnSans, this.btnDemander])]),
       this.elRetour = h('div'),
       this.elCies = h('div'),
+      this.elGros = h('div.dm2-tuiles'),
       this.elFiltres = h('div.de-filtres', [
         h('div.recherche', [h('span', { html: I.recherche }), this.inputQ = h('input.saisie', { type: 'search', placeholder: 'Chercher : NIV, véhicule, client, nom', oninput: function () { self.rendre(); } })]),
-        this.segVue = h('div.segment.de-vues', { role: 'group', 'aria-label': 'Vue' })
+        this.n2 ? (this.elEtape = h('select.saisie.dm2-etape', { 'aria-label': 'Étape de la demande', onchange: function () { self.groupe = this.value; self.rendre(); } })) : null,
+        this.segVue = h('div.' + (this.n2 ? 'dm2-vues' : 'segment.de-vues'), { role: 'group', 'aria-label': 'Vue' })
       ]),
       this.segGroupe = h('div.evl-onglets.de-groupes', { role: 'tablist', 'aria-label': 'Étape de la demande' }),
       this.elEtats = h('div.inv2-statuts.de-etats'),
@@ -1277,10 +1281,10 @@
     AMX.vider(this.elRetour);
     if (this.vue === 'tableau' || this.vue === 'stats') {
       this.elRetour.appendChild(AMX.retourSujets ? AMX.retourSujets('Retour à la liste', function () { self.vue = 'liste'; self.rendre(); }) : h('button.btn', { type: 'button', text: '‹ Retour à la liste', onclick: function () { self.vue = 'liste'; self.rendre(); } }));
-      this.segGroupe.style.display = 'none'; this.segVue.style.display = 'none';
+      this.segGroupe.style.display = 'none'; this.segVue.style.display = 'none'; this.elGros.style.display = 'none'; if (this.elEtape) this.elEtape.style.display = 'none';
       if (this.vue === 'tableau') this.rendreTableau(d, liste, cie, q); else this.rendreStats(d, liste, cie, q);
     } else {
-      this.segGroupe.style.display = ''; this.segVue.style.display = '';
+      this.segGroupe.style.display = ''; this.segVue.style.display = ''; this.elGros.style.display = ''; if (this.elEtape) this.elEtape.style.display = '';
       AMX.vider(this.elEtats); AMX.vider(this.elPortee); AMX.vider(this.elTuiles);
       this.rendreListe(d, liste, cie);
     }
@@ -1305,15 +1309,16 @@
       .concat([['terminees', 'Terminées', finies.length, 'vert']]);
     if (!onglets.some(function (o) { return o[0] === self.groupe; })) this.groupe = 'encours';
     AMX.vider(this.segGroupe);
-    onglets.forEach(function (o) {
+    if (this.n2) this.rendreGros(onglets); else onglets.forEach(function (o) {
       var actif = self.groupe === o[0];
       if (!o[2] && !actif && o[0] !== 'encours' && o[0] !== 'terminees') return;
       self.segGroupe.appendChild(h('button.evl-onglet' + (actif ? '.actif' : '') + (o[3] ? '.' + o[3] : ''), { type: 'button', role: 'tab', 'aria-selected': String(actif), onclick: function () { self.groupe = o[0]; self.rendre(); } }, [h('span', { text: o[1] }), h('b', { text: String(o[2]) })]));
     });
-    var modeVue = AMX.memo.lire('de_vue', 'cartes') === 'liste' ? 'liste' : 'cartes';
+    var cleVue = this.n2 ? 'de_vue2' : 'de_vue';
+    var modeVue = AMX.memo.lire(cleVue, this.n2 ? 'liste' : 'cartes') === 'liste' ? 'liste' : 'cartes';
     AMX.vider(this.segVue);
-    [['cartes', '▦ Cartes'], ['liste', '☰ Liste']].forEach(function (v) {
-      self.segVue.appendChild(h('button' + (modeVue === v[0] ? '.actif' : ''), { type: 'button', 'aria-pressed': String(modeVue === v[0]), text: v[1], onclick: function () { AMX.memo.ecrire('de_vue', v[0]); self.rendre(); } }));
+    (this.n2 ? [['liste', 'Liste'], ['cartes', 'Photos']] : [['cartes', '▦ Cartes'], ['liste', '☰ Liste']]).forEach(function (v) {
+      self.segVue.appendChild(h('button' + (modeVue === v[0] ? '.actif' : ''), { type: 'button', 'aria-pressed': String(modeVue === v[0]), text: v[1], onclick: function () { AMX.memo.ecrire(cleVue, v[0]); self.rendre(); } }));
     });
     var poser = function (arr) {
       if (modeVue === 'liste') { arr.forEach(function (x) { self.elListe.appendChild(self.ligne(x, d)); }); return; }
@@ -1352,12 +1357,86 @@
     }
   };
 
+  /* ------------------------------ Nouvelle disposition (20 déc. 2026) ------------------------------
+     Trois grosses tuiles (À vous, En cours, Terminées), l'étape dans un menu, et des lignes plus grandes et plus claires. */
+  Vue.prototype.rendreGros = function (onglets) {
+    var self = this, SOUS = { avous: 'attendent votre geste', encours: 'pas encore terminées', terminees: 'valeur donnée ou fermées' };
+    AMX.vider(this.elGros);
+    ['avous', 'encours', 'terminees'].forEach(function (id) {
+      var o = onglets.filter(function (x) { return x[0] === id; })[0], actif = self.groupe === id;
+      self.elGros.appendChild(h('button.dm2-tuile' + (actif ? '.choisie' : '') + (id === 'avous' && o[2] ? '.ambre' : ''), { type: 'button', 'aria-label': o[1] + ' : ' + o[2],
+        onclick: function () { self.groupe = actif && id !== 'encours' ? 'encours' : id; self.rendre(); } }, [h('b', { text: String(o[2]) }), h('span', { text: o[1] }), h('small', { text: SOUS[id] })]));
+    });
+    AMX.vider(this.elEtape);
+    var etapes = onglets.filter(function (o) { return /^e_/.test(o[0]) && (o[2] || self.groupe === o[0]); });
+    this.elEtape.hidden = !etapes.length;
+    this.elEtape.appendChild(h('option', { value: /^e_/.test(this.groupe) ? 'encours' : this.groupe, text: 'Toutes les étapes' }));
+    etapes.forEach(function (o) { self.elEtape.appendChild(h('option', { value: o[0], selected: self.groupe === o[0] ? true : undefined, text: o[1] + ' (' + o[2] + ')' })); });
+  };
+  function cssDm2() {
+    if (document.getElementById('css-dm2')) return;
+    var P = 'html.ui2 .de-page.dm2 ', s = document.createElement('style'); s.id = 'css-dm2';
+    var ecrire = function (l) { return l.map(function (x) { return x[0].split(',').map(function (y) { return P + y; }).join(',') + '{' + x[1] + '}'; }).join('\n'); };
+    s.textContent = ecrire([
+      ['.entete-page h1', 'font-size:30px;line-height:1.15'],
+      ['.entete-page .btn', 'height:44px;font-size:15px;border-radius:12px'],
+      ['.dm2-tuiles', 'display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin:8px 0 14px'],
+      ['.dm2-tuile', 'background:#fff;border:2px solid transparent;border-radius:16px;padding:16px 20px;text-align:left;min-width:0;cursor:pointer;font:inherit;color:#141A1F'],
+      ['.dm2-tuile:hover', 'border-color:#D5DBE1'],
+      ['.dm2-tuile.choisie', 'border-color:#008840'],
+      ['.dm2-tuile b', 'display:block;font-size:34px;line-height:1.1;font-weight:700'],
+      ['.dm2-tuile.ambre b', 'color:#955F10'],
+      ['.dm2-tuile span', 'display:block;font-size:15px;font-weight:600;margin-top:4px'],
+      ['.dm2-tuile small', 'display:block;font-size:14px;color:#4B5563;margin-top:2px'],
+      ['.de-filtres', 'display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;margin:0 0 12px;background:none;border:0;padding:0'],
+      ['.de-filtres .recherche', 'position:relative;flex:1 1 280px;min-width:0;max-width:none'],
+      ['.de-filtres .recherche > span', 'position:absolute;left:14px;top:13px;width:20px;height:20px;color:#5F6978;pointer-events:none;display:block'],
+      ['.de-filtres .recherche > span svg', 'left:0;top:0;transform:none;width:20px;height:20px'],
+      ['.de-tuiles:empty', 'display:none'],
+      ['.de-filtres .recherche input.saisie', 'width:100%;max-width:none;height:46px;font-size:16px;border-radius:12px;background:#fff;padding-left:44px;margin:0'],
+      ['.dm2-etape', 'height:46px;font-size:15px;border-radius:12px;width:auto;max-width:260px;background-color:#fff;margin:0'],
+      ['.dm2-etape[hidden]', 'display:none'],
+      ['.dm2-vues', 'display:flex;gap:18px'],
+      ['.dm2-vues button', 'background:none;border:0;padding:4px 0;font:inherit;font-size:15px;font-weight:600;color:#5F6978;cursor:pointer;border-bottom:2px solid transparent'],
+      ['.dm2-vues button.actif', 'color:#141A1F;border-bottom-color:#008840'],
+      ['.de-groupes', 'display:none !important'],
+      ['h2.de-groupe', 'font-size:20px;margin:18px 2px 10px'],
+      ['h2.de-groupe b', 'background:none;color:#5F6978;padding:0;font-size:18px;font-weight:600'],
+      ['.de-l', 'grid-template-columns:84px minmax(0,1fr) auto auto;grid-template-areas:"photo haut valeur btn" "photo bas valeur btn";gap:4px 18px;background:#fff;border:0;border-left:4px solid #D5DBE1;border-radius:16px;box-shadow:none;padding:14px 18px 14px 14px;margin:0 0 10px;min-height:84px'],
+      ['.de-l:hover', 'background:#F7F9FA'],
+      ['.de-l.a-moi', 'background:#fff'],
+      ['.de-l.trx-rouge', 'background:#FDECEC'],
+      ['.dm2-photo', 'grid-area:photo;align-self:center'],
+      ['.dm2-photo .evl-photo.mini', 'width:84px;height:62px;border-radius:10px'],
+      ['.de-l-haut', 'align-items:center;gap:4px 12px'],
+      ['.de-l-titre', 'order:-1;font-size:16px;font-weight:700'],
+      ['.de-l-haut .badge', 'font-size:14px'],
+      ['.de-niv,.de-l-quand,.de-l-sous', 'font-size:14px;color:#4B5563'],
+      ['.de-chrono', 'font-size:14px'],
+      ['.de-l-valeur b', 'font-size:18px'],
+      ['.de-l-valeur span', 'font-size:14px'],
+      ['.de-l-btn', 'height:42px;font-size:15px;border-radius:12px'],
+      ['.de-l-resume', 'font-size:14px;color:#4B5563;text-decoration:underline;text-underline-offset:3px']
+    ]) + '\n@media (max-width:760px){' + ecrire([
+      ['.entete-page h1', 'font-size:26px'],
+      ['.dm2-tuiles', 'gap:8px'],
+      ['.dm2-tuile', 'padding:12px'], ['.dm2-tuile b', 'font-size:26px'], ['.dm2-tuile small', 'display:none'],
+      ['.de-filtres .recherche', 'flex:1 1 100%'],
+      ['.dm2-etape', 'flex:1 1 160px;max-width:none'],
+      ['.de-l', 'grid-template-columns:84px minmax(0,1fr);grid-template-areas:"photo haut" "bas bas" "valeur valeur" "btn btn";gap:8px 12px;padding:14px'],
+      ['.de-l-btns', 'display:flex;justify-content:stretch;align-items:center;gap:8px'],
+      ['.de-l-btn', 'flex:1 1 auto;justify-content:center'],
+      ['.de-l-valeur', 'text-align:left;justify-items:start']
+    ]) + '}';
+    document.head.appendChild(s);
+  }
+
   /* Une carte (vue Cartes) : la photo, l'étape, le véhicule, le km, le NIV, le client, qui l'a demandée, la valeur et mon geste. */
   Vue.prototype.carte = function (x, d) {
     var self = this, R = reglages(d), ph = phase(x), c = chrono(x, R), geste = monAction(x, d, this.portail);
     var complete = ouvrirComplete(x, this.portail);
     var ouvrir = function () { if (complete) complete(); else ficheDemande(x, { portail: self.portail }); };
-    var photo = AMX.evalListe && AMX.evalListe.photo ? AMX.evalListe.photo({ vin: x.vin, marque: x.marque, annee: x.annee, modele: x.modele || x.vehicule }, true) : h('div.evl-photo');
+    var photo = AMX.evalListe && AMX.evalListe.photo ? AMX.evalListe.photo({ vin: x.vin, marque: x.marque || String(x.vehicule || '').replace(/^\s*(19|20)\d\d\s+/, '').split(/\s+/)[0], annee: x.annee, modele: x.modele || x.vehicule }, true) : h('div.evl-photo');
     photo.appendChild(h('span.evl-statut.' + PHASES[ph][1], { text: libellePhase(x, this.portail) }));
     if (c) photo.appendChild(h('span.evl-tag.de-chrono-tag.' + c.ton, { text: duree(c.min) }));
     var titre = x.vehicule || [x.annee, x.marque, x.modele].filter(Boolean).join(' ') || x.vin;
@@ -1422,6 +1501,7 @@
     ]);
     var ligne = h('div.de-l.' + ph + (geste ? '.a-moi' : '') + (c && c.ton === 'rouge' ? '.retard' : '') + (tractionATraiter(x) ? '.trx-rouge' : ''), { 'data-id': x.id, role: 'button', tabindex: '0',
       title: complete ? 'Ouvrir l\'évaluation complète' : 'Ouvrir la fiche', onclick: ouvrir, onkeydown: function (e) { if (e.key === 'Enter') ouvrir(); } }, [
+      this.n2 && AMX.evalListe && AMX.evalListe.photo ? h('div.dm2-photo', [AMX.evalListe.photo({ vin: x.vin, marque: x.marque || String(x.vehicule || '').replace(/^\s*(19|20)\d\d\s+/, '').split(/\s+/)[0], annee: x.annee, modele: x.modele || x.vehicule }, false)]) : null,
       h('div.de-l-haut', [
         h('span.badge.sans-point.' + PHASES[ph][1], { text: libellePhase(x, this.portail) }),
         h('b.de-l-titre', { text: titre }),

@@ -150,6 +150,8 @@
   function Board(conteneur, ctx) {
     injecterCss();
     var self = this;
+    this.ui2 = document.documentElement.classList.contains('ui2');
+    if (this.ui2) injecterCss2();
     this.el = conteneur; this.detruit = false; this.generation = 0;
     this.mois = (ctx && ctx.params && /^\d{4}-\d{2}$/.test(ctx.params.mois || '')) ? ctx.params.mois : moisCourant();
     this.type = AMX.memo.lire('board_type', 'total');
@@ -182,7 +184,7 @@
     this.btnRafraichir = h('button.btn', { type: 'button', html: I.rafraichir + '<span>Rafraîchir</span>', onclick: function () { self.charger(true); } });
     this.btnExporter = h('button.btn', { type: 'button', html: I.telecharger + '<span>Exporter (Excel)</span>', onclick: function () { self.exporter(); } });
     this.elSous = h('p.sous-titre');
-    var actions = AMX.actionsEntete ? AMX.actionsEntete([this.btnRafraichir, this.btnExporter, this.btnReps, this.btnObjectifs, this.selMois, this.btnTele], [this.selMois, this.btnTele, this.btnObjectifs]) : [this.selMois, this.btnObjectifs, this.btnReps, this.btnTele, this.btnRafraichir, this.btnExporter];
+    var actions = this.ui2 && AMX.actionsEntete ? AMX.actionsEntete([this.btnRafraichir, this.btnExporter, this.btnReps, this.btnObjectifs, this.btnTele], [this.btnTele]) : AMX.actionsEntete ? AMX.actionsEntete([this.btnRafraichir, this.btnExporter, this.btnReps, this.btnObjectifs, this.selMois, this.btnTele], [this.selMois, this.btnTele, this.btnObjectifs]) : [this.selMois, this.btnObjectifs, this.btnReps, this.btnTele, this.btnRafraichir, this.btnExporter];
     var entete = h('div.entete-page', [h('div', { style: { minWidth: 0 } }, [h('h1', 'Board des ventes'), this.elSous]), h('div.actions', actions)]);
     this.elCies = h('div');
     this.inputQ = h('input.saisie', { type: 'search', placeholder: 'Chercher un représentant', oninput: function () { self.q = self.inputQ.value; self.rendreListe(); } });
@@ -192,7 +194,9 @@
     /* 27 oct. (Maxime : « la page est disparate, de petits écrits en haut séparés du tableau ») : une seule barre —
        type, recherche et « Chiffres et liste » sur la même ligne ; le mois et le jour ouvrable vont dans le bandeau. */
     this.elPortee = h('div');
-    this.elFiltres = h('div.bv-outils', [this.segType, h('div.recherche', [h('span', { html: I.recherche }), this.inputQ]), h('div.bv-outils-portee', [this.elPortee])]);
+    this.elFiltres = this.ui2
+      ? h('div.bv-outils.bv2-filtres', [h('div.recherche', [h('span', { html: I.recherche }), this.inputQ]), this.segType, this.selMois])
+      : h('div.bv-outils', [this.segType, h('div.recherche', [h('span', { html: I.recherche }), this.inputQ]), h('div.bv-outils-portee', [this.elPortee])]);
     this.elHero = h('div');
     this.elPodium = h('div');
     this.elMoi = h('div');
@@ -200,7 +204,8 @@
     this.elFil = h('div.carte.bv-fil');
     this.elTri = h('div');
     this.elTraction = h('div');   /* 10 déc. : KPI de Traction (leads des 30 derniers jours) */
-    this.page = h('div.bv-page', [entete, this.elCies, this.elFiltres, this.elHero, this.elMoi, this.elPodium,
+    this.page = this.ui2 ? h('div.bv-page.bv2', [entete, this.elCies, this.elFiltres, this.elPortee, this.elHero, this.elMoi, this.elPodium,
+      h('div.bv-grille', [h('div.bv-gauche', [this.elListe, this.elTri]), h('div.bv-droite', [this.elFil])]), this.elTraction]) : h('div.bv-page', [entete, this.elCies, this.elFiltres, this.elHero, this.elMoi, this.elPodium,
       h('div.bv-grille', [h('div.bv-gauche', [this.elListe, this.elTri]), h('div.bv-droite', [this.elFil])]), this.elTraction]);
     this.el.appendChild(this.page);
   };
@@ -246,7 +251,8 @@
   Board.prototype.rendreGroupe = function (blocs) {
     var self = this, d = this.donnees;
     [this.elPortee, this.elHero, this.elMoi, this.elPodium, this.elListe, this.elFil, this.elTri].forEach(AMX.vider);
-    this.elFiltres.style.display = 'none'; this.elFil.style.display = 'none';
+    this.elFiltres.style.display = this.ui2 ? '' : 'none'; this.elFil.style.display = 'none';
+    if (this.ui2) [].forEach.call(this.elFiltres.children, function (x) { if (x !== self.selMois) x.style.display = 'none'; });
     var cartes = blocs.slice().sort(function (a, b) { return ORDRE.indexOf(a.compagnie) - ORDRE.indexOf(b.compagnie); }).map(function (b) {
       var tot = { neuf: b.totaux.neuf, usage: b.totaux.usage, objectif: b.objectif };
       var cN = chiffres(tot, 'neuf', b.mesure), cU = chiffres(tot, 'usage', b.mesure), cT = chiffres(tot, 'total', b.mesure), ry = rythme(cT.n, cT.obj, b.jours);
@@ -278,6 +284,7 @@
   Board.prototype.rendreListe = function () {
     var self = this, d = this.donnees, b = this.blocs()[0];
     this.elFiltres.style.display = ''; this.elFil.style.display = '';
+    [].forEach.call(this.elFiltres.children, function (x) { x.style.display = ''; });
     [this.elPortee, this.elHero, this.elMoi, this.elPodium, this.elListe, this.elFil, this.elTri].forEach(AMX.vider);
     if (!d || !b) return;
     var reps = this.representants(b), type = this.type, mesure = b.mesure, j = b.jours;
@@ -331,7 +338,22 @@
       stats.push(stat('Front / unité', argent(tp.front), 'F&I / u. ' + argent(tp.fi), 'montant', ouvrir({ titre: 'Front et F&I par vente — ' + libType, cat: 'profit', type: type, profit: true, note: 'Profit réel s\'il est inscrit, sinon le prévu.' })));
     }
     var titreHero = filtre ? 'Représentants affichés' : b.nom;
-    this.elHero.appendChild(h('div.bv-hero', [
+    if (this.ui2) {
+      var principaux = [], autres = [];
+      stats.forEach(function (el) { var t = (el.querySelector('.t') || {}).textContent || ''; (/^(RDR|Vendues|Projection)/.test(t) ? principaux : autres).push(el); });
+      var etat = j.passe ? 'mois terminé' : (obj !== null ? (n >= obj ? 'objectif atteint' : resteTxt(ry, true)) : 'jour ouvrable ' + j.ecoules + ' sur ' + j.total);
+      var tete = h('button.bv-stat.clic.bv2-tete.' + ry.couleur, { type: 'button', title: 'Voir les ventes', onclick: ouvrir({ titre: b.mesureLibelle + ' — ' + libType, cat: catMesure, type: type }) }, [
+        h('span.t', { text: b.mesureLibelle + ' — ' + libType }),
+        h('b', [h('span', { text: unites(n) }), obj !== null ? h('small', { text: ' / ' + unites(obj) }) : null]),
+        h('span.b', [pastilleEtat(ry, true), h('span', { text: ' ' + (obj !== null ? ry.pct + ' % · ' : '') + etat })])
+      ]);
+      this.elHero.appendChild(h('div.bv2-tuiles', [tete].concat(principaux.slice(0, 3))));
+      var aussi = autres.concat(principaux.slice(3));
+      if (aussi.length) this.elHero.appendChild(h('div.bv2-aussi', [h('span.l', 'Voir aussi :')].concat(aussi.map(function (el) {
+        var t = (el.querySelector('.t') || {}).textContent || '', v = (el.querySelector('b') || {}).textContent || '';
+        return h('button.bv2-lien', { type: 'button', onclick: function () { el.click(); } }, [h('span', { text: t + ' ' }), h('b', { text: v })]);
+      }))));
+    } else this.elHero.appendChild(h('div.bv-hero', [
       h('button.bv-hero-anneau.clic', { type: 'button', title: 'Voir les ventes', 'aria-label': unites(n) + ' ' + b.mesureLibelle.toLowerCase() + ' — voir les ventes', onclick: ouvrir({ titre: b.mesureLibelle + ' — ' + libType, cat: catMesure, type: type }) },
         [anneau(n, obj, ry.attendu, ry.couleur, 150, true), h('div.centre', [h('b', { text: unites(n) }), h('span', { text: obj !== null ? 'sur ' + unites(obj) : b.mesureLibelle.toLowerCase() }), obj !== null ? h('em', { text: ry.pct + ' %' }) : null])]),
       h('div.bv-hero-texte', [
@@ -848,6 +870,27 @@
 
   AMX.board = { charger: charger, oublier: oublier, rythme: rythme, chiffres: chiffres };
 
+  function injecterCss2() {
+    if (document.getElementById('css-bv2')) return;
+    var s = document.createElement('style'); s.id = 'css-bv2';
+    s.textContent = [
+      '.bv2 .bv2-filtres { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; padding: 10px; }',
+      '.bv2 .bv2-filtres .recherche { flex: 1 1 260px; } .bv2 .bv2-filtres select.saisie { height: 46px; font-size: 15px; width: auto; }',
+      '.bv2 .bv2-filtres .segment button { padding: 10px 16px; font-size: 15px; }',
+      '.bv2 .bv2-tuiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 12px 0 8px; }',
+      '.bv2 .bv2-tuiles .bv-stat { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; text-align: left; background: var(--carte, #fff); color: var(--encre, #141A1F); border: 1px solid var(--ligne, #E3E7EB); border-radius: 16px; padding: 16px 18px; min-height: 118px; box-shadow: none; }',
+      '.bv2 .bv2-tuiles .bv-stat .t { font-size: 14px; font-weight: 600; color: var(--encre-3, #4B5563); text-transform: none; letter-spacing: 0; }',
+      '.bv2 .bv2-tuiles .bv-stat b { font-size: 34px; line-height: 1.1; color: var(--encre, #141A1F); } .bv2 .bv2-tuiles .bv-stat b small { font-size: 18px; color: var(--encre-3, #4B5563); font-weight: 600; }',
+      '.bv2 .bv2-tuiles .bv-stat .b { font-size: 13px; color: var(--encre-3, #4B5563); }',
+      '.bv2 .bv2-tuiles .bv-stat.clic:hover { border-color: var(--vert, #008840); }',
+      '.bv2 .bv2-tete.vert { background: #EAF6EF; border-color: #BFE3CD; } .bv2 .bv2-tete.ambre { background: #FFF6E5; border-color: #F2D9A6; } .bv2 .bv2-tete.rouge { background: #FDECEC; border-color: #F3C1C1; } .bv2 .bv2-tete.bleu { background: #EAF2FC; border-color: #C3D9F3; }',
+      '.bv2 .bv2-aussi { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; margin: 0 0 14px; font-size: 14px; color: var(--encre-3, #4B5563); }',
+      '.bv2 .bv2-lien { background: none; border: 0; padding: 4px 0; font: inherit; color: var(--vert-fonce, #006B32); cursor: pointer; } .bv2 .bv2-lien:hover { text-decoration: underline; } .bv2 .bv2-lien b { color: var(--encre, #141A1F); }',
+      '@media (max-width: 900px) { .bv2 .bv2-tuiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }',
+      '@media (max-width: 760px) { .bv2 .bv2-tuiles .bv-stat b { font-size: 28px; } .bv2 .bv2-filtres select.saisie { flex: 1 1 100%; } }'
+    ].join('\n');
+    document.head.appendChild(s);
+  }
   function injecterCss() {
     if (document.getElementById('css-board')) return;
     var s = document.createElement('style'); s.id = 'css-board';

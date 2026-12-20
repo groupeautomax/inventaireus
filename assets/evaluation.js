@@ -1029,7 +1029,7 @@
       h('div.actions', (AMX.ui2 && AMX.ui2())
         /* v134 (nouvelle interface) ; 12 nov. (« plein d'écrits partout ») : un seul bouton, Enregistrer — l'analyse part
            toute seule ; la relancer, la feuille d'offre et Effacer vont dans « Actions » (les boutons gardent leur code). */
-        ? [AMX.menuActions([{ bouton: this.btnAnalyser, texte: 'Relancer l\'analyse du marché' }, { texte: 'Feuille d\'offre (imprimer / PDF)', icone: I.telecharger, action: function () { self.feuilleOffre(); } }, { texte: 'Déclaration du propriétaire (imprimer / PDF)', icone: I.telecharger, action: function () { self.imprimerDeclaration(); } }, { texte: 'Demander l\'avis d\'un collègue (texto)', action: function () { self.demanderAvis(); } }, { texte: 'Partager aux wholesalers (texto / courriel)', action: function () { self.partagerWholesalers(); } }, { texte: 'Mes valeurs par défaut (recon, marge)', action: function () { self.mesDefauts(); } }, { bouton: this.btnEffacer, texte: 'Effacer l\'évaluation' }]), this.btnEnregistrer, this.btnFaire]
+        ? [AMX.menuActions([{ bouton: this.btnAnalyser, texte: 'Relancer l\'analyse du marché' }, { texte: 'Feuille d\'offre (imprimer / PDF)', icone: I.telecharger, action: function () { self.feuilleOffre(); } }, { texte: 'Déclaration du propriétaire (imprimer / PDF)', icone: I.telecharger, action: function () { self.imprimerDeclaration(); } }, { texte: 'Demander l\'avis d\'un collègue (texto)', action: function () { self.demanderAvis(); } }, { texte: 'Partager aux wholesalers (texto / courriel)', action: function () { self.partagerWholesalers(); } }, { texte: 'Mes valeurs par défaut (recon, marge)', action: function () { self.mesDefauts(); } }, { texte: 'Réévaluation rapide (nouveau km, valeurs du jour)', action: function () { self.reevaluationRapide(); } }, { bouton: this.btnEffacer, texte: 'Effacer l\'évaluation' }]), this.btnEnregistrer, this.btnFaire]
         : [this.btnAnalyser, this.btnOffre, this.btnEnregistrer, this.btnEffacer, this.btnFaire])
     ]);
     this.rendreSauvegarde();
@@ -4003,6 +4003,12 @@
   };
 
   /* 17 nov. (Eric, S93079C0E7B) : recon et marge visée par défaut, gardés pour cette personne sur cet appareil. */
+  Evaluation.prototype.reevaluationRapide = function () {
+    var self = this, vin = String(this.vinCourant || '').trim().toUpperCase();
+    if (!AMX.reevaluation) { AMX.toast('Rechargez la page pour la réévaluation rapide.', 'attention'); return; }
+    if (vin.length !== 17) { AMX.toast('Entrez d\'abord un NIV complet.', 'attention'); return; }
+    AMX.reevaluation.ouvrir(vin, { apres: function () { self.charger(vin); } });
+  };
   Evaluation.prototype.mesDefauts = function () {
     var self = this;
     var inRecon = h('input.saisie', { type: 'number', inputmode: 'numeric', placeholder: 'ex. 2000', value: AMX.memo.lire('eval_recon_defaut', '') });

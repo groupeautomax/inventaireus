@@ -453,6 +453,9 @@
     return h('span.evl-statut.' + (REPRIS[s[0]] ? 'vert' : s[2]), { text: (REPRIS[s[0]] ? '✓ ' : '') + s[1] });
   }
   function lienEval(r) { return AMX.lien('inventaire', 'evaluations', { vue: 'evaluation', vin: r.vin }); }
+  /* Réévaluation rapide (20 déc.) : reevaluation.js ; jamais pour un représentant. */
+  function peutReeval() { return !!(AMX.reevaluation && AMX.reevaluation.peut()); }
+  function reevaluer(vue, vin) { AMX.reevaluation.ouvrir(vin, { apres: function () { vue.charger(true); } }); }
   Vue.prototype.carte = function (r, couts) {
     var self = this, su = r.suivi || {}, vin = String(r.vin || '').toUpperCase();
     var photo = zonePhoto(r, true);
@@ -485,7 +488,8 @@
       h('button.evl-act', { type: 'button', title: 'Fiche d\'achat de ce véhicule', html: (I.achat || '') + '<span>Fiche d\'achat</span>', onclick: function () { AMX.aller('achat', '', { vin: vin, source: 'evaluation' }); } })
     ]);
     var val = validite(r);
-    if (val && val.echue) actions.insertBefore(h('a.evl-act.rouge', { href: lienEval(r), title: 'Relire le marché et redonner une valeur', html: '<span>Réévaluer</span>' }), actions.firstChild);
+    if (peutReeval()) actions.insertBefore(h('button.evl-act' + (val && val.echue ? '.rouge' : ''), { type: 'button', title: 'Réévaluation rapide : nouveau km, valeurs du jour (OpenLane, marché, É.-U.), sans refaire tout le processus', html: '<span>Réévaluer</span>', onclick: function () { reevaluer(self, vin); } }), actions.firstChild);
+    else if (val && val.echue) actions.insertBefore(h('a.evl-act.rouge', { href: lienEval(r), title: 'Relire le marché et redonner une valeur', html: '<span>Réévaluer</span>' }), actions.firstChild);
     var cfx = AMX.carfax && AMX.carfax.lien ? AMX.carfax.lien(vin) : '';
     if (cfx) actions.appendChild(h('a.evl-act', { href: cfx, target: '_blank', rel: 'noopener', title: 'Rapport CARFAX', html: '<span>CARFAX</span>' }));
     if ((this.doubles || {})[vin] > 1) actions.appendChild(h('button.evl-act.ambre', { type: 'button', title: 'Ce NIV a été évalué plusieurs fois', text: this.doubles[vin] + ' évaluations', onclick: function () { self.recherche = vin; self.elRecherche.value = vin; self.onglet = ''; self.page = 1; self.rafraichir(); } }));
@@ -567,7 +571,10 @@
         h('div.evl2-cli', [h('div.evl2-nom2', { text: su.client || 'Sans client' , class: su.client ? '' : 'vide2' }), su.conseiller ? h('div.evl2-sous', { text: su.conseiller }) : null]),
         h('div.evl2-date', [h('div.evl2-nom2', { text: r.dateMaj ? AMX.fmtDate(r.dateMaj) : '—' }), h('div.evl2-sous', { text: [evaluateur(r), self.concession ? '' : (AMX.CONCESSIONS_TOUTES[concessionDe(r)] || '')].filter(Boolean).join(' · ') })]),
         couts ? h('div.evl2-n', [h('b', { text: vc !== null ? argent(vc) : argent(vi) }), vc !== null && vi !== null ? h('div.evl2-sous', { text: 'interne ' + argent(vi) }) : null]) : null,
-        h('div.evl2-etat', [pastilleStatut(r), v ? h('div.evl2-sous' + (v.echue ? '.rouge' : (v.reste <= 2 ? '.ambre' : '')), { text: texteValidite(v) }) : null])
+        h('div.evl2-etat', [pastilleStatut(r), v ? h('div.evl2-sous' + (v.echue ? '.rouge' : (v.reste <= 2 ? '.ambre' : '')), { text: texteValidite(v) }) : null,
+          peutReeval() && vin.length === 17 ? h('span.evl2-reeval' + (v && v.echue ? '.rouge' : ''), { role: 'button', tabindex: '0', title: 'Réévaluation rapide', text: 'Réévaluer',
+            onclick: function (e) { e.preventDefault(); e.stopPropagation(); reevaluer(self, vin); },
+            onkeydown: function (e) { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); reevaluer(self, vin); } } }) : null])
       ]));
     });
     this.elCorps.appendChild(el);
@@ -582,6 +589,9 @@
       ['.evl2-tuiles', 'display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin:8px 0 14px'],
       ['.evl2-tuile', 'background:#fff;border:2px solid transparent;border-radius:16px;padding:16px 20px;text-align:left;min-width:0;cursor:pointer;font:inherit;color:#141A1F'],
       ['.evl2-tuile:hover', 'border-color:#D5DBE1'],
+      ['.evl2-reeval', 'display:inline-block;margin-top:6px;padding:4px 10px;border-radius:999px;border:1px solid #D5DBE1;background:#fff;font-size:13px;font-weight:600;color:#141A1F;cursor:pointer'],
+      ['.evl2-reeval.rouge', 'border-color:#E9B7B1;color:#B3261E;background:#FDF1F0'],
+      ['.evl2-reeval:hover', 'background:#F4F6F8'],
       ['.evl2-tuile.choisie', 'border-color:#008840'],
       ['.evl2-tuile b', 'display:block;font-size:34px;line-height:1.1;font-weight:700'],
       ['.evl2-tuile.ambre b', 'color:#955F10'],

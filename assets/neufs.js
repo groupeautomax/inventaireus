@@ -602,8 +602,9 @@
       /* v134 (nouvelle interface) : Rafraîchir et Exporter descendent dans « … ». */
       actionsEntete = [AMX.menuActions([
         { texte: 'Rafraîchir', icone: I.rafraichir, action: function () { self.charger(true); } },
-        { texte: 'Exporter Excel', icone: I.telecharger, action: function () { self.exporter(); } }
-      ]), this.btnAnalyse, this.btnPortail];
+        { texte: 'Exporter Excel', icone: I.telecharger, action: function () { self.exporter(); } },
+        { bouton: this.btnAnalyse }, { bouton: this.btnPortail }
+      ])];
     }
     /* 4 nov. : bulle « Échanges » à côté du titre (Ste-Marie et Hawkesbury) — un clic montre les demandes, un 2e clic la liste. */
     this.elBulle = h('button.neufs-bulle-ech.cache', { type: 'button', 'aria-pressed': 'false', onclick: function () { if (self.onglet === 'echanges') { self.montrer('liste'); return; } self.montrer('echanges'); self.chargerEchanges(); } });   /* ouvrir = relire les demandes (la roue Automax tourne) */
@@ -646,14 +647,11 @@
       /* v134 : recherche, modèle et version restent visibles ; les autres menus (moteur, année, emplacement, étiquette, FAN, sortis)
          passent dans un bouton « Filtres », comme sur Occasion. */
       var champ = function (libelle, el) { return h('div.champ', [h('label', { text: libelle }), el]); };
-      var pop = h('div.inv2-pop', { hidden: true, role: 'dialog', 'aria-label': 'Autres filtres' }, [champ('Moteur', this.selMoteur), champ('Année-modèle', this.selAnnee), champ('Emplacement', this.selEmplacement), champ('Étiquette', this.selEtiquette), this.selNcp, etiquetteSortis]);
-      var btnF = h('button.btn.inv2-plus', { type: 'button', 'aria-expanded': 'false', html: I.filtre + '<span>Filtres</span>' });
-      var env = h('div.inv2-plus-env', [btnF, pop]);
-      var dehors = function (e) { if (!env.contains(e.target)) { pop.hidden = true; btnF.setAttribute('aria-expanded', 'false'); document.removeEventListener('mousedown', dehors, true); } };
-      btnF.addEventListener('click', function () { pop.hidden = !pop.hidden; btnF.setAttribute('aria-expanded', pop.hidden ? 'false' : 'true'); if (!pop.hidden) document.addEventListener('mousedown', dehors, true); });
-      barre = h('div.carte.neufs-barre2', [h('div.carte-corps', [this.elStatuts, h('div.neufs-outils', [
-        h('div.recherche', [h('span', { html: I.recherche }), this.elRecherche]), this.selModele, this.selVersion, env, this.elCompte
-      ])])]);
+      /* v682 (20 déc.) : même disposition qu'Occasion — quatre grosses tuiles, « À régler », une rangée, le reste dans « Filtres ». */
+      this.elFiltres2 = h('div.nf2-filtres', { hidden: !AMX.memo.lire('neufs_filtres2', false) }, [h('div.nf2-slot'), this.elStatuts, h('div.nf2-champs', [champ('Version', this.selVersion), champ('Moteur', this.selMoteur), champ('Année-modèle', this.selAnnee), champ('Emplacement', this.selEmplacement), champ('Étiquette', this.selEtiquette), champ('FAN', this.selNcp), etiquetteSortis])]);
+      this.btnFiltres2 = h('button.btn', { type: 'button', 'aria-expanded': this.elFiltres2.hidden ? 'false' : 'true', html: I.filtre + '<span>Filtres</span>', onclick: function () { var x = self.elFiltres2; x.hidden = !x.hidden; self.btnFiltres2.setAttribute('aria-expanded', x.hidden ? 'false' : 'true'); AMX.memo.ecrire('neufs_filtres2', !x.hidden); } });
+      this.selTri2 = h('select.saisie', { 'aria-label': 'Trier par', onchange: function (e) { var x = e.target.value.split('|'); self.tri = { cle: x[0], desc: x[1] === '1' }; AMX.memo.ecrire('neufs_tri', self.tri); self.rendreTable(); } }, TRIS2.map(function (x) { return h('option', { value: x[0], text: x[1] }); }));
+      barre = h('div', [h('div.nf2-rangee', [h('div.recherche', [h('span', { html: I.recherche }), this.elRecherche]), this.selModele, this.selTri2, this.btnFiltres2]), this.elFiltres2]);
     } else {
       barre = h('div.carte', [h('div.carte-corps', [this.elStatuts, h('div.neufs-outils', [
         h('div.recherche', [h('span', { html: I.recherche }), this.elRecherche]), this.selModele, this.selVersion, this.selMoteur, this.selAnnee, this.selEmplacement, this.selEtiquette, this.selNcp,
@@ -673,11 +671,19 @@
          ligne ; puis le pipeline (où sont les unités) ; puis la barre de filtres ; puis la ligne « Chiffres et liste » ; puis les
          tuiles, calculées sur les véhicules que les filtres gardent ; puis la table. */
       this.elEtapes.appendChild(this.elMarques);
-      this.elTete = h('div.neufs-tete', [this.elPipeline, barre, this.elPortee, this.elCartes]);
+      this.elTuiles2 = h('div.nf2-tuiles'); this.elRegler2 = h('div.nf2-afaire');
+      this.elTete = h('div.neufs-tete', [this.elTuiles2, this.elRegler2, barre, this.elPortee]);
     } else this.elTete = h('div.neufs-tete', [this.elMarques, this.elPipeline, this.elCartes, barre]);
     this.elListe = h('div.neufs-panneau', [this.elCarteTable]);
     this.elAnalyse = h('div.neufs-panneau', [this.elVieillissement, this.elGroupes, this.elRevue]);
     this.el = h('div.page.neufs-page', [entete, this.elChoix, this.elEtapes, this.elOnglets, this.elTete, this.elListe, this.elCommandes, this.elVentes, this.elAbsentsDms, this.elAbsents, this.elAnalyse, this.elEchanges]);
+    if (this.elTuiles2) {
+      cssNf2();
+      this.el.classList.add('nf2');
+      this.elRetour2 = h('button.nf2-retour', { type: 'button', text: '‹ Retour à la liste', onclick: function () { self.choisirVue('table', true); self.montrer('liste'); } });
+      this.el.insertBefore(this.elRetour2, this.elOnglets);
+      if (AMX.photosD2c) AMX.photosD2c.charger().then(function () { if (self.donnees && self.el.isConnected) self.rendreTable(); }, function () {});
+    }
     this.conteneur.appendChild(this.el);
   };
   /* Sélecteur Détail · Flotte · Tout (GM seulement : les unités FNR / FCN du portail sont de la flotte) — rangée « Type », sous
@@ -704,6 +710,11 @@
     this.elListe.classList.toggle('cache', vue !== 'table');
     this.elCommandes.classList.toggle('cache', vue !== 'commandes');
     this.elVentes.classList.toggle('cache', vue !== 'ventes');
+    if (this.elTuiles2) {   /* v682 : la liste seule, ou une autre page avec « Retour à la liste » */
+      var principal = vue === 'table';
+      this.el.classList.toggle('nf2-principal', principal);
+      if (principal) this.elFiltres2.querySelector('.nf2-slot').appendChild(this.elEtapes); else this.el.insertBefore(this.elEtapes, this.elOnglets);
+    }
   };
   /* Filtre de marque (Maxime, 11 oct.) : pastilles sous les concessions quand la concession vend plusieurs marques (GM). */
   VueNeufs.prototype.rendreMarques = function () {
@@ -2018,6 +2029,127 @@
       filtres: filtres,
       effacer: function () { var garde = { sortis: false }; Object.keys(f).forEach(function (k) { f[k] = typeof f[k] === 'boolean' ? false : ''; }); Object.assign(f, garde); self.elRecherche.value = ''; self.rendreSelects(); self.rendreTable(); } });
   };
+  /* ------------------------------------------------------------------ v682 (20 déc. 2026) : Neufs, même disposition qu'Occasion */
+  var TRIS2 = [['jours|1', 'Plus vieux d\'abord'], ['jours|0', 'Plus récents d\'abord'], ['pdsf|0', 'PDSF, du plus bas'], ['pdsf|1', 'PDSF, du plus haut'], ['vehicule|0', 'Véhicule'], ['stock|0', '# stock']];
+  function cssNf2() {
+    if (document.getElementById('css-nf2')) return;
+    document.head.appendChild(h('style', { id: 'css-nf2', text: [
+      '.nf2 .neufs-onglets, .nf2.nf2-principal .nf2-retour, .nf2:not(.nf2-principal) .neufs-tete { display: none; }',
+      '.nf2-retour { border: 0; background: none; padding: 8px 0 14px; font: inherit; font-size: 16px; font-weight: 600; color: var(--vert-fonce); cursor: pointer; }',
+      '.nf2-tuiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-bottom: 14px; }',
+      '.nf2-tuile { text-align: left; background: #fff; border: 2px solid transparent; border-radius: 16px; padding: 16px 20px; font: inherit; color: var(--encre); cursor: pointer; min-width: 0; }',
+      '.nf2-tuile:hover { border-color: #D5DBE1; } .nf2-tuile.actif { border-color: var(--vert); }',
+      '.nf2-tuile span, .nf2-tuile b, .nf2-tuile small { display: block; } .nf2-tuile span { font-size: 15px; color: #4B5563; }',
+      '.nf2-tuile b { font-size: 34px; line-height: 1.15; font-weight: 700; font-variant-numeric: tabular-nums; } .nf2-tuile small { font-size: 14px; color: #4B5563; min-height: 18px; } .nf2-tuile.rouge b { color: #B42318; }',
+      '.nf2-afaire { display: flex; flex-wrap: wrap; gap: 6px 20px; margin: 0 4px 14px; font-size: 15px; color: #4B5563; } .nf2-afaire > div { display: flex; flex-wrap: wrap; gap: 4px 14px; }',
+      '.nf2-afaire button { border: 0; background: none; padding: 0; font: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; color: var(--encre); } .nf2-afaire button.presse { color: #955F10; font-weight: 600; }',
+      '.nf2-rangee { display: flex; gap: 10px; margin-bottom: 10px; } .nf2-rangee .recherche { flex: 1 1 260px; min-width: 0; max-width: none; }',
+      '.nf2-rangee .saisie, .nf2-rangee .btn { height: 46px; border-radius: 12px; font-size: 15px; } .nf2-rangee select.saisie { flex: 0 1 210px; width: auto; min-width: 0; } .nf2-rangee .recherche .saisie { width: 100%; } .nf2-rangee .btn { flex: none; background: #fff; }',
+      '.nf2-filtres { background: #fff; border-radius: 16px; padding: 16px 18px; margin-bottom: 12px; } .nf2-filtres[hidden] { display: none; } .nf2-filtres .neufs-statuts { margin: 12px 0; }',
+      '.nf2-champs { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 12px; align-items: end; } .nf2-champs .saisie { height: 42px; width: 100%; font-size: 15px; } .nf2-champs label { font-size: 14px; }',
+      '.nf2 .neufs-panneau > .carte.nf2-nu { background: none; border: 0; box-shadow: none; } .nf2 .nf2-nu > .carte-corps { padding: 0; }',
+      '.nf2-bascule { display: flex; justify-content: flex-end; margin: 0 4px 8px; } .nf2-bascule button { border: 0; background: none; font: inherit; font-size: 14px; color: #4B5563; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; padding: 4px 0; }',
+      '.nf2-liste { background: #fff; border-radius: 16px; overflow: hidden; }',
+      '.nf2-ligne { display: grid; grid-template-columns: 84px minmax(0, 1fr) minmax(130px, .42fr) 108px 70px 176px; gap: 0 18px; align-items: center; padding: 12px 16px; min-height: 78px; border-bottom: 1px solid #EDF0F3; border-left: 5px solid transparent; cursor: pointer; }',
+      '.nf2-ligne:last-child { border-bottom: 0; } .nf2-ligne:hover { background: #F8FAFB; } .nf2-ligne.sorti { opacity: .6; }',
+      '.nf2-ligne.c-vendu { border-left-color: #F2C200; } .nf2-ligne.c-echange { border-left-color: #F08A24; } .nf2-ligne.c-demo { border-left-color: #2F7FD6; } .nf2-ligne.c-livre { border-left-color: #9AA5B1; } .nf2-ligne.c-punch { border-left-color: #2FA65A; } .nf2-ligne.c-absent { border-left-color: #D92D20; }',
+      '.nf2-photo { position: relative; width: 84px; height: 60px; border-radius: 10px; overflow: hidden; background: #F1F4F6; display: flex; align-items: center; justify-content: center; } .nf2-photo > * { max-width: 46px; max-height: 40px; }',
+      '.nf2-photo .logo-marque { width: 46px; height: 40px; display: flex; align-items: center; justify-content: center; } .nf2-photo .logo-marque img { max-width: 40px; max-height: 34px; width: auto; height: auto; object-fit: contain; } .nf2-champs > *:has(> .cache) { display: none; }',
+      '.nf2-photo img.vue { position: absolute; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; object-fit: cover; opacity: 0; } .nf2-photo.a-photo img.vue { opacity: 1; }',
+      '.nf2-nom { font-size: 16px; font-weight: 700; line-height: 1.25; } .nf2-sous { font-size: 14px; color: #4B5563; margin-top: 2px; overflow-wrap: anywhere; } .nf2-sous button { border: 0; background: none; padding: 0; font: inherit; color: inherit; cursor: copy; font-family: ui-monospace, Menlo, monospace; }',
+      '.nf2-etat { font-size: 15px; font-weight: 600; } .nf2-etat small { display: block; font-size: 14px; font-weight: 400; color: #4B5563; } .nf2-etat .absent { color: #B42318; } .nf2-etat a { cursor: pointer; text-decoration: underline; }',
+      '.nf2-num { text-align: right; font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; } .nf2-num small { display: block; font-size: 13px; font-weight: 400; color: #4B5563; } .nf2-num.rouge { color: #B42318; }',
+      '.nf2-gestes { display: flex; gap: 8px; justify-content: flex-end; } .nf2-gestes .btn { font-size: 14px; }',
+      '@media (max-width: 1180px) { .nf2-ligne { grid-template-columns: 84px minmax(0, 1fr) minmax(110px, .4fr) 100px 62px; } .nf2-gestes { grid-column: 2 / -1; justify-content: flex-start; margin-top: 8px; } }',
+      '@media (max-width: 760px) { .nf2-tuiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; } .nf2-tuile { padding: 12px 14px; } .nf2-tuile b { font-size: 28px; }',
+      '  .nf2-rangee { flex-wrap: wrap; } .nf2-rangee .recherche { flex: 1 1 100%; } .nf2-rangee select.saisie { flex: 1 1 0; } .nf2-rangee .saisie { font-size: 16px; }',
+      '  .nf2-liste { background: none; border-radius: 0; } .nf2-ligne { grid-template-columns: 84px minmax(0, 1fr) auto; gap: 8px 12px; background: #fff; border-radius: 14px; margin-bottom: 10px; border-bottom: 0; padding: 12px; }',
+      '  .nf2-ligne .nf2-nom-bloc { grid-column: 2 / -1; } .nf2-etat { grid-column: 1 / 3; } .nf2-num.prix { grid-column: 1 / 3; grid-row: 3; text-align: left; } .nf2-num.prix.sans { display: none; } .nf2-num.jours { grid-column: 3; grid-row: 2; } .nf2-gestes { grid-column: 1 / -1; margin: 0; } .nf2-gestes .btn { flex: 1; height: 42px; } }'
+    ].join('\n') }));
+  }
+  /* Les quatre tuiles comptent avec tous les autres filtres ; un clic filtre, un 2e clic enlève. */
+  VueNeufs.prototype.rendreTuiles2 = function () {
+    var self = this, f = this.filtres, garde = { dispo: f.dispo, statut: f.statut, tranche: f.tranche };
+    var poser = function (x) { f.dispo = x.dispo || ''; f.statut = x.statut || ''; f.tranche = x.tranche || ''; };
+    var liste = function (x) { poser(x); var l = self.filtrees().filter(function (v) { return v.enStock; }); poser(garde); return l; };
+    var enRoute = liste({ statut: 'TRANSIT' }), dispo = liste({ dispo: 'dispo' }), vieux = liste({ tranche: 'plus60' }), vendus = liste({ dispo: 'vendu' });
+    var nDispoRoute = dispo.filter(function (v) { return /TRANSIT/.test(String(v.statutLibelle || '').toUpperCase()); }).length;
+    var max = vieux.reduce(function (m, v) { return Math.max(m, v.jours || 0); }, 0);
+    AMX.vider(this.elTuiles2);
+    [['Disponibles', dispo.length, nDispoRoute ? 'dont ' + nDispoRoute + ' en route' : 'à vendre', { dispo: 'dispo' }, ''],
+      ['En route', enRoute.length, 'pas encore arrivés', { statut: 'TRANSIT' }, ''],
+      ['Vendus à livrer', vendus.length, 'encore au stock', { dispo: 'vendu' }, ''],
+      ['Plus de 60 jours', vieux.length, max ? 'le plus vieux : ' + max + ' jours' : 'aucun', { tranche: 'plus60' }, vieux.length ? 'rouge' : '']
+    ].forEach(function (t) {
+      var actif = ['dispo', 'statut', 'tranche'].every(function (k) { return (f[k] || '') === (t[3][k] || ''); });
+      self.elTuiles2.appendChild(h('button.nf2-tuile' + (actif ? '.actif' : '') + (t[4] ? '.' + t[4] : ''), { type: 'button', onclick: function () { poser(actif ? {} : t[3]); self.rendreTable(); } }, [h('span', { text: t[0] }), h('b', { text: AMX.fmtNombre(t[1]) }), h('small', { text: t[2] })]));
+    });
+    /* À régler (absents) et les autres pages de Neufs */
+    var lien = function (texte, action, presse) { return h('button' + (presse ? '.presse' : ''), { type: 'button', text: texte, onclick: action }); };
+    var s = function (n) { return n > 1 ? 's' : ''; }, regler = [], voir = [], o = this.originesDispo();
+    var nA = o.constructeur ? this.nAbsentsDms() : 0, ab = this.absentsConstructeur(), nB = ab ? ab.lignes.length : 0, pv = this.portailVisible() || {};
+    if (nA) regler.push(lien(nA + ' absent' + s(nA) + ' du DMS', function () { self.montrer('absentsDms'); }, true));
+    if (nB) regler.push(lien(nB + ' absent' + s(nB) + ' du manufacturier', function () { self.montrer('absents'); }, true));
+    var page = function (vue) { return function () { self.choisirVue(vue); window.scrollTo(0, 0); }; };
+    if ((pv.commandes || []).length) voir.push(lien('Commandes', page('commandes')));
+    if ((pv.ventes || []).length) voir.push(lien('Ventes déclarées', page('ventes')));
+    voir.push(lien('Analyse', function () { self.montrer('analyse'); }));
+    AMX.vider(this.elRegler2);
+    if (regler.length) this.elRegler2.appendChild(h('div', [h('span', { text: 'À régler :' })].concat(regler)));
+    this.elRegler2.appendChild(h('div', [h('span', { text: 'Voir aussi :' })].concat(voir)));
+    var n = ['version', 'annee', 'moteur', 'emplacement', 'etiquette', 'ncp'].filter(function (k) { return f[k]; }).length + (f.sortis ? 1 : 0) + (this.marque ? 1 : 0)
+      + (f.dispo && f.dispo !== 'dispo' && f.dispo !== 'vendu' ? 1 : 0) + (f.statut && f.statut !== 'TRANSIT' ? 1 : 0);
+    this.btnFiltres2.querySelector('span').textContent = 'Filtres' + (n ? ' · ' + n : '');
+    this.selTri2.value = this.tri.cle + '|' + (this.tri.desc ? '1' : '0');
+  };
+  VueNeufs.prototype.bascule2 = function () {
+    var self = this, detail = !!AMX.memo.lire('neufs_detail', false);
+    this.elCarteTable.classList.toggle('nf2-nu', !detail);
+    return h('div.nf2-bascule', [h('button', { type: 'button', text: detail ? 'Revenir à la liste simple' : 'Tableau détaillé', onclick: function () { AMX.memo.ecrire('neufs_detail', !detail); self.rendreTable(); } })]);
+  };
+  function photoNeuf(v) {
+    var boite = h('div.nf2-photo', [AMX.logoMarque ? AMX.logoMarque(v.marque) : null]);
+    var p = AMX.photosD2c && AMX.photosD2c.image ? AMX.photosD2c.image(v.vin) : null;
+    if (p && p.url) { var img = h('img.vue', { alt: '', loading: 'lazy' }); img.addEventListener('load', function () { if (img.naturalWidth > 1) boite.classList.add('a-photo'); }); img.src = p.url; boite.appendChild(img); }
+    return boite;
+  }
+  VueNeufs.prototype.rendreLignes2 = function (lignes) {
+    var self = this, d = this.donnees, marquable = peutMarquer(), n = this.nLignes2 || 150;
+    this.elTable.appendChild(this.bascule2());
+    if (!lignes.length) {
+      var caches = this.filtreesSans();
+      this.elTable.appendChild(h('div.neufs-vide', [h('div', { text: this.messageOrigineVide() || 'Aucun véhicule neuf ne correspond.' }), caches.length ? h('p', [h('button.btn', { type: 'button', text: 'Voir les ' + caches.length + ' hors du filtre', onclick: function () { self.flotte = 'tout'; self.marque = ''; self.rendre(); } })]) : null]));
+      return;
+    }
+    var boite = h('div.nf2-liste');
+    lignes.slice(0, n).forEach(function (v) {
+      var cat = couleurRangee(v), absent = self.absentDms(v), mq = marquageDe(v), km = kmDe(v), pd = pdsfDe(v), st = statutDms(v);
+      var venteDe = AMX.ventes && AMX.ventes.parVin ? AMX.ventes.parVin(v.vin) : null, dispo = estDisponible(v), ci = categorieIndispo(v);
+      var vendable = v.enStock && !/vendu|echange|livre|sorti/.test(String(v.indisponible || ''));
+      var rb = AMX.rabaisD2c ? AMX.rabaisD2c.de(v.vin) : null, tt = rb ? AMX.rabaisD2c.totaux(rb).total : 0;
+      var etat = !v.enStock ? 'Sorti le ' + AMX.fmtDateCourte(v.sortiLe) : (dispo ? (cat === 'punch' ? 'Disponible · punché' : 'Disponible') : ((MARQUES[ci] || [])[0] || 'Pas disponible'));
+      var ou = [/TRANSIT/.test(String(v.statutLibelle || '').toUpperCase()) ? 'En route' : '', emplacementTexte(v.emplacement)].filter(Boolean).filter(function (x, i, l) { return l.indexOf(x) === i && x !== 'Stock'; })[0] || '';
+      var copier = h('button', { type: 'button', text: String(v.vin || '').slice(-8), title: v.vin + ' — copier', onclick: function (e) { e.stopPropagation(); AMX.copier(v.vin); } });
+      var infos = [v.stock ? '#' + v.stock : '', v.couleur, AMX.fmtNombre(km.km) + ' km'].filter(Boolean).join(' · ');
+      var gestes = [
+        AMX.ventes && vendable && !venteDe && AMX.ventes.peutDeclarer() ? h('button.btn.petit.primaire', { type: 'button', text: 'Vente', title: 'Déclarer la vente', onclick: function (e) { e.stopPropagation(); AMX.ventes.declarer({ compagnie: v.compagnie, type: 'neuf', vin: v.vin, stock: v.stock, annee: v.annee, marque: v.marque, modele: v.modele, version: v.version, coutant: v.coutFacture, source: 'Inventaire › Neufs', resterIci: true }); } }) : null,
+        marquable && v.enStock ? h('button.btn.petit', { type: 'button', text: mq ? 'Modifier' : 'Marquer', title: 'Vendu, échangé, démo, livré, pré-enregistré…', onclick: function (e) { e.stopPropagation(); self.marquer(v); } }) : null].filter(Boolean);
+      var ligne = h('div.nf2-ligne' + (v.enStock ? '' : '.sorti') + (absent ? '.c-absent' : (cat ? '.c-' + cat : '')), { role: 'button', tabindex: '0', 'data-vin': v.vin, onclick: function () { self.ouvrir(v); }, onkeydown: function (e) { if (e.target === ligne && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); self.ouvrir(v); } } }, [
+        photoNeuf(v),
+        h('div.nf2-nom-bloc', [h('div.nf2-nom', { text: nomVehicule(v) + (v.version && nomVehicule(v).indexOf(v.version) < 0 ? ' ' + v.version : '') }), h('div.nf2-sous', [infos + ' · ', copier, estFlotte(v) ? ' · Flotte' : '', !self.compagnie ? ' · ' + nomCie(v.compagnie) : ''])]),
+        h('div.nf2-etat', [h('span', { text: etat }), ou ? h('small', { text: ou }) : null, absent ? h('small.absent', { text: 'Absent du DMS' }) : null,
+          venteDe ? h('small', [h('a', { text: 'Vente ' + venteDe.id, onclick: function (e) { e.stopPropagation(); AMX.aller('ventes', 'liste', { id: venteDe.id }); } })]) : null,
+          mq && (mq.vendeur || mq.localisation) ? h('small', { text: [mq.vendeur, mq.localisation].filter(Boolean).join(' · ') }) : null]),
+        h('div.nf2-num.prix' + (pd.total ? '' : '.sans'), [pd.total ? AMX.fmtArgent(pd.total) : '—', h('small', { text: tt ? 'rabais −' + AMX.fmtArgent(tt) : 'PDSF' })]),
+        h('div.nf2-num.jours' + ((v.jours || 0) > 90 ? '.rouge' : ''), { title: v.recuLe ? 'Reçu le ' + AMX.fmtDate(v.recuLe) : '' }, [v.jours === null || v.jours === undefined ? '—' : String(v.jours), h('small', { text: 'jours' })]),
+        h('div.nf2-gestes', gestes)]);
+      void st;
+      if (d.gererExclus && AMX.glisserPourRetirer) AMX.glisserPourRetirer(ligne, { texte: 'Retirer du suivi', bouton: false, action: function () { self.exclure(v); } });
+      boite.appendChild(ligne);
+    });
+    this.elTable.appendChild(boite);
+    if (lignes.length > n) this.elTable.appendChild(h('p', { style: { textAlign: 'center' } }, [h('button.btn', { type: 'button', text: 'Voir les ' + (lignes.length - n) + ' autres', onclick: function () { self.nLignes2 = 5000; self.rendreTable(); } })]));
+  };
   VueNeufs.prototype.rendreTable = function () {
     var self = this, d = this.donnees;
     AMX.vider(this.elTable);
@@ -2045,7 +2177,7 @@
     };
     lignes.sort(function (a, b) { var x = valeur(a), y = valeur(b); var r = typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), 'fr'); return tri.desc ? -r : r; });
     this.elCompte.textContent = lignes.length + ' véhicule' + (lignes.length > 1 ? 's' : '');
-    if (AMX.ui2 && AMX.ui2()) { this.rendreCartes(lignes.filter(function (v) { return v.enStock; }), true); this.rendrePortee(lignes); }
+    if (AMX.ui2 && AMX.ui2()) { this.absents = this.calculerAbsentsDms(); this.rendreTuiles2(); this.rendrePortee(lignes); if (!AMX.memo.lire('neufs_detail', false)) { this.rendreLignes2(lignes); return; } this.elTable.appendChild(this.bascule2()); }
     var th = function (cle, texte, num) {
       var el = h('th.tri' + (num ? '.num' : '') + (tri.cle === cle ? '.actif' : ''), { text: texte + (tri.cle === cle ? (tri.desc ? ' ↓' : ' ↑') : '') });
       el.addEventListener('click', function () { if (tri.cle === cle) tri.desc = !tri.desc; else { tri.cle = cle; tri.desc = cle === 'jours' || cle === 'cout' || cle === 'detention'; } AMX.memo.ecrire('neufs_tri', tri); self.rendreTable(); });

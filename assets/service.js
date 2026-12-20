@@ -273,6 +273,7 @@
     // Achats eBlock : puce « eBlock · n dommages » sur les lignes, fiche dans le dossier (même cache que Fiches eBlock).
     this.surEblock = function () { if (!self.detruit) self.rendre(); };
     if (AMX.eblock) { AMX.eblock.charger().then(this.surEblock).catch(function () {}); document.addEventListener('amx:eblock', this.surEblock); }
+    if (AMX.ui2() && AMX.photosD2c) AMX.photosD2c.charger().then(this.surEblock).catch(function () {});
     if (AMX.openlane) { AMX.openlane.charger().then(this.surEblock).catch(function () {}); document.addEventListener('amx:openlane', this.surEblock); }
     // Rafraîchissement périodique : sans frais=1 (le cache serveur suffit, il est vidé à chaque écriture).
     this.minuterie = setInterval(function () { if (!document.hidden && !self.ecritures) { self.charger(); AMX.demandes.charger(true).catch(function () {}); } }, 120000);

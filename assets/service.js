@@ -378,54 +378,51 @@
     this.elCies = h('div');
     this.elRechercheUi2 = h('input.saisie', { type: 'search', placeholder: 'NIV, modèle, # stock, BT — tous les suivis', value: this.filtres.recherche, 'aria-label': 'Chercher dans le suivi service',
       oninput: AMX.debounce(function (e) { self.filtres.recherche = e.target.value; self.construireFiltresUi2(); self.rendre(); }, 140) });
+    cssSv2();
+    this.elAFaire = h('div.sv2-afaire');
     var menu = AMX.menuActions([
       { texte: 'Rafraîchir', icone: I.rafraichir, action: function () { self.charger(true); } },
       { texte: 'Exporter Excel', icone: I.telecharger, action: function () { self.exporter(); } },
       AMX.estAdmin() ? { texte: 'Cibles (jours par étape)', icone: I.outils, action: function () { self.modaleCibles(); } } : null,
       AMX.estAdmin() ? { texte: 'Recopier dans les feuilles des concessions', icone: I.externe, action: function () { self.miroir(); } } : null
     ]);
-    this.conteneur.appendChild(h('div.page.inv2', [
-      h('div.entete-page.inv2-tete', [
+    this.conteneur.appendChild(h('div.page.inv2.sv2', [
+      h('div.entete-page.sv2-tete', [
         h('div.inv2-titre', [h('h1', 'Suivi service'), h('p#svc-etat.inv2-etat', { text: 'Chargement…' })]),
         h('div.actions', [menu])
       ]),
-      /* v138 : filtres → « Chiffres et liste » → chiffres (calculés sur la liste filtrée) → liste */
-      this.elRail, this.elPortee, this.elKpis, this.elAgencement
+      /* v680 (20 déc.) : même disposition qu'Occasion — grosses tuiles qui filtrent, « À régler », une rangée, grosses lignes */
+      this.elKpis, this.elAFaire, this.elRail, this.elPortee, this.elAgencement
     ]));
     this.construireFiltresUi2();
     var moi = this;
     this.surProfil = function () { if (!moi.detruit) { moi.filtres.compagnie = AMX.compagnieChoisie('service'); moi.construireRail(); moi.rendre(); } };
     document.addEventListener('amx:profil', this.surProfil);
   };
+  /* v680 : une rangée — recherche · étape · tri · Sélectionner (le nombre d'une étape = ce qu'on verra en la choisissant). */
   Suivi.prototype.construireFiltresUi2 = function () {
-    var self = this, f = this.filtres, etapes = AMX.service.etapes(), cibles = AMX.service.cibles();
+    var self = this, f = this.filtres, cherche = !!(f.recherche && f.recherche.trim());
     if (!this.elRechWrap || this.elRechWrap.parentNode !== this.elRail) {
       AMX.vider(this.elRail);
       this.elRechWrap = h('div.recherche.inv2-recherche', [h('span', { html: I.recherche }), this.elRechercheUi2]);
-      this.elPastillesUi2 = h('div.inv2-statuts', { role: 'group', 'aria-label': 'Étape courante' });
+      this.elPastillesUi2 = h('div.sv2-choix');
       this.elRail.appendChild(this.elRechWrap); this.elRail.appendChild(this.elPastillesUi2);
+      if (this.sel) this.elRail.appendChild(this.sel.bouton);
     }
-    var pastilles = AMX.vider(this.elPastillesUi2);
-    var cherche = !!(f.recherche && f.recherche.trim());
-    var pastille = function (texte, n, actif, couleur, clic, titre) {
-      var b = h('button.inv2-pastille' + (actif ? '.actif' : ''), { type: 'button', 'aria-pressed': actif ? 'true' : 'false', title: titre || null }, [couleur ? h('i', { style: { background: 'var(--' + couleur + ')' } }) : null, h('span', { text: texte }), n === null ? null : h('b', { text: String(n) })]);
-      b.addEventListener('click', function () { clic(); f.recherche = ''; self.elRechercheUi2.value = ''; self.construireFiltresUi2(); self.rendre(); });
-      return b;
-    };
-    if (this.onglet === 'termines') { pastilles.appendChild(h('span.doux', { text: 'Suivis terminés des 90 derniers jours — cherchez un NIV, un modèle ou un # stock.' })); return; }
-    // v138 : le nombre d'une pastille = ce qu'on verra en la choisissant (les autres filtres appliqués).
-    var enCours = this.filtrer('etapes').filter(function (s) { return s.statut === 'encours'; });
-    pastilles.appendChild(pastille('Toutes les étapes', enCours.length, !cherche && !f.etapes, '', function () { f.etapes = null; }));
-    etapes.forEach(function (e) {
-      if (e.id === 'arrivee') return;
-      var n = enCours.filter(function (s) { return s.etapeCourante === e.id; }).length;
-      if (!n) return;
-      var actif = !cherche && f.etapes && f.etapes.length === 1 && f.etapes[0] === e.id;
-      var cible = (cibles.etapes || {})[e.id];
-      pastilles.appendChild(pastille(e.court || e.libelle, n, actif, e.porte ? 'ambre' : 'bleu', function () { f.etapes = actif ? null : [e.id]; }, e.libelle + (cible ? ' — cible ' + cible + ' j' : '')));
-    });
-    var nRetard = this.filtrer('retard').filter(function (s) { return s.statut === 'encours' && s.enRetard; }).length;
-    pastilles.appendChild(pastille('En retard', nRetard, !cherche && f.retard, 'rouge', function () { f.retard = !f.retard; }, 'Cible : ' + cibles.total + ' j de l\'arrivée à « Prêt à vendre »'));
+    var choix = AMX.vider(this.elPastillesUi2);
+    if (this.onglet !== 'termines') {
+      var enCours = this.filtrer('etapes').filter(function (s) { return s.statut === 'encours'; });
+      var sel = h('select.saisie', { 'aria-label': 'Étape', onchange: function (e) { f.etapes = e.target.value ? [e.target.value] : null; f.recherche = ''; self.elRechercheUi2.value = ''; self.rendre(); } });
+      sel.appendChild(h('option', { value: '', text: 'Toutes les étapes' }));
+      AMX.service.etapes().forEach(function (e) {
+        var n = enCours.filter(function (s) { return s.etapeCourante === e.id; }).length, ici = !cherche && f.etapes && f.etapes.indexOf(e.id) >= 0;
+        if (n || ici) sel.appendChild(h('option', { value: e.id, selected: !!ici, text: e.libelle + ' (' + n + ')' }));
+      });
+      choix.appendChild(sel);
+    }
+    var tri = h('select.saisie', { 'aria-label': 'Trier', onchange: function (e) { self.tri = e.target.value; AMX.memo.ecrire('svc_tri', self.tri); self.rendre(); } });
+    [['jours', 'Les plus longs d\'abord'], ['etape', 'Par étape'], ['maj', 'Derniers changements'], ['modele', 'Modèle'], ['stock', '# stock']].forEach(function (o) { tri.appendChild(h('option', { value: o[0], selected: self.tri === o[0], text: o[1] })); });
+    choix.appendChild(tri);
   };
 
   /* ------------------------------- Données -------------------------------- */
@@ -608,12 +605,27 @@
       var sansRetard = this.filtrer('retard').filter(function (s) { return s.statut === 'encours' && s.enRetard; }).length;
       var sansDem = this.filtrer('demandes'), etatDem = function (s) { return AMX.demandes.etat(s.vin); };
       var att = sansDem.filter(function (s) { var e = etatDem(s); return e === 'envoyee' || e === 'retournee'; }).length, ret = sansDem.filter(function (s) { return etatDem(s) === 'retournee'; }).length;
-      var titreListe = (f.recherche && f.recherche.trim()) ? 'Trouvés' : ({ encours: 'En reconditionnement', autoriser: 'À la direction', termines: 'Terminés (90 j)' }[this.onglet] || 'Véhicules');
-      this.elKpis.appendChild(kpi(String(liste.length), titreListe, { classe: 'neutre.inv2-fixe', sous: joursMoy === null ? '' : 'en moyenne ' + joursMoy + ' j depuis l\'arrivée' }));
-      this.elKpis.appendChild(kpi(sansRetard, 'En retard', { classe: sansRetard ? 'alerte' : '', sous: 'cible ' + cibles.total + ' j', actif: f.retard, onclick: function () { f.retard = !f.retard; if (self.onglet !== 'encours') { AMX.aller('service', 'encours'); return; } self.construireRail(); self.rendre(); } }));
-      if (AMX.demandes.enCache()) this.elKpis.appendChild(kpi(att, 'Demandes au service', { classe: att ? 'attention' : 'neutre', sous: ret ? ret + ' retournée' + (ret > 1 ? 's' : '') + ' avec une question' : 'en attente d\'un n° de BT', actif: !!f.demandes, onclick: function () { f.demandes = !f.demandes; if (self.onglet !== 'encours') { AMX.aller('service', 'encours'); return; } self.construireRail(); self.rendre(); } }));
-      if (this.onglet !== 'autoriser') this.elKpis.appendChild(kpi(aAutoriser, 'Direction →', { classe: aAutoriser ? 'attention' : 'neutre', sous: 'à vérifier / autoriser', titre: 'Ouvrir l\'onglet Direction', onclick: function () { AMX.aller('service', 'autoriser'); } }));
-      this.elKpis.appendChild(kpi(auDetail, 'Au détail →', { classe: 'neutre', sous: prets.length + ' prêt' + (prets.length > 1 ? 's' : '') + ' en 30 j' + (moy === null ? '' : ' · ' + moy + ' j en moyenne'), titre: 'Ouvrir le registre Detail', onclick: function () { AMX.aller('inventaire', 'detail'); } }));
+      var tuile = function (n, texte, sous, ton, actif, clic) {
+        return h('button.sv2-tuile' + (ton ? '.' + ton : '') + (actif ? '.actif' : ''), { type: 'button', 'aria-pressed': actif ? 'true' : 'false', onclick: function () { f.recherche = ''; if (self.elRechercheUi2) self.elRechercheUi2.value = ''; clic(); } }, [h('b', { text: String(n) }), h('span', { text: texte }), sous ? h('small', { text: sous }) : null]);
+      };
+      var vers = function (o) { if (self.onglet !== o) { AMX.aller('service', o); return; } self.rendre(); };
+      var chercheKpi = !!(f.recherche && f.recherche.trim()), sansFiltre = !chercheKpi && !f.etapes && !f.retard && !f.demandes;
+      if (this.onglet === 'termines') {
+        this.elKpis.appendChild(tuile(prets.length, 'Prêts à vendre', 'en 30 jours', '', false, function () { self.rendre(); }));
+        this.elKpis.appendChild(tuile(moy === null ? '—' : String(moy).replace('.', ',') + ' j', 'Temps moyen', 'cible ' + cibles.total + ' j', moy !== null && moy > cibles.total ? 'rouge' : '', false, function () { self.rendre(); }));
+        this.elKpis.appendChild(tuile(refuses, 'Refusés au détail', 'en 30 jours', '', false, function () { self.rendre(); }));
+        this.elKpis.appendChild(tuile(enCours.length, 'En préparation', 'voir la liste', '', false, function () { vers('encours'); }));
+      } else {
+        this.elKpis.appendChild(tuile(chercheKpi ? liste.length : this.filtrer('retard').filter(function (s) { return s.statut === 'encours'; }).length, chercheKpi ? 'Trouvés' : (this.onglet === 'autoriser' ? 'À la direction' : 'En préparation'), joursMoy === null ? '' : 'en moyenne ' + String(joursMoy).replace('.', ',') + ' j', '', sansFiltre, function () { f.etapes = null; f.retard = false; f.demandes = false; self.rendre(); }));
+        this.elKpis.appendChild(tuile(sansRetard, 'En retard', 'plus de ' + cibles.total + ' j', sansRetard ? 'rouge' : '', !!f.retard && !chercheKpi, function () { f.retard = !f.retard; self.rendre(); }));
+        if (this.onglet !== 'autoriser') this.elKpis.appendChild(tuile(aAutoriser, 'À la direction', 'à vérifier ou autoriser', aAutoriser ? 'ambre' : '', false, function () { vers('autoriser'); }));
+        if (AMX.demandes.enCache()) this.elKpis.appendChild(tuile(att, 'Au service', 'en attente d\'un bon de travail', att ? 'ambre' : '', !!f.demandes && !chercheKpi, function () { f.demandes = !f.demandes; self.rendre(); }));
+      }
+      AMX.vider(this.elAFaire);
+      var regler = [];
+      if (ret && this.onglet !== 'termines') regler.push([ret + (ret > 1 ? ' demandes revenues avec une question' : ' demande revenue avec une question'), function () { f.retard = false; f.etapes = null; f.demandes = true; vers('encours'); }]);
+      if (prets.length && this.onglet !== 'termines') regler.push([prets.length + (prets.length > 1 ? ' prêts à vendre' : ' prêt à vendre') + ' en 30 jours', function () { vers('termines'); }]);
+      if (regler.length) { this.elAFaire.appendChild(h('span', { text: 'À voir' })); regler.forEach(function (r) { self.elAFaire.appendChild(h('button', { type: 'button', text: r[0], onclick: r[1] })); }); }
       this.rendrePorteeUi2(liste);
       return;
     }
@@ -648,11 +660,11 @@
   Suivi.prototype.rendreOutils = function (liste) {
     var self = this, f = this.filtres;
     AMX.vider(this.elOutils);
+    if (this.ui2) { this.elOutils.style.display = 'none'; return; }   /* v680 : tri et « Sélectionner » dans la rangée de la recherche */
     var sel = h('select.saisie', { onchange: function (e) { self.tri = e.target.value; AMX.memo.ecrire('svc_tri', self.tri); self.rendre(); } });
     [['jours', 'Jours depuis l\'arrivée'], ['etape', 'Étape'], ['maj', 'Dernière mise à jour'], ['modele', 'Modèle'], ['stock', '# stock']].forEach(function (o) { sel.appendChild(h('option', { value: o[0], selected: self.tri === o[0], text: 'Tri : ' + o[1] })); });
     /* 27 oct. (Maxime : « le bouton Sélectionner devrait être juste en haut des stocks et de la case à cocher ») : au-dessus de la liste, à gauche. */
     if (this.sel) this.elOutils.appendChild(this.sel.bouton);
-    if (this.ui2) { this.elOutils.appendChild(h('span.espace')); this.elOutils.appendChild(sel); return; }   /* v138 : nombre et filtres dans « Chiffres et liste » */
     this.elOutils.appendChild(h('span.compte', [h('b', { text: liste.length }), ' véhicule' + (liste.length > 1 ? 's' : '')]));
     var puces = [];
     if (f.retard) puces.push(['En retard', function () { f.retard = false; }]);
@@ -688,7 +700,61 @@
     if (!echangeSuivi(s)) return null;
     return h('span.puce.prov-echange', { text: 'Échange', title: 'Repris en échange : pas de vérification à la livraison' });
   }
+  /* v680 : grosse ligne — photo, véhicule, avancement (la barre et l'étape en clair), jours ; carte au téléphone. */
+  Suivi.prototype.ligneUi2 = function (s) {
+    var self = this, etapes = AMX.service.etapes(), st = STATUTS[s.statut] || STATUTS.encours, cour = etapeDef(s.etapeCourante, etapes), enCours = s.statut === 'encours';
+    var ongletDe = !enCours ? 'termines' : (attendDirecteur(s) ? 'autoriser' : 'encours');
+    var ailleurs = (this.filtres.recherche && ongletDe !== this.onglet && !(this.onglet === 'encours' && ongletDe === 'autoriser')) ? { termines: 'Terminé', autoriser: 'À la direction', encours: 'En cours' }[ongletDe] : '';
+    var im = AMX.photosD2c ? AMX.photosD2c.image(s.vin) : null, logo = AMX.logoMarque(marque(s));
+    var photo = h('div.vignette', [logo]);
+    if (im && im.url) { var i = h('img.sv2-photo', { src: im.url, alt: '', loading: 'lazy', onload: function () { if (i.naturalWidth > 1) photo.classList.add('a-photo'); } }); photo.appendChild(i); }
+    var long = enCours && s.cibleEtape && s.joursEtape > s.cibleEtape;
+    var depuis = enCours && s.joursEtape !== null && s.joursEtape !== undefined ? ' · depuis ' + s.joursEtape + ' j' + (s.cibleEtape ? ' (cible ' + s.cibleEtape + ')' : '') : '';
+    var sous = [s.stock ? '#' + s.stock : '', echangeSuivi(s) ? 'Échange' : '', this.filtres.compagnie ? '' : (AMX.COMPAGNIES_TOUTES[s.compagnie] || s.compagnie || '')].filter(Boolean).join(' · ');
+    var demande = AMX.demandePuce(s.vin) || (s.btNo ? h('span.sv2-bt', { text: 'Bon de travail ' + s.btNo }) : null);
+    var jours = s.joursTotal === null || s.joursTotal === undefined ? '—' : s.joursTotal + ' j';
+    var el = h('div.ligne.svc' + (this.selection && String(s.vin).toUpperCase() === String(this.selection).toUpperCase() ? '.actif' : ''), { dataset: { vin: s.vin } }, [
+      photo,
+      h('div.o-v', [h('div.titre', { text: s.modele || '(modèle à préciser)' }),
+        h('div.o-s', [h('span', { text: sous }), h('button.o-niv', { type: 'button', title: 'Copier le NIV ' + s.vin, text: String(s.vin || '').slice(-8), onclick: function (e) { e.stopPropagation(); AMX.copier(s.vin, 'NIV copié'); } })]),
+        demande || ailleurs ? h('div.o-a', [ailleurs ? h('span.sv2-ail', { text: ailleurs }) : null, demande]) : null]),
+      h('div.sv2-av', [parcours(s, { compact: true }), h('div.sv2-et' + (long ? '.rouge' : (enCours && s.etapeCourante === 'autorisation' ? '.ambre' : '')), [h('b', { text: enCours ? (cour ? cour.libelle : '—') : st.libelle }), h('span', { text: depuis })])]),
+      h('div.o-n.o-j' + (s.enRetard ? '.rouge' : ''), { text: jours, title: 'Depuis l\'arrivée' }),
+      h('button.plus', { 'aria-label': 'Ouvrir la fiche', type: 'button', title: 'Ouvrir', html: I.chevron })
+    ]);
+    el.addEventListener('click', function () { self.selectionner(s.vin); });
+    if (AMX.perm('supprimer') && AMX.glisserPourRetirer) {
+      var g = AMX.glisserPourRetirer(el, { texte: 'Supprimer', titre: 'Supprimer du registre Detail (au doigt : glisser la ligne vers la gauche)', icone: I.corbeille, action: function () { AMX.inventaire.supprimer([s.vin], { feuille: 'DETAIL' }); } });
+      if (g.bouton) el.appendChild(AMX.finLigne(el.lastChild, g.bouton));
+    }
+    return el;
+  };
+  function cssSv2() {
+    if (document.getElementById('css-sv2')) return;
+    var L = 'html.ui2 .sv2 .liste>.ligne';
+    document.head.appendChild(h('style#css-sv2', { text: [
+      '.sv2 .sv2-tete{margin-bottom:14px;align-items:center}.sv2 .sv2-tete h1{font-size:30px;line-height:1.15;margin:0}',
+      'html.ui2 .sv2 .kpis.inv2-resume{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin:0 0 14px;background:none;border:0;box-shadow:none;padding:0}',
+      '.sv2-tuile{display:block;text-align:left;background:#fff;border:2px solid transparent;border-radius:16px;padding:16px 20px;font:inherit;color:#141A1F;cursor:pointer}.sv2-tuile:hover{border-color:#D5DBE1}.sv2-tuile.actif,.sv2-tuile.actif:hover{border-color:#008840}',
+      '.sv2-tuile b{display:block;font-size:34px;line-height:1.1;font-weight:700}.sv2-tuile span{display:block;font-size:15px;font-weight:600;color:#141A1F}.sv2-tuile small{display:block;font-size:14px;color:#4B5563}.sv2-tuile.rouge b{color:#B42318}.sv2-tuile.ambre b{color:#955F10}',
+      '.sv2-afaire{display:flex;flex-wrap:wrap;gap:6px 20px;align-items:center;font-size:15px;margin:0 2px 14px}.sv2-afaire:empty{display:none}.sv2-afaire>span{font-weight:700}.sv2-afaire button{border:0;background:none;padding:4px 0;font:inherit;font-weight:600;color:#955F10;text-decoration:underline;text-underline-offset:3px;cursor:pointer}',
+      'html.ui2 .sv2 .inv2-filtres{display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:none;border:0;box-shadow:none;padding:0;margin:0 0 12px}',
+      'html.ui2 .sv2 .inv2-recherche{flex:1 1 280px;max-width:none;margin:0}html.ui2 .sv2 .inv2-recherche input{height:46px;font-size:16px;border-radius:12px;background:#fff}',
+      '.sv2-choix{display:flex;gap:10px}.sv2-choix select.saisie,html.ui2 .sv2 .inv2-filtres>.btn{height:46px;font-size:15px;border-radius:12px;background-color:#fff;width:auto;max-width:250px}',
+      'html.ui2 .sv2 .liste{background:#fff;border-radius:16px;border:0;overflow:hidden}',
+      L + '{display:grid;grid-template-columns:84px minmax(0,1fr) minmax(260px,36%) 70px 30px;gap:0 18px;align-items:center;padding:12px 16px;min-height:78px;border:0;border-bottom:1px solid #EDF0F3;border-radius:0;margin:0;box-shadow:none;background:#fff;cursor:pointer}',
+      L + '::after{display:none}' + L + ':last-child{border-bottom:0}' + L + ':hover{background:#F7F9FA}',
+      '.sv2 .ligne .vignette{width:84px;height:60px;border-radius:10px;overflow:hidden;background:#F4F6F8;display:flex;align-items:center;justify-content:center;position:relative}.sv2 .vignette .logo-marque img{width:30px;height:30px;object-fit:contain}.sv2 .vignette img.sv2-photo{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0}.sv2 .vignette.a-photo img.sv2-photo{opacity:1}',
+      '.sv2 .o-v{min-width:0}.sv2 .ligne .titre{font-size:16px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}.sv2 .o-s{font-size:14px;color:#4B5563;display:flex;gap:10px;align-items:baseline;flex-wrap:wrap;margin-top:2px}.sv2 .o-niv{border:0;background:none;padding:0;font:13px ui-monospace,Menlo,monospace;color:#5F6978;cursor:copy}.sv2 .o-niv:hover{text-decoration:underline}',
+      '.sv2 .o-a{display:flex;gap:4px 14px;flex-wrap:wrap;margin-top:4px;font-size:14px}.sv2 .o-a .puce{font-size:13px}.sv2-bt{color:#1A64BF;font-weight:600}.sv2-ail{color:#955F10;font-weight:600}',
+      '.sv2 .sv2-av .svc-parcours{gap:4px}.sv2 .sv2-et{font-size:15px;margin-top:7px;color:#4B5563;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.sv2 .sv2-et b{color:#141A1F;font-weight:600}.sv2 .sv2-et.rouge span{color:#B42318;font-weight:600}.sv2 .sv2-et.ambre b{color:#955F10}',
+      '.sv2 .o-n{text-align:right;font-size:18px;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}.sv2 .o-n.rouge{color:#B42318}',
+      '@media(max-width:760px){html.ui2 .sv2 .kpis.inv2-resume{grid-template-columns:1fr 1fr;gap:10px}.sv2-tuile{padding:12px 14px}.sv2-tuile b{font-size:28px}html.ui2 .sv2 .inv2-filtres>.sv2-choix{flex:1 1 100%;min-width:0}html.ui2 .sv2 .sv2-choix select.saisie{flex:1 1 0;min-width:0;width:0;text-overflow:ellipsis}.sv2 .sv2-tete{flex-direction:row;flex-wrap:nowrap}.sv2 .sv2-tete h1{font-size:26px}.sv2 .sv2-tete>:first-child{flex:1 1 auto}.sv2-afaire{gap:2px 16px}',
+      L + '{grid-template-columns:84px minmax(0,1fr) auto;gap:10px 12px;padding:14px 12px}.sv2 .ligne .titre{white-space:normal}.sv2 .ligne .o-n{grid-column:3;grid-row:1;align-self:start}.sv2 .ligne .sv2-av{grid-column:1/-1;grid-row:2}.sv2 .o-niv{display:none}.sv2 .ligne>.plus,.sv2 .ligne>.ligne-fin{display:none!important}}'
+    ].join('') }));
+  }
   Suivi.prototype.ligne = function (s) {
+    if (this.ui2) return this.ligneUi2(s);
     var self = this, etapes = AMX.service.etapes();
     var st = STATUTS[s.statut] || STATUTS.encours;
     var cour = etapeDef(s.etapeCourante, etapes);

@@ -15,7 +15,11 @@
   var h = AMX.h, esc = AMX.esc, I = AMX.icones;
 
   /* 26 oct. : « auto » = achats entrés automatiquement (AchatsAuto.gs), pas encore confirmés — en violet. */
-  function alerteValide(a) { return a === 'retard' || a === 'retardAchat' || a === 'auto'; }
+  function alerteValide(a) { return a === 'retard' || a === 'retardAchat' || a === 'auto' || a === 'vieux60' || a === 'sansPhoto'; }
+  /* 20 déc. : âge en stock et « en stock sans photo » (Detail), pour les tuiles et la liste. */
+  function ageDe(v) { var j = AMX.joursDepuis(v.dateAjout); return j === null || j === undefined || isNaN(j) || j < 0 ? null : j; }
+  function estVieux60(v) { var j = ageDe(v); return j !== null && j > 60; }
+  function estSansPhoto(v) { var n = AMX.photosD2c ? AMX.photosD2c.nb(v.vin) : null; return v.statut === 'stock' && (n !== null && n !== undefined ? n === 0 : !v.hasPhotos); }
   function estAuto(v) { return !!(AMX.achatsAuto && v && AMX.achatsAuto.entree(v.vin)); }
   var FEUILLES = {
     us:     { feuille: 'US',     titre: 'É.-U.',  statuts: ['achete', 'transitqc', 'stock', 'transit', 'manheimpa', 'arrive', 'comptabilise'], importateur: true,  suivant: { achete: 'transitqc', transitqc: 'stock', stock: 'transit', transit: 'arrive', arrive: 'comptabilise' }, transferts: ['DETAIL', 'CAN'] },
@@ -787,12 +791,14 @@
     this.elPortee = h('div.portee-chiffres');
     this.elListe = h('div');
     this.creerSelection();
+    cssOcc2();
     this.elPanneau = h('aside.panneau');
     this.elOutils = h('div.outils-liste');
     this.elAgencement = h('div.agencement.sans-rail', [h('div.colonne-liste', [this.elOutils, this.elListe]), this.elPanneau]);
     this.elCies = h('div');
-    this.elRegistres = h('div.segment.choix-registre', { 'aria-label': 'Registre' });
-    this.elRechercheUi2 = h('input.saisie', { type: 'search', placeholder: 'NIV, modèle, # stock — tous statuts, tous registres', value: this.filtres.recherche, 'aria-label': 'Chercher dans les occasions',
+    this.elRegistres = h('div.occ2-onglets', { 'aria-label': 'Registre' });
+    this.elAFaire = h('div.occ2-afaire');
+    this.elRechercheUi2 = h('input.saisie', { type: 'search', placeholder: 'Chercher : # stock, NIV, modèle', value: this.filtres.recherche, 'aria-label': 'Chercher dans les occasions',
       oninput: AMX.debounce(function (e) { self.filtres.recherche = e.target.value; self.filtres.alerte = ''; if (self.selection) self.selectionner(''); self.construireFiltresUi2(); self.rendre(); }, 140) });   /* 3 déc. (SA7BF0954CA) : une nouvelle recherche ferme la fiche ouverte — plus besoin de rafraîchir */
     var menu = AMX.menuActions([
       { texte: 'Rafraîchir', icone: I.rafraichir, action: function () { self.charger(true); } },
@@ -804,14 +810,21 @@
       (AMX.achatsAuto && AMX.achatsAuto.peutLire()) ? { texte: 'Lire les achats OPENLANE', icone: I.rafraichir, action: function () { AMX.achatsAuto.lireOpenlane(AMX.compagnieChoisie('inventaire') || '').then(function () { self.charger(true); }).catch(function () {}); } } : null,
       (AMX.achatsAuto && AMX.achatsAuto.contrats && AMX.achatsAuto.peutLire()) ? { texte: 'Contrats d\'achat reçus (courriel)', icone: I.courriel, action: function () { self.ouvrirContrats(); } } : null
     ].filter(Boolean));
-    this.conteneur.appendChild(h('div.page.inv2', [
-      h('div.entete-page.inv2-tete', [
-        h('div.inv2-titre', [h('h1', 'Occasion'), this.elRegistres, h('p#inv-etat.inv2-etat', { text: 'Chargement…' })]),
+    this.conteneur.appendChild(h('div.page.inv2.occ2', [
+      h('div.entete-page.occ2-tete', [
+        h('div', [h('h1', 'Occasion'), h('p#inv-etat.inv2-etat', { text: 'Chargement…' })]),
         h('div.actions', [menu, AMX.perm('ajouterVehicule') ? h('button.btn.primaire', { html: I.plus + '<span>Ajouter</span>', onclick: function () { self.modaleLot('ajout'); } }) : null])
       ]),
-      /* v138 (Maxime : « la recherche et les onglets avant les carrés ; les chiffres doivent représenter ce qu'on a choisi ») */
-      this.elRail, this.elPortee, this.elKpis, this.elAgencement
+      this.elRegistres, this.elKpis, this.elAFaire, this.elRail, this.elPortee, this.elAgencement
     ]));
+    // Prix affiché et % du marché (registre Detail) : la même lecture que l'Analyse occasion.
+    if (this.cfg.feuille === 'DETAIL' && AMX.occMarche) {
+      this.surMarche = function () { if (self.detruit) { document.removeEventListener('amx:occmarche', self.surMarche); return; } self.marche = null; self.rendre(); };
+      document.addEventListener('amx:occmarche', this.surMarche);
+      var pret = function () { self.surMarche(); };
+      if (AMX.occMarche.copie) AMX.occMarche.copie().then(pret, function () {});
+      AMX.occMarche.charger().then(pret, function () {});
+    }
     this.rendreRegistres();
     this.construireFiltresUi2();
     this.surProfil = function () { if (!self.detruit) { self.filtres.compagnie = AMX.compagnieChoisie('inventaire'); self.construireRail(); self.rendre(); } };
@@ -824,29 +837,27 @@
     if (!this.elRechWrap || this.elRechWrap.parentNode !== this.elRail) {
       AMX.vider(this.elRail);
       this.elRechWrap = h('div.recherche.inv2-recherche', [h('span', { html: I.recherche }), this.elRechercheUi2]);
-      this.elPastillesUi2 = h('div.inv2-statuts', { role: 'group', 'aria-label': 'Statut' });
+      this.elPastillesUi2 = h('div.occ2-choix');
       this.elPlusUi2 = h('div.inv2-plus-env');
       this.elRail.appendChild(this.elRechWrap); this.elRail.appendChild(this.elPastillesUi2); this.elRail.appendChild(this.elPlusUi2);
+      if (this.sel) this.elRail.appendChild(this.sel.bouton);
     }
     // v138 : le nombre d'une pastille = ce qu'on verra en la choisissant (alerte et filtres secondaires appliqués) ;
     // l'alerte (« Registre 10 j+ », « Achat 7 j+ ») se combine avec le statut.
     var base = this.filtrer('statut');
     var actifs = cfg.statuts.filter(function (s) { return s !== 'arrive' && s !== 'comptabilise'; });
-    var pastilles = AMX.vider(this.elPastillesUi2);
-    var pastille = function (texte, n, actif, couleur, clic) {
-      var b = h('button.inv2-pastille' + (actif ? '.actif' : ''), { type: 'button', 'aria-pressed': actif ? 'true' : 'false' }, [couleur ? h('i', { style: { background: 'var(--' + couleur + ')' } }) : null, h('span', { text: texte }), h('b', { text: String(n) })]);
-      b.addEventListener('click', function () { clic(); f.recherche = ''; self.elRechercheUi2.value = ''; self.construireFiltresUi2(); self.rendre(); });
-      return b;
-    };
-    var cherche = !!(f.recherche && f.recherche.trim());
-    pastilles.appendChild(pastille('Actifs', base.filter(function (v) { return actifs.indexOf(v.statut) >= 0; }).length, !cherche && f.statuts === null, '', function () { f.statuts = null; }));
-    cfg.statuts.forEach(function (s) {
-      var st = AMX.statut(s, cfg.feuille), n = base.filter(function (v) { return v.statut === s; }).length;
-      var actif = !cherche && f.statuts && f.statuts.length === 1 && f.statuts[0] === s;
-      pastilles.appendChild(pastille(st.libelle, n, actif, st.couleur, function () { f.statuts = actif ? null : [s]; }));
-    });
-    pastilles.appendChild(pastille('Tous', base.length, !cherche && f.statuts && f.statuts.length === cfg.statuts.length, '', function () { f.statuts = cfg.statuts.slice(); }));
-    var pC = this.pastilleContrats(); if (pC) pastilles.appendChild(pC);
+    var choix = AMX.vider(this.elPastillesUi2);
+    var valeur = f.statuts === null ? '' : (f.statuts.length === 1 ? f.statuts[0] : '*');
+    var opt = function (val, texte, n) { return h('option', { value: val, selected: val === valeur, text: texte + ' (' + n + ')' }); };
+    choix.appendChild(h('select.saisie', { 'aria-label': 'Statut', onchange: function (e) {
+      var x = e.target.value; f.statuts = x === '' ? null : (x === '*' ? cfg.statuts.slice() : [x]);
+      f.recherche = ''; self.elRechercheUi2.value = ''; self.construireFiltresUi2(); self.rendre();
+    } }, [opt('', 'Tous les actifs', base.filter(function (v) { return actifs.indexOf(v.statut) >= 0; }).length)].concat(cfg.statuts.map(function (s) {
+      return opt(s, AMX.statut(s, cfg.feuille).libelle, base.filter(function (v) { return v.statut === s; }).length);
+    })).concat([opt('*', 'Tous, vendus compris', base.length)])));
+    choix.appendChild(h('select.saisie', { 'aria-label': 'Trier', onchange: function (e) { self.tri = e.target.value; AMX.memo.ecrire('inv_tri', self.tri); self.rendre(); } },
+      [['maj', 'Dernière mise à jour'], ['achat', 'Plus récents'], ['achatAsc', 'Plus anciens'], ['modele', 'Modèle'], ['stock', '# stock'], ['statut', 'Statut'], ['cout', 'Coût']].filter(function (o) { return o[0] !== 'cout' || voitCouts(); })
+        .map(function (o) { return h('option', { value: o[0], selected: self.tri === o[0], text: 'Trier : ' + o[1] }); })));
     // Filtres secondaires dans un menu déroulant
     var nbAutres = ['origine', 'rappel', 'importateur', 'registre'].filter(function (k) { return f[k]; }).length;
     var selectFiltre = function (libelle, cle, options) {
@@ -872,23 +883,44 @@
   // ce qu'on verra en cliquant, l'alerte se combinant avec le statut), coût moyen et âge moyen. La valeur des trois
   // registres est sur les pastilles É.-U. · Canada · Detail, à côté du titre.
   Registre.prototype.rendreResumeUi2 = function (kpi, liste) {
-    var self = this, f = this.filtres;
+    var self = this, f = this.filtres, detail = this.cfg.feuille === 'DETAIL';
     liste = liste || this.filtrer();
-    var sA = AMX.inventaire.sommeCouts(liste);
-    var sansAlerte = this.filtrer('alerte'), retard = sansAlerte.filter(enRetardRegistre).length, retardAchat = sansAlerte.filter(enRetardAchat).length;
-    var clic = function (alerte) { return function () { f.alerte = f.alerte === alerte ? '' : alerte; self.construireFiltresUi2(); self.rendre(); }; };
-    var avecCout = liste.filter(function (v) { return Number(v.cout) > 0; }), coutMoy = avecCout.length ? Math.round(avecCout.reduce(function (t, v) { return t + Number(v.cout); }, 0) / avecCout.length) : null;
-    var ages = liste.map(function (v) { return AMX.joursDepuis(v.dateAjout); }).filter(function (j) { return j !== null && j !== undefined && !isNaN(j) && j >= 0; });
-    var ageMoy = ages.length ? Math.round(ages.reduce(function (t, j) { return t + j; }, 0) / ages.length) : null;
-    this.elKpis.appendChild(kpi(String(liste.length), liste.length > 1 ? 'Véhicules' : 'Véhicule', { classe: 'neutre.inv2-fixe', sous: sA.masque ? 'dans la liste' : sA.texte + ' de coût', titre: sA.detail }));
-    this.elKpis.appendChild(kpi(String(retard), 'Registre 10 j+', { classe: retard ? 'alerte' : 'neutre', sous: retard ? 'non reçu — à relancer' : 'tout est reçu', actif: f.alerte === 'retard', onclick: clic('retard') }));
-    this.elKpis.appendChild(kpi(String(retardAchat), 'Achat 7 j+', { classe: retardAchat ? 'attention' : 'neutre', sous: retardAchat ? 'pas encore en stock' : 'aucun retard', actif: f.alerte === 'retardAchat', onclick: clic('retardAchat') }));
-    var nAuto = sansAlerte.filter(estAuto).length;
-    if (nAuto || f.alerte === 'auto') this.elKpis.appendChild(kpi(String(nAuto), 'Entrés automatiquement', { classe: 'auto', sous: 'achats à confirmer', actif: f.alerte === 'auto', onclick: clic('auto') }));
-    if (sA.masque) this.elKpis.appendChild(kpi(ageMoy === null ? '—' : ageMoy + ' j', 'Âge moyen', { classe: 'neutre.inv2-fixe', sous: 'depuis l\'achat' }));
-    else this.elKpis.appendChild(kpi(coutMoy === null ? '—' : AMX.fmtArgent(coutMoy, 0), 'Coût moyen', { classe: 'neutre.inv2-fixe', sous: ageMoy === null ? '' : 'âge moyen ' + ageMoy + ' j depuis l\'achat', titre: avecCout.length + ' véhicule(s) avec un coût' + (liste.length - avecCout.length ? ', ' + (liste.length - avecCout.length) + ' sans coût' : '') }));
+    var sA = AMX.inventaire.sommeCouts(liste), sans = this.filtrer('alerte');
+    var choisir = function (alerte) { return function () { f.alerte = f.alerte === alerte ? '' : alerte; self.construireFiltresUi2(); self.rendre(); }; };
+    var ages = liste.map(ageDe).filter(function (j) { return j !== null; });
+    var moy = ages.length ? Math.round(ages.reduce(function (t, j) { return t + j; }, 0) / ages.length) : null;
+    var tuile = function (n, texte, alerte, ton) {
+      if (!alerte) return h('div.occ2-tuile', [h('b', { text: n }), h('span', { text: texte })]);
+      return h('button.occ2-tuile' + (ton ? '.' + ton : '') + (f.alerte === alerte ? '.actif' : ''), { type: 'button', 'aria-pressed': f.alerte === alerte ? 'true' : 'false', title: 'Voir seulement ceux-là', onclick: choisir(alerte) }, [h('b', { text: n }), h('span', { text: texte })]);
+    };
+    var n60 = sans.filter(estVieux60).length, nRetard = sans.filter(enRetardRegistre).length, nAchat = sans.filter(enRetardAchat).length, nAuto = sans.filter(estAuto).length;
+    var t1 = tuile(AMX.fmtNombre(liste.length), (liste.length > 1 ? 'véhicules' : 'véhicule') + (sA.masque || !sA.total ? '' : ' · ' + montantCourt(sA.total)));
+    if (!sA.masque) t1.title = sA.detail || '';
+    this.elKpis.appendChild(t1);
+    this.elKpis.appendChild(tuile(moy === null ? '—' : moy + ' j', 'âge moyen'));
+    this.elKpis.appendChild(tuile(String(n60), 'plus de 60 jours', 'vieux60', n60 ? 'rouge' : ''));
+    if (detail) { var nP = sans.filter(estSansPhoto).length; this.elKpis.appendChild(tuile(String(nP), 'sans photo', 'sansPhoto', nP ? 'ambre' : '')); }
+    else this.elKpis.appendChild(tuile(String(nRetard), 'registre' + (nRetard > 1 ? 's' : '') + ' en retard', 'retard', nRetard ? 'ambre' : ''));
+    // « À régler » : une ligne, seulement ce qui attend quelque chose.
+    AMX.vider(this.elAFaire);
+    var points = [];
+    var point = function (texte, actif, clic) { points.push(h('button' + (actif ? '.actif' : ''), { type: 'button', 'aria-pressed': actif ? 'true' : 'false', text: texte, onclick: clic })); };
+    if (detail && (nRetard || f.alerte === 'retard')) point(nRetard + ' registre' + (nRetard > 1 ? 's' : '') + ' en retard', f.alerte === 'retard', choisir('retard'));
+    if (nAchat || f.alerte === 'retardAchat') point(nAchat + ' achat' + (nAchat > 1 ? 's' : '') + ' pas arrivé' + (nAchat > 1 ? 's' : ''), f.alerte === 'retardAchat', choisir('retardAchat'));
+    if (nAuto || f.alerte === 'auto') point(nAuto + ' achat' + (nAuto > 1 ? 's' : '') + ' à confirmer', f.alerte === 'auto', choisir('auto'));
+    var nC = this.nContrats(); if (nC) point(nC + ' contrat' + (nC > 1 ? 's' : '') + ' à ajouter', false, function () { self.ouvrirContrats(); });
+    if (points.length) { this.elAFaire.appendChild(h('span', 'À régler')); points.forEach(function (p) { self.elAFaire.appendChild(p); }); }
     this.rendreRegistres();
     this.rendrePorteeUi2(liste);
+  };
+  /* Prix affiché et marché d'un NIV (lecture « Prix du marché », registre Detail). */
+  Registre.prototype.marcheDe = function (vin) {
+    if (!this.marche) {
+      var m = {}, r = AMX.occMarche ? AMX.occMarche.enCache() : null;
+      ((r && r.vehicules) || []).forEach(function (x) { m[String(x.vin).toUpperCase()] = x; });
+      this.marche = m;
+    }
+    return this.marche[String(vin).toUpperCase()] || null;
   };
   /* « Chiffres et liste : 34 véhicules · É.-U. · Ste Marie… · En stock · Registre 10 j+ » + « Effacer les filtres ». */
   Registre.prototype.rendrePorteeUi2 = function (liste) {
@@ -901,12 +933,15 @@
     if (f.alerte === 'retard') filtres.push('Registre non reçu 10 j+');
     if (f.alerte === 'retardAchat') filtres.push('Achat 7 j+, pas en stock');
     if (f.alerte === 'auto') filtres.push('Entrés automatiquement, à confirmer');
+    if (f.alerte === 'vieux60') filtres.push('Plus de 60 jours');
+    if (f.alerte === 'sansPhoto') filtres.push('En stock sans photo');
     if (!t) {
       if (f.origine) filtres.push('Provenance : ' + f.origine);
       if (f.rappel) filtres.push({ oui: 'Rappel ouvert', non: 'Aucun rappel', inconnu: 'Rappel non vérifié' }[f.rappel] || f.rappel);
       if (f.importateur) filtres.push('Importateur : ' + f.importateur);
       if (f.registre) filtres.push({ non: 'Registre non reçu', 'oui-bon': 'Registre reçu · bon nom', 'oui-mauvais': 'Registre reçu · mauvais nom' }[f.registre] || f.registre);
     }
+    this.elPortee.style.display = filtres.length ? '' : 'none';   // 20 déc. : seulement quand un filtre est choisi
     AMX.porteeChiffres(this.elPortee, { n: liste.length, unite: ['véhicule', 'véhicules'],
       contexte: ['Registre ' + cfg.titre, f.compagnie ? (AMX.COMPAGNIES_TOUTES[f.compagnie] || f.compagnie) : 'toutes les concessions', (!t && f.statuts === null) ? 'actifs' : ''],
       filtres: filtres,
@@ -924,7 +959,7 @@
     return AMX.inventaire.lire(this.cfg.feuille, force !== false).then(function (liste) {
       if (gen !== self.generation) return;
       self.vehicules = liste;
-      if (etat) etat.textContent = liste.length + ' véhicules · synchronisé à ' + new Date().toLocaleTimeString('fr-CA', { hour: '2-digit', minute: '2-digit' });
+      if (etat) etat.textContent = (self.ui2 ? 'Mis à jour à ' : liste.length + ' véhicules · synchronisé à ') + new Date().toLocaleTimeString('fr-CA', { hour: '2-digit', minute: '2-digit' });
       self.construireRail(); self.rendre(); AMX.rafraichirSousBarre();
     }).catch(function (e) {
       if (etat) etat.textContent = 'Serveur injoignable : ' + AMX.erreurTexte(e);
@@ -955,7 +990,7 @@
     var redessiner = function () {
       self.vehicules = AMX.inventaire.enCache(self.cfg.feuille) || self.vehicules;
       self.construireRail(); self.rendre(); AMX.rafraichirSousBarre();
-      if (etat) etat.textContent = self.vehicules.length + ' véhicules · synchronisé à ' + new Date().toLocaleTimeString('fr-CA', { hour: '2-digit', minute: '2-digit' });
+      if (etat) etat.textContent = (self.ui2 ? 'Mis à jour à ' : self.vehicules.length + ' véhicules · synchronisé à ') + new Date().toLocaleTimeString('fr-CA', { hour: '2-digit', minute: '2-digit' });
     };
     var relire = function () { return AMX.inventaire.lire(self.cfg.feuille, true).catch(function () {}); };
     // Mise à jour optimiste : on retouche la liste avant même d'envoyer.
@@ -1023,7 +1058,7 @@
   // véhicules ACTIFS en retard, le même compte que l'Accueil (AMX.inventaire.alertes).
   Registre.prototype.filtrer = function (sauf) {
     var f = this.filtres, cfg = this.cfg, alerte = sauf === 'alerte' ? '' : f.alerte;
-    var gardeAlerte = function (v) { return alerte === 'retard' ? enRetardRegistre(v) : (alerte === 'retardAchat' ? enRetardAchat(v) : (alerte === 'auto' ? estAuto(v) : true)); };
+    var gardeAlerte = function (v) { return alerte === 'retard' ? enRetardRegistre(v) : (alerte === 'retardAchat' ? enRetardAchat(v) : (alerte === 'auto' ? estAuto(v) : (alerte === 'vieux60' ? estVieux60(v) : (alerte === 'sansPhoto' ? estSansPhoto(v) : true)))); };
     if (f.recherche && f.recherche.trim()) return trier(this.rechercherPartout(f.recherche.trim().toLowerCase()).filter(gardeAlerte), this.tri);
     var actifs = cfg.statuts.filter(function (s) { return s !== 'arrive' && s !== 'comptabilise'; });
     var statuts = f.statuts || actifs;
@@ -1117,6 +1152,15 @@
   // concession choisie ; cliquer change de registre (#/inventaire/usage?registre=…).
   Registre.prototype.rendreRegistres = function () {
     var self = this; if (!this.elRegistres) return;
+    if (!this.ui2) return this.rendreRegistresAncien();
+    AMX.vider(this.elRegistres);
+    var ordre = ['detail', 'can', 'us'];
+    AMX.inventaire.valeurRegistres(this.filtres.compagnie).slice().sort(function (a, b) { return ordre.indexOf(a.id) - ordre.indexOf(b.id); }).forEach(function (r) {
+      self.elRegistres.appendChild(h('button' + (r.id === self.onglet ? '.actif' : ''), { type: 'button', 'data-registre': r.id, 'aria-current': r.id === self.onglet ? 'page' : null, title: r.charge && r.texte ? r.texte + ' de coût' : '', onclick: function () { if (r.id !== self.onglet) AMX.inventaire.aller(r.id); } }, [h('span', { text: r.id === 'detail' ? 'Détail' : r.titre }), h('small', { text: r.charge ? String(r.n) : '' })]));
+    });
+  };
+  Registre.prototype.rendreRegistresAncien = function () {
+    var self = this; if (!this.elRegistres) return;
     AMX.vider(this.elRegistres);
     var regs = AMX.inventaire.valeurRegistres(this.filtres.compagnie);
     regs.forEach(function (r) {
@@ -1148,8 +1192,9 @@
     var sel = h('select.saisie', { onchange: function (e) { self.tri = e.target.value; AMX.memo.ecrire('inv_tri', self.tri); self.rendre(); } });
     [['maj', 'Dernière mise à jour'], ['achat', 'Achat récent'], ['achatAsc', 'Achat ancien'], ['statut', 'Statut'], ['modele', 'Modèle'], ['stock', '# stock'], ['cout', 'Coût']].filter(function (o) { return o[0] !== 'cout' || voitCouts(); }).forEach(function (o) { sel.appendChild(h('option', { value: o[0], selected: self.tri === o[0], text: 'Tri : ' + o[1] })); });
     /* 27 oct. (Maxime : « le bouton Sélectionner devrait être juste en haut des stocks et de la case à cocher ») : au-dessus de la liste, à gauche. */
+    if (this.ui2) { this.elOutils.style.display = 'none'; return; }   // « Sélectionner » et le tri sont dans la rangée de la recherche
     if (this.sel) this.elOutils.appendChild(this.sel.bouton);
-    if (this.ui2) { this.elOutils.appendChild(h('span.espace')); this.elOutils.appendChild(sel); return; }
+    if (this.ui2) return;
     var f = this.filtres;
     var puces = [];
     if (f.alerte === 'retard') puces.push(['Registre non reçu 10 j+', function () { f.alerte = ''; }]);
@@ -1181,7 +1226,12 @@
     var MAX = 400;
     /* v138 : la liste se lit comme un tableau — les titres de colonnes une seule fois, en haut, au lieu de « Statut / Mise à
        jour / Suivi / Coût » répétés sur chaque ligne. */
-    if (this.ui2) frag.appendChild(h('div.ligne.ligne-tete', { 'aria-hidden': 'true' }, [h('div'), h('div', 'Véhicule'), h('div.cell.statut', 'Statut'), h('div.cell.maj', 'Mise à jour'), h('div.cell.indic', 'Suivi'), h('div.montant', voitCouts() ? 'Coût' : ''), h('div')]));
+    if (this.ui2) {
+      var dt = this.cfg.feuille === 'DETAIL', ct = voitCouts();
+      frag.appendChild(h('div.ligne.ligne-tete', { 'aria-hidden': 'true' }, [h('div'), h('div', 'Véhicule'), dt ? h('div.o-n', 'Prix affiché') : null, dt ? h('div.o-n.o-m', 'Marché') : null, ct ? h('div.o-n.o-c', 'Coût') : null, h('div.o-n.o-j', 'En stock'), h('div.o-e', 'État'), h('div')]));
+      this.elListe.style.setProperty('--occ2-cols', '84px minmax(0,1fr)' + (dt ? ' 110px 90px' : '') + (ct ? ' 120px' : '') + ' 80px 150px 36px');
+      this.elListe.style.setProperty('--occ2-etroit', '84px minmax(0,1fr)' + (dt ? ' 100px' : '') + ' 70px 130px 30px');
+    }
     liste.slice(0, MAX).forEach(function (v) { frag.appendChild(self.ligne(v)); });
     if (liste.length > MAX) frag.appendChild(h('div.vide', { text: (liste.length - MAX) + ' autres véhicules — affinez les filtres pour les voir.' }));
     this.elListe.appendChild(h('div.liste', [frag]));
@@ -1209,7 +1259,79 @@
     }
   };
 
+  /* 20 déc. 2026 (Maxime : « 5 partout » — la liste se lit d'un coup d'œil) : photo, nom, prix, marché, coût, âge, un état.
+     Seules les alertes sont écrites sous le nom ; le reste (CARFAX, eBlock, OpenLane, fiche d'achat…) est dans la fiche du véhicule. */
+  Registre.prototype.ligneUi2 = function (v) {
+    var self = this, cfg = this.cfg, feuille = v._feuille || cfg.feuille, detail = cfg.feuille === 'DETAIL';
+    var autre = v._feuille && v._feuille !== cfg.feuille ? v._feuille : '';
+    var st = AMX.statut(v.statut, feuille), j = ageDe(v), fini = v.statut === 'arrive' || v.statut === 'comptabilise';
+    var km = AMX.openlane && AMX.openlane.valeur ? (AMX.openlane.valeur(v.vin) || {}).km : null, m = detail && !autre ? this.marcheDe(v.vin) : null;
+    if (m && m.km) km = m.km;
+    var prix = m && m.notre && m.notre.prix ? Number(m.notre.prix) : null, pct = prix && m.mediane ? Math.round(prix / m.mediane * 100) : null;
+    var im = AMX.photosD2c ? AMX.photosD2c.image(v.vin) : null;
+    var photo = h('div.vignette', (v.hasPhotos || im) ? { dataset: { vin: v.vin } } : {}, [AMX.logoMarque(marque(v))]);
+    var alertes = [];
+    var al = function (texte, ton, clic) { alertes.push(h('span.o-al' + (ton ? '.' + ton : ''), clic ? { text: texte, onclick: function (e) { e.stopPropagation(); clic(); } } : { text: texte })); };
+    if (autre) al('Registre ' + ({ US: 'É.-U.', CAN: 'Canada', DETAIL: 'Détail' }[autre] || autre), 'bleu');
+    if (v.rappel === 'oui') al('Rappel ouvert', 'rouge', function () { self.rappelsOuverts = true; self.selectionner(v.vin); });
+    if (enRetardRegistre(v)) al('Registre pas reçu', 'rouge');
+    if (estAuto(v)) al('Achat à confirmer', 'mauve');
+    if (feuille === 'DETAIL' && estSansPhoto(v)) al('Sans photo', 'ambre');
+    var puces = [AMX.ventesVendus ? AMX.ventesVendus.puce(v) : null, AMX.evalDestinations ? AMX.evalDestinations.puce(v) : null, detail && AMX.demandePuce ? AMX.demandePuce(v.vin) : null, feuille === 'US' && AMX.exportUS ? AMX.exportUS.puce(v.vin) : null].filter(Boolean);
+    var sous = [v.stock ? '#' + v.stock : '', km ? AMX.fmtNombre(Math.round(km)) + ' km' : '', this.filtres.compagnie ? '' : (AMX.COMPAGNIES_TOUTES[v.compagnie] || v.compagnie || '')].filter(Boolean).join(' · ');
+    var el = h('div.ligne' + (v.statut === 'comptabilise' ? '.verrouille' : ''), { dataset: { id: v.id, vin: v.vin } }, [
+      photo,
+      h('div.o-v', [h('div.titre', { text: v.modele || '(modèle à préciser)' }),
+        h('div.o-s', [h('span', { text: sous }), j === null ? null : h('span.o-tel', { text: j + ' j' }), h('button.o-niv', { type: 'button', title: 'Copier le NIV ' + v.vin, text: String(v.vin || '').slice(-8), onclick: function (e) { e.stopPropagation(); AMX.copier(v.vin, 'NIV copié'); } })]),
+        alertes.length || puces.length ? h('div.o-a', alertes.concat(puces)) : null]),
+      detail ? h('div.o-n.o-p' + (prix ? '' : '.o-sansprix'), { text: prix ? AMX.fmtArgent(prix, 0) : '—' }) : null,
+      detail ? h('div.o-n.o-m' + (pct === null ? '' : (pct > 103 ? '.rouge' : (pct <= 98 ? '.vert' : ''))), { text: pct === null ? '—' : pct + ' %', title: pct === null ? '' : 'Notre prix par rapport à la médiane du marché (' + (m.n || '?') + ' annonces)' }) : null,
+      voitCouts() ? h('div.o-n.o-c', voitCoutDe(v) ? [h('span', { text: v.cout ? AMX.fmtArgent(v.cout, 0) : '—' }), AMX.coutsDms ? AMX.coutsDms.sousCout(v) : null] : []) : null,
+      h('div.o-n.o-j' + (!fini && j !== null && j > 60 ? '.rouge' : ''), { text: j === null ? '—' : j + ' j', title: 'Entré le ' + AMX.fmtDate(v.dateAjout) }),
+      h('div.o-e', [h('span.badge.' + st.couleur, { text: st.libelle })]),
+      h('button.plus', { 'aria-label': 'Ouvrir la fiche', type: 'button', html: I.chevron })
+    ]);
+    el.addEventListener('click', function () { if (autre) AMX.inventaire.aller(autre.toLowerCase(), { vin: v.vin }); else self.selectionner(v.vin); });
+    if (AMX.perm('supprimer') && !autre && AMX.glisserPourRetirer) {
+      var g = AMX.glisserPourRetirer(el, { texte: 'Supprimer', titre: 'Supprimer du registre (au doigt : glisser la ligne vers la gauche)', icone: I.corbeille, action: function () { self.supprimerUn(v); } });
+      if (g.bouton) el.appendChild(AMX.finLigne(el.lastChild, g.bouton));
+    }
+    return el;
+  };
+  function cssOcc2() {
+    if (document.getElementById('css-occ2')) return;
+    document.head.appendChild(h('style#css-occ2', { text: [
+      '.occ2 .occ2-tete{margin-bottom:6px;align-items:center}.occ2 .occ2-tete h1{font-size:30px;line-height:1.15;margin:0}',
+      '.occ2-onglets{display:flex;gap:28px;border-bottom:1px solid #E1E5EA;margin:8px 0 18px}',
+      '.occ2-onglets button{border:0;background:none;padding:10px 2px 11px;margin-bottom:-1px;font:inherit;font-size:17px;font-weight:600;color:#5F6978;border-bottom:3px solid transparent;cursor:pointer;display:flex;gap:8px;align-items:baseline}',
+      '.occ2-onglets button.actif{color:#141A1F;border-bottom-color:#008840}.occ2-onglets small{font-size:14px;font-weight:500;color:#5F6978}',
+      'html.ui2 .occ2 .kpis.inv2-resume{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin:0 0 14px;background:none;border:0;box-shadow:none;padding:0}',
+      '.occ2-tuile{display:block;text-align:left;background:#fff;border:2px solid transparent;border-radius:16px;padding:16px 20px;font:inherit;color:#141A1F}',
+      'button.occ2-tuile{cursor:pointer}button.occ2-tuile:hover{border-color:#D5DBE1}.occ2-tuile.actif,button.occ2-tuile.actif:hover{border-color:#008840}',
+      '.occ2-tuile b{display:block;font-size:34px;line-height:1.1;font-weight:700}.occ2-tuile span{font-size:15px;color:#4B5563}.occ2-tuile.rouge b{color:#B42318}.occ2-tuile.ambre b{color:#955F10}',
+      '.occ2-afaire{display:flex;flex-wrap:wrap;gap:6px 20px;align-items:center;font-size:15px;margin:0 2px 14px;color:#4B5563}.occ2-afaire:empty{display:none}.occ2-afaire>span{font-weight:700;color:#141A1F}',
+      '.occ2-afaire button{border:0;background:none;padding:4px 0;font:inherit;font-weight:600;color:#955F10;text-decoration:underline;text-underline-offset:3px;cursor:pointer}.occ2-afaire button.actif{color:#00652F}',
+      'html.ui2 .occ2 .inv2-filtres{display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:none;border:0;box-shadow:none;padding:0;margin:0 0 12px}',
+      'html.ui2 .occ2 .inv2-recherche{flex:1 1 280px;max-width:none;margin:0}html.ui2 .occ2 .inv2-recherche input{height:46px;font-size:16px;border-radius:12px;background:#fff}',
+      '.occ2-choix{display:flex;gap:10px}.occ2-choix select.saisie,html.ui2 .occ2 .inv2-plus,html.ui2 .occ2 .inv2-filtres>.btn{height:46px;font-size:15px;border-radius:12px;background-color:#fff;width:auto;max-width:230px}',
+      'html.ui2 .occ2 .outils-liste{padding:0;margin:0 0 8px;background:none;border:0;min-height:0}',
+      'html.ui2 .occ2 .liste{background:#fff;border-radius:16px;border:0;overflow:hidden}',
+      'html.ui2 .occ2 .liste>.ligne{display:grid;grid-template-columns:var(--occ2-cols);gap:0 14px;align-items:center;padding:12px 16px;min-height:74px;border:0;border-bottom:1px solid #EDF0F3;border-radius:0;margin:0;box-shadow:none;background:#fff;cursor:pointer}',
+      'html.ui2 .occ2 .liste>.ligne::after{display:none}html.ui2 .occ2 .liste>.ligne:last-child{border-bottom:0}html.ui2 .occ2 .liste>.ligne:not(.ligne-tete):hover{background:#F7F9FA}',
+      'html.ui2 .occ2 .liste>.ligne.ligne-tete{min-height:0;padding:12px 16px;font-size:14px;font-weight:600;color:#5F6978;text-transform:none;letter-spacing:0;cursor:default}',
+      '.occ2 .ligne .vignette{width:84px;height:60px;border-radius:10px;overflow:hidden;background:#F4F6F8;display:flex;align-items:center;justify-content:center}.occ2 .ligne .vignette img{width:100%;height:100%;object-fit:cover}.occ2 .ligne .vignette .logo-marque img,.occ2 .ligne .vignette img[src*="favicons"]{width:30px;height:30px;object-fit:contain}',
+      '.occ2 .o-tel{display:none}.occ2 .o-v{min-width:0}.occ2 .ligne .titre{font-size:16px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}',
+      '.occ2 .o-s{font-size:14px;color:#4B5563;display:flex;gap:10px;align-items:baseline;flex-wrap:wrap;margin-top:2px}.occ2 .o-niv{border:0;background:none;padding:0;font:13px ui-monospace,Menlo,monospace;color:#5F6978;cursor:copy}.occ2 .o-niv:hover{text-decoration:underline}',
+      '.occ2 .o-a{display:flex;gap:4px 14px;flex-wrap:wrap;margin-top:3px;font-size:14px;font-weight:600}.occ2 .o-al.rouge{color:#B42318}.occ2 .o-al.ambre{color:#955F10}.occ2 .o-al.bleu{color:#1A64BF}.occ2 .o-al.mauve{color:#6B3FA0}',
+      '.occ2 .o-n{text-align:right;font-size:16px;font-variant-numeric:tabular-nums;white-space:nowrap}.occ2 .ligne-tete .o-n{font-size:14px}.occ2 .o-p{font-weight:700}.occ2 .o-n.rouge{color:#B42318;font-weight:700}.occ2 .o-n.vert{color:#00652F;font-weight:700}.occ2 .o-c>*{display:block}.occ2 .o-c>*:nth-child(2){font-size:13px;color:#5F6978}',
+      '.occ2 .o-e .badge{font-size:14px;padding:5px 11px;border-radius:99px;white-space:nowrap}',
+      '@media(max-width:1250px){html.ui2 .occ2 .liste>.ligne{grid-template-columns:var(--occ2-etroit)}html.ui2 .occ2 .liste .o-c,html.ui2 .occ2 .liste .o-m{display:none}}',
+      '@media(max-width:760px){html.ui2 .occ2 .kpis.inv2-resume{grid-template-columns:1fr 1fr;gap:10px}.occ2-tuile{padding:12px 14px}.occ2-tuile b{font-size:28px}html.ui2 .occ2 .inv2-filtres>.occ2-choix{flex:1 1 100%;min-width:0;width:100%}html.ui2 .occ2 .occ2-choix select.saisie{flex:1 1 0;min-width:0;width:0;text-overflow:ellipsis}html.ui2 .occ2 .inv2-filtres{justify-content:flex-start}.occ2-onglets{gap:22px}.occ2 .occ2-tete{display:flex;flex-direction:row;flex-wrap:nowrap}.occ2 .occ2-tete h1{font-size:26px}.occ2 .occ2-tete>:first-child{flex:1 1 auto}.occ2 .occ2-tete .actions{flex-wrap:nowrap}.occ2 .o-niv{display:none}.occ2 .o-tel{display:inline}.occ2 .o-p.o-sansprix{visibility:hidden}.occ2-afaire{gap:2px 16px}',
+      'html.ui2 .occ2 .liste>.ligne.ligne-tete{display:none}html.ui2 .occ2 .liste>.ligne{display:grid;grid-template-columns:84px minmax(0,1fr) auto!important;gap:4px 12px;padding:12px}.occ2 .ligne .vignette{grid-row:1/3}.occ2 .o-v{grid-column:2/4}.occ2 .ligne .titre{white-space:normal}.occ2 .ligne .o-p{grid-column:2;text-align:left}.occ2 .ligne .o-j{display:none}.occ2 .ligne .o-e{grid-column:3}.occ2 .ligne>.plus,.occ2 .ligne>.ligne-fin{display:none!important}}'
+    ].join('') }));
+  }
   Registre.prototype.ligne = function (v) {
+    if (this.ui2) return this.ligneUi2(v);
     var self = this, cfg = this.cfg;
     var autreRegistre = v._feuille && v._feuille !== cfg.feuille ? v._feuille : '';
     var st = AMX.statut(v.statut, autreRegistre || cfg.feuille);

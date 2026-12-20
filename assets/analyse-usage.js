@@ -323,8 +323,67 @@
     this.elPortee = h('div.portee-chiffres');
     this.elKpis = h('div.kpis.anu-kpis');
     this.elCiesTable = h('div.carte.anu-cies');
+    /* 20 déc. (nouvelle disposition, modèle d'Occasion v676) : 4 grosses tuiles qui filtrent, une ligne « À voir », une rangée
+       recherche · conseil · âge · tri · Sélectionner, puis la liste ; les tableaux de chiffres sont repliés dans « Détail des chiffres ». */
+    this.ui2 = document.documentElement.classList.contains('ui2');
+    if (this.ui2) {
+      injecterCss2();
+      this.elTuiles2 = h('div.anu2-tuiles');
+      this.elAFaire2 = h('div.anu2-afaire');
+      this.elConseil = h('select.saisie', { 'aria-label': 'Conseil', onchange: function () { self.f.action = self.elConseil.value; AMX.memo.ecrire('anu_action', self.f.action); self.limite = LIMITE; self.rafraichir(); } });
+      this.elAge = h('select.saisie', { 'aria-label': 'Âge en stock', onchange: function () { self.f.tranche = self.elAge.value; self.limite = LIMITE; self.rafraichir(); } });
+      this.elFiltres = h('div.anu2-filtres', [h('div.recherche.inv2-recherche.anu2-q', [h('span', { html: I.recherche }), this.elQ]),
+        h('div.anu2-choix', [this.elConseil, this.elAge, this.elTri]), this.sel.bouton]);
+      this.elDetail = h('details.anu2-detail', { open: AMX.memo.lire('anu_detail', '') === '1', ontoggle: function () { AMX.memo.ecrire('anu_detail', self.elDetail.open ? '1' : ''); } },
+        [h('summary', { text: 'Détail des chiffres (âge du stock, par conseil, par concession)' }), this.elKpis, this.elDeux, this.elCiesTable]);
+      this.conteneur.appendChild(h('div.page.anu-page.anu2', [h('div.entete-page.anu2-tete', [h('div', [h('h1', 'Analyse occasion'), this.elSous]), this.elActions]),
+        this.elCies, this.elPxd, this.elTuiles2, this.elAFaire2, this.elFiltres, this.elPortee, this.elListe, this.elDetail]));
+      return;
+    }
     this.conteneur.appendChild(h('div.page.anu-page', [h('div.entete-page', [h('div', [h('h1', 'Analyse occasion'), this.elSous]), this.elActions]),
       this.elCies, this.elPxd, this.elFiltres, this.elPortee, this.elKpis, this.elDeux, this.elCiesTable, this.elOutilsListe, this.elListe]));
+  };
+  /* Nouvelle disposition : les 4 grosses tuiles (un clic = filtre, un 2e clic le retire) et la ligne « À voir ». */
+  VueAnalyse.prototype.rendreTuiles2 = function () {
+    var self = this, f = this.f, couts = voitCouts();
+    var pourA = this.filtrer('action'), pourP = this.filtrer('prix');
+    var choisirA = function (code) { return function () { f.action = f.action === code ? '' : code; AMX.memo.ecrire('anu_action', f.action); self.limite = LIMITE; self.rafraichir(); }; };
+    var choisirP = function (code) { return function () { f.prix = f.prix === code ? '' : code; self.limite = LIMITE; self.rafraichir(); }; };
+    var de = function (code) { return pourA.filter(function (a) { return a.action.code === code; }); };
+    var tuile = function (code, ton, titre, l, sous) {
+      return h('button.anu2-tuile' + (ton ? '.' + ton : '') + (f.action === code ? '.actif' : ''), { type: 'button', 'aria-pressed': f.action === code ? 'true' : 'false',
+        title: f.action === code ? 'Retirer ce filtre' : 'Voir seulement celles-là', onclick: choisirA(code) }, [h('b', { text: AMX.fmtNombre(l.length) }), h('span', { text: titre }), sous ? h('small', { text: sous }) : null]);
+    };
+    var baisser = de('baisser'), gros = de('gros'), sans = de('sansprix'), ok = de('ok');
+    var ecB = somme(baisser.map(function (a) { return a.ecartCible; }));
+    var ageG = moyenne(gros.map(function (a) { return a.jours; }));
+    AMX.vider(this.elTuiles2);
+    [tuile('baisser', baisser.length ? 'rouge' : '', 'À baisser', baisser, baisser.length && nb(ecB) ? signe(ecB) + ' au total' : ''),
+      tuile('gros', gros.length ? 'ambre' : '', 'Envisager le gros', gros, nb(ageG) ? Math.round(ageG) + ' j en moyenne' : ''),
+      tuile('sansprix', sans.length ? 'ambre' : '', 'Sans prix affiché', sans, sans.length ? 'pas sur le site' : ''),
+      tuile('ok', 'vert', 'Bien placés', ok, pourA.length ? Math.round(ok.length / pourA.length * 100) + ' % du stock' : '')].forEach(function (t) { self.elTuiles2.appendChild(t); });
+    AMX.vider(this.elAFaire2);
+    var bouts = [];
+    [['version', 'Version à préciser'], ['valider', 'Prix à valider'], ['monter', 'À monter']].forEach(function (x) {
+      var n = de(x[0]).length; if (!n && f.action !== x[0]) return;
+      bouts.push(h('button' + (f.action === x[0] ? '.actif' : ''), { type: 'button', text: x[1] + ' (' + n + ')', onclick: choisirA(x[0]) }));
+    });
+    FILTRES_PRIX.forEach(function (x) {
+      var n = pourP.filter(function (a) { return testPrix(a, x[0]); }).length; if (!n && f.prix !== x[0]) return;
+      bouts.push(h('button' + (f.prix === x[0] ? '.actif' : ''), { type: 'button', text: x[1] + ' (' + n + ')', onclick: choisirP(x[0]) }));
+    });
+    if (bouts.length) { this.elAFaire2.appendChild(h('span', { text: 'À voir :' })); bouts.forEach(function (b) { self.elAFaire2.appendChild(b); }); }
+    // Menus : conseil et âge, comptés avec les autres filtres.
+    AMX.vider(this.elConseil);
+    this.elConseil.appendChild(h('option', { value: '', text: 'Tous les conseils (' + pourA.length + ')' }));
+    ACTIONS.slice().sort(function (a, b) { return a[3] - b[3]; }).forEach(function (a) { var n = de(a[0]).length; if (n || f.action === a[0]) self.elConseil.appendChild(h('option', { value: a[0], text: a[1] + ' (' + n + ')' })); });
+    this.elConseil.value = f.action || '';
+    var p = this.p(), pourT = this.filtrer('tranche');
+    AMX.vider(this.elAge);
+    this.elAge.appendChild(h('option', { value: '', text: 'Tous les âges' }));
+    p.tranches.forEach(function (t, i) { var n = pourT.filter(function (a) { return a.tranche === i; }).length; if (n || String(f.tranche) === String(i)) self.elAge.appendChild(h('option', { value: String(i), text: libTranche(i, p.tranches) + ' (' + n + ')' })); });
+    this.elAge.value = String(f.tranche);
+    void couts;
   };
   VueAnalyse.prototype.p = function () { return params(this.d); };
   /* Toutes nos occasions au détail : le registre Detail (en stock, acheté, transit) et ce que le Prix du marché en sait. */
@@ -400,6 +459,7 @@
   };
   VueAnalyse.prototype.rafraichir = function () {
     var self = this, f = this.f, p = this.p();
+    if (this.ui2) this.rendreTuiles2();
     this.rendreQuoi();
     this.rendreAges();
     var liste = this.trier(this.filtrer());
@@ -830,6 +890,28 @@
   /* Pour les tests et l'Accueil. */
   AMX.analyseUsage = { Vue: VueAnalyse, analyser: analyser, details: details, conseil: conseil, cleModele: cleModele, trancheDe: trancheDe, libTranche: libTranche, ventesDe: ventesDe, charger: chargerAnalyse, DEFAUTS: DEFAUTS, marquerIdentiques: marquerIdentiques, testPrix: testPrix };
 
+  function injecterCss2() {
+    if (document.getElementById('css-anu2')) return;
+    var s = document.createElement('style'); s.id = 'css-anu2';
+    s.textContent = [
+      '.anu2 .anu2-tete{margin-bottom:6px;align-items:center}.anu2 .anu2-tete h1{font-size:30px;line-height:1.15;margin:0}',
+      '.anu2-tuiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin:12px 0 10px}',
+      '.anu2-tuile{display:block;text-align:left;background:#fff;border:2px solid transparent;border-radius:16px;padding:16px 20px;font:inherit;color:#141A1F;cursor:pointer}',
+      '.anu2-tuile:hover{border-color:#D5DBE1}.anu2-tuile.actif,.anu2-tuile.actif:hover{border-color:#008840}',
+      '.anu2-tuile b{display:block;font-size:34px;line-height:1.1;font-weight:700}.anu2-tuile span{display:block;font-size:15px;color:#141A1F;font-weight:600}.anu2-tuile small{display:block;font-size:14px;color:#4B5563;margin-top:2px}',
+      '.anu2-tuile.rouge b{color:#B42318}.anu2-tuile.ambre b{color:#955F10}.anu2-tuile.vert b{color:#00652F}',
+      '.anu2-afaire{display:flex;flex-wrap:wrap;gap:6px 20px;align-items:center;font-size:15px;margin:0 2px 12px;color:#4B5563}.anu2-afaire:empty{display:none}.anu2-afaire>span{font-weight:700;color:#141A1F}',
+      '.anu2-afaire button{border:0;background:none;padding:4px 0;font:inherit;font-weight:600;color:#955F10;text-decoration:underline;text-underline-offset:3px;cursor:pointer}.anu2-afaire button.actif{color:#00652F}',
+      '.anu2-filtres{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:10px}.anu2-q{flex:1 1 260px;min-width:0}.anu2-q input{height:46px;font-size:15px;border-radius:12px}',
+      '.anu2-choix{display:flex;gap:10px}.anu2-choix select.saisie{height:46px;font-size:15px;border-radius:12px;background-color:#fff;width:auto;max-width:230px}',
+      '.anu2-filtres>.btn{height:46px;border-radius:12px}',
+      '.anu2 .anu-liste{border-radius:16px}.anu2 .anu-rangee{font-size:15px}.anu2 .anu-rangee .nom a{font-size:16px;font-weight:600}',
+      '.anu2-detail{margin-top:18px}.anu2-detail>summary{cursor:pointer;font-weight:600;font-size:15px;color:#4B5563;padding:8px 2px}.anu2-detail[open]>summary{margin-bottom:10px}',
+      '@media(max-width:900px){.anu2-tuiles{grid-template-columns:1fr 1fr;gap:10px}.anu2-tuile{padding:12px 14px}.anu2-tuile b{font-size:28px}}',
+      '@media(max-width:760px){.anu2 .anu2-tete h1{font-size:26px}.anu2-choix{flex:1 1 100%;min-width:0}.anu2-choix select.saisie{flex:1 1 0;min-width:0;width:0;text-overflow:ellipsis}.anu2-afaire{gap:2px 16px}}'
+    ].join('\n');
+    document.head.appendChild(s);
+  }
   function injecterCss() {
     if (document.getElementById('css-anu')) return;
     var s = document.createElement('style'); s.id = 'css-anu';

@@ -356,7 +356,7 @@
     var D = AMX.evalDemandes; if (!D || !D.aFairePourMoi) return;
     var cie = AMX.compagnieChoisie('evaluations');
     var l = [];
-    try { l = D.aFairePourMoi(cie) || []; } catch (e) { l = []; }
+    try { l = (D.aVous || D.aFairePourMoi)(cie) || []; } catch (e) { l = []; }
     if (this.n2) {
       if (l.length) el.appendChild(h('div.evl2-regler', [h('span', { text: 'À vous :' }),
         h('a', { href: AMX.lien('inventaire', 'evaluations', { vue: 'demandes' }), text: l.length + ' demande' + (l.length > 1 ? 's' : '') + ' d\'évaluation ' + (l.length > 1 ? 'attendent' : 'attend') + ' votre geste' })]));

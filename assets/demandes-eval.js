@@ -545,6 +545,16 @@
     if (dr.resultat && x.deMoi && !x.issue && !x.expiree) return { texte: 'Indiquer le résultat', faire: function () { ficheDemande(x, { portail: portail }); } };
     return null;
   }
+  /* 20 déc. (Maxime) : « à vous » = ce qui attend VRAIMENT mon geste, le même compte partout (onglet, tuile, liste de toutes les
+     évaluations). Regarder l'évaluation prise par un autre n'en est pas un, ni une demande envoyée à d'autres évaluateurs. */
+  function monTour(x, d, portail) {
+    var dr = droits(x, d, portail);
+    return !!(dr.approuver || dr.confirmer || (dr.evaluer && x.pourMoi) || (x.deMoi && x.infoDemandee) || (dr.resultat && x.deMoi && !x.issue && !x.expiree));
+  }
+  function aVous(cie) {
+    var d = cache.rep; if (!d) return [];
+    return d.demandes.filter(function (x) { return (!cie || x.compagnie === cie) && !terminee(x, d, false) && monTour(x, d, false); });
+  }
   /* La ligne d'avancement d'une demande (même dessin que le Suivi service) */
   function pasDe(x) {
     var circuit = x.circuit === 'directeur', evaluee = x.etat === 'faite' || x.etat === 'aconfirmer', ouverte = x.etat === 'afaire' || x.etat === 'encours';
@@ -1080,8 +1090,7 @@
   });
   /* Ce qui attend mon geste (compteur de l'onglet) */
   function aFaireTout(cie) {
-    var d = cache.rep; if (!d) return 0;
-    return d.demandes.filter(function (x) { return (!cie || x.compagnie === cie) && !!monAction(x, d, false) && (x.etat !== 'faite'); }).length;
+    return aVous(cie).length;
   }
   /* Une demande terminée pour la personne qui regarde : annulée, refusée, ou valeur donnée sans plus rien à faire pour elle */
   function terminee(x, d, portail) {
@@ -1302,7 +1311,7 @@
     var enCoursL = liste.filter(function (x) { return !terminee(x, d, portail); });
     var finies = liste.filter(function (x) { return terminee(x, d, portail); });
     var aMoi = [], autres = [];
-    enCoursL.forEach(function (x) { (monAction(x, d, portail) ? aMoi : autres).push(x); });
+    enCoursL.forEach(function (x) { (monTour(x, d, portail) ? aMoi : autres).push(x); });
     var ETAPES = portail ? [] : ['approbation', 'afaire', 'encours', 'aconfirmer', 'faite'];
     var onglets = [['encours', 'En cours', enCoursL.length, ''], ['avous', 'À vous', aMoi.length, 'rouge']]
       .concat(ETAPES.map(function (e) { return ['e_' + e, PHASES[e][0], enCoursL.filter(function (x) { return phase(x) === e; }).length, '']; }))
@@ -1628,7 +1637,7 @@
 
   AMX.evalDemandes = {
     charger: charger, enCache: function () { return cache.rep; }, demander: demander, poser: poser,
-    aFairePourMoi: aFairePourMoi, pretesPourMoi: pretesPourMoi, questionsPourMoi: questionsPourMoi, aApprouver: aApprouver, aConfirmer: aConfirmer,
+    aFairePourMoi: aFairePourMoi, aVous: aVous, pretesPourMoi: pretesPourMoi, questionsPourMoi: questionsPourMoi, aApprouver: aApprouver, aConfirmer: aConfirmer,
     tractionsATraiter: tractionsATraiter, tractionATraiter: tractionATraiter,
     /* 2 nov. : la page d'évaluation propose « Confirmer le montant » au directeur, juste après l'enregistrement. */
     confirmer: function (id) { var x = AMX.evalDemandes.une(id); if (x) { injecterCss(); confirmerMontant(x); } },

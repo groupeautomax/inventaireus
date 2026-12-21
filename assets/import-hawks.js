@@ -8,7 +8,9 @@
    ========================================================================= */
 (function (racine) {
   'use strict';
-  var TABLES = ['Clients', 'Contrats', 'Soumissions', 'Véhicules échange', 'Produits F&I', 'Véhicules', 'Ventes commerçants', 'Crédit et emplois', 'Agenda', 'Doublons à vérifier'];
+  var TABLES = ['Clients', 'Contrats', 'Contrats GM', 'Ventes au Livre', 'Soumissions', 'Véhicules échange', 'Produits F&I', 'Crédit et emplois', 'Bons de préparation', 'Service', 'Agenda', 'Véhicules', 'Ventes commerçants', 'Doublons à vérifier', 'Écarts GM et Livre', 'Fiches'],
+    FACULTATIFS = ['Service', 'Fiches'], SECTIONS = ['Contrats', 'Contrats GM', 'Ventes au Livre', 'Service', 'Soumissions', 'Véhicules échange', 'Produits F&I', 'Crédit et emplois', 'Bons de préparation', 'Agenda', 'Doublons à vérifier'],
+    MORCEAU = 40000;
   var LOT = 400;
 
   /* ------------------------------ Comparaison (pure, testée) ------------------------------ */
@@ -21,6 +23,24 @@
   function deviner(entetes) {
     var n = entetes.map(norm), tr = function (re) { for (var i = 0; i < n.length; i++) if (re.test(n[i])) return i; return -1; };
     return { niv: tr(/^(VIN|NIV)|(VIN|NIV)(NO|NUMBER|NUMERO)?$|NUMERODESERIE|SERIALN/), stock: tr(/STOCK|^STK|INVENTAIRENO/), prix: tr(/^(PRIXDEVENTE|SALEPRICE|SELLINGPRICE|CASHPRICE|VEHICLEPRICE|PRIXVENTE)/) };
+  }
+  /* Tous les onglets regroupés par client. tables = { nom: [entetes, ligne, …] }. Rend [['ID client','Morceau','JSON'], …]. */
+  function regrouper(tables) {
+    var c = tables.Clients, m = {}, parContrat = {}, ordre = [], out = [['ID client', 'Morceau', 'JSON']];
+    c.slice(1).forEach(function (r) { var id = String(r[0]); ordre.push(id); m[id] = { client: c[0].map(function (e, i) { return [e, r[i]]; }).filter(function (x) { return x[1] !== '' && x[1] !== undefined && x[1] !== null; }), sections: {} }; });
+    var iK = tables.Contrats[0].indexOf('ID contrat'), iC = tables.Contrats[0].indexOf('ID client');
+    tables.Contrats.slice(1).forEach(function (r) { parContrat[String(r[iK])] = String(r[iC]); });
+    SECTIONS.forEach(function (t) {
+      var v = tables[t]; if (!v || v.length < 2) return;
+      var e = v[0], a = e.indexOf('ID client'), k = e.indexOf('ID contrat'), p = [e.indexOf('ID client A'), e.indexOf('ID client B')], garde = e.map(function (x, i) { return i; }).filter(function (i) { return !/^(ID client|Client|ID ligne)$/.test(e[i]); });
+      v.slice(1).forEach(function (r) {
+        (p[0] >= 0 ? [String(r[p[0]]), String(r[p[1]])] : [a >= 0 ? String(r[a]) : parContrat[String(r[k])]]).forEach(function (id) {
+          if (!m[id]) return; var s = m[id].sections[t] || (m[id].sections[t] = { e: garde.map(function (i) { return e[i]; }), l: [] }); s.l.push(garde.map(function (i) { return r[i]; }));
+        });
+      });
+    });
+    ordre.forEach(function (id) { var j = JSON.stringify(m[id]); for (var n = 0; n * MORCEAU < j.length; n++) out.push([id, n, j.slice(n * MORCEAU, (n + 1) * MORCEAU)]); });
+    return out;
   }
   /* a = EasyDeal { entetes, lignes }, b = CDK { entetes, lignes, col }. Chaque ligne CDK sert une seule fois. */
   function comparer(a, b) {
@@ -46,7 +66,7 @@
     out.cdk = b.lignes.filter(function (r, i) { return !pris[i]; });
     return out;
   }
-  if (typeof module !== 'undefined' && module.exports) { module.exports = { comparer: comparer, deviner: deviner, nombre: nombre, norm: norm }; return; }
+  if (typeof module !== 'undefined' && module.exports) { module.exports = { regrouper: regrouper, comparer: comparer, deviner: deviner, nombre: nombre, norm: norm }; return; }
 
   var AMX = racine.AMX, h = AMX.h;
   function peutVoir() { var p = AMX.session && AMX.session.perms; return !!(p && p.role === 'proprietaire'); }
@@ -72,9 +92,9 @@
     }
     return out;
   }
-  function tableau(entetes, lignes) {
+  function tableau(entetes, lignes, clic) {
     return h('div', { style: { overflowX: 'auto' } }, [h('table.tableau', [h('thead', [h('tr', entetes.map(function (e) { return h('th', { text: e }); }))]),
-      h('tbody', lignes.map(function (r) { return h('tr', entetes.map(function (e, i) { return h('td', { text: r[i] === undefined || r[i] === null ? '' : String(r[i]) }); })); }))])]);
+      h('tbody', lignes.map(function (r) { return h('tr', clic ? { style: { cursor: 'pointer' }, tabindex: '0', title: 'Ouvrir la fiche client', onclick: function () { clic(r); }, onkeydown: function (e) { if (e.key === 'Enter') clic(r); } } : {}, entetes.map(function (e, i) { return h('td', { text: r[i] === undefined || r[i] === null ? '' : String(r[i]) }); })); }))])]);
   }
 
   function ImportHawks() {
@@ -101,13 +121,13 @@
   ImportHawks.prototype.volet_importer = function () {
     var self = this, fichier = h('input', { type: 'file', accept: '.xlsx', 'aria-label': 'Classeur EasyDeal' }), lignes = {}, btn = h('button.btn.primaire', { type: 'button', text: 'Importer', disabled: true }), wb = null;
     var corps = h('tbody', TABLES.map(function (t) {
-      var e = self.etat[t]; lignes[t] = h('td', { text: e ? AMX.fmtNombre(e.n) + ' lignes · ' + new Date(e.le).toLocaleString('fr-CA') : 'Pas encore importé' });
-      return h('tr', [h('td', { text: t }), lignes[t]]);
+      var e = self.etat[t]; lignes[t] = h('td', { text: e ? AMX.fmtNombre(e.n) + ' lignes · ' + new Date(e.le).toLocaleString('fr-CA') : (t === 'Service' ? 'Attend l\'export de CDK' : 'Pas encore importé') });
+      return h('tr', [h('td', { text: t === 'Fiches' ? 'Fiches client (tout regroupé)' : t }), lignes[t]]);
     }));
     fichier.addEventListener('change', function () {
       wb = null; btn.disabled = true; if (!fichier.files[0]) return;
       lireFichier(fichier.files[0]).then(function (w) {
-        var m = TABLES.filter(function (t) { return w.SheetNames.indexOf(t) < 0; });
+        var m = TABLES.filter(function (t) { return FACULTATIFS.indexOf(t) < 0 && w.SheetNames.indexOf(t) < 0; });
         if (m.length) throw new Error('Ce n\'est pas le bon classeur. Onglets absents : ' + m.join(', ') + '.');
         wb = w; btn.disabled = false; AMX.toast('Classeur lu. Cliquez « Importer ».');
       }).catch(erreur);
@@ -115,12 +135,17 @@
     btn.addEventListener('click', function () {
       if (!wb || self.enCours) return;
       self.enCours = true; btn.disabled = true; fichier.disabled = true;
-      TABLES.reduce(function (p, t) { return p.then(function () { return self.envoyer(t, feuille(wb, t), lignes[t]); }); }, Promise.resolve())
+      var lus = {};
+      TABLES.reduce(function (p, t) { return p.then(function () {
+        if (t === 'Fiches') return self.envoyer(t, regrouper(lus), lignes[t]);
+        if (wb.SheetNames.indexOf(t) < 0) { lignes[t].textContent = 'Absent du classeur (attend l\'export de CDK)'; return null; }
+        lus[t] = feuille(wb, t); return self.envoyer(t, lus[t].slice(), lignes[t]);
+      }); }, Promise.resolve())
         .then(function () { AMX.toast('Importation terminée.'); }, erreur)
         .then(function () { self.enCours = false; btn.disabled = false; fichier.disabled = false; });
     });
     this.elCorps.appendChild(h('div.carte', [h('div.carte-corps', [
-      h('p', 'Choisissez le classeur « EasyDeal_Hawkesbury_classe.xlsx » et gardez cette page ouverte pendant l\'envoi. Un nouvel import remplace l\'ancien ; il n\'ajoute pas de doubles.'),
+      h('p', 'Choisissez le classeur « EasyDeal_Hawkesbury_classe » et gardez cette page ouverte pendant l\'envoi. Un nouvel import remplace l\'ancien ; il n\'ajoute pas de doubles.'),
       h('div', { style: { display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center', margin: '12px 0' } }, [fichier, btn]),
       h('table.tableau', [h('thead', [h('tr', [h('th', 'Onglet'), h('th', 'État')])]), corps])])]));
   };
@@ -132,7 +157,8 @@
         if (self.arret) throw new Error('Importation arrêtée : la page a été quittée.');
         if (i >= total) return appel({ op: 'fin', table: t, lot: d.lot, attendu: total });
         el.textContent = AMX.fmtNombre(i) + ' / ' + AMX.fmtNombre(total);
-        return appel({ op: 'lot', table: t, lot: d.lot, depart: i, lignes: v.slice(i, i + LOT) }, { rejouer: true }).then(function () { return suite(i + LOT); });
+        var n = 0, taille = 0; while (n < LOT && i + n < total && (n === 0 || taille < 900000)) { taille += t === 'Fiches' ? v[i + n][2].length : 200; n++; }
+        return appel({ op: 'lot', table: t, lot: d.lot, depart: i, lignes: v.slice(i, i + n) }, { rejouer: true }).then(function () { return suite(i + n); });
       };
       return suite(0);
     }).then(function (r) { self.etat = r.etat; el.textContent = AMX.fmtNombre(total) + ' lignes · importé'; }, function (x) { el.textContent = 'Échec'; throw new Error(t + ' : ' + AMX.erreurTexte(x)); });
@@ -140,7 +166,7 @@
 
   /* ------------------------------ Consulter ------------------------------ */
   ImportHawks.prototype.volet_consulter = function () {
-    var sel = h('select.saisie', { 'aria-label': 'Onglet' }, TABLES.map(function (t) { return h('option', { value: t, text: t }); })), q = h('input.saisie', { type: 'search', placeholder: 'Nom, NIV, # de stock, téléphone…', 'aria-label': 'Rechercher' }), zone = h('div'), tour = 0, statut = '';
+    var self = this, sel = h('select.saisie', { 'aria-label': 'Onglet' }, TABLES.filter(function (t) { return t !== 'Fiches'; }).map(function (t) { return h('option', { value: t, text: t }); })), q = h('input.saisie', { type: 'search', placeholder: 'Nom, NIV, # de stock, téléphone…', 'aria-label': 'Rechercher' }), zone = h('div'), tour = 0, statut = '';
     var actifs = h('input', { type: 'checkbox' }), filtres = h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center', margin: '12px 0 0' } }), puces = h('span', { style: { display: 'inline-flex', gap: '8px', flexWrap: 'wrap' } });
     filtres.appendChild(puces); filtres.appendChild(h('label.case', [actifs, h('span', ' Actifs depuis 90 jours')]));
     var STATUTS = ['Acheté à Hawkesbury', 'Acheté ailleurs', 'Actif, sans achat', 'Sans achat connu'];
@@ -162,7 +188,8 @@
         /* Clients : le statut et les dates juste après le nom, sans faire défiler tout le tableau. */
         var ordre = d.entetes.map(function (x, i) { return i; }), avant = ['Prénom', 'Nom', 'Entreprise', 'Statut client', 'Dernier achat', 'Dernière soumission'].map(function (x) { return d.entetes.indexOf(x); });
         if (d.statuts && avant.indexOf(-1) < 0) ordre = avant.concat(ordre.filter(function (i) { return avant.indexOf(i) < 0; }));
-        zone.appendChild(tableau(ordre.map(function (i) { return d.entetes[i]; }), d.lignes.map(function (r) { return ordre.map(function (i) { return r[i]; }); })));
+        var iC = ordre.map(function (i) { return d.entetes[i]; }).indexOf('ID client'); if (iC >= 0) zone.appendChild(h('p', 'Cliquez un client pour ouvrir sa fiche complète.'));
+        zone.appendChild(tableau(ordre.map(function (i) { return d.entetes[i]; }), d.lignes.map(function (r) { return ordre.map(function (i) { return r[i]; }); }), iC >= 0 ? function (r) { self.ouvrir(r[iC]); } : null));
       }, function (e) { if (ici === tour) { vide(zone).appendChild(h('p', { text: AMX.erreurTexte(e) })); } });
     };
     sel.addEventListener('change', function () { lire(0); });
@@ -170,6 +197,32 @@
     q.addEventListener('keydown', function (e) { if (e.key === 'Enter') lire(0); });
     this.elCorps.appendChild(h('div.carte', [h('div.carte-corps', [h('div', { style: { display: 'flex', gap: '10px', flexWrap: 'wrap' } }, [sel, q, h('button.btn.primaire', { type: 'button', text: 'Chercher', onclick: function () { lire(0); } })]), filtres, zone])]));
     lire(0);
+  };
+
+  /* ------------------------------ Fiche client : tout au même endroit ------------------------------ */
+  var TITRES = { 'Contrats': 'Véhicules achetés ou loués', 'Contrats GM': 'Financière GM', 'Ventes au Livre': 'Livre des ventes', 'Service': 'Service', 'Véhicules échange': 'Véhicules échangés', 'Produits F&I': 'Protections et garanties', 'Doublons à vérifier': 'Doublon possible' };
+  function argent(e, x) { return typeof x === 'number' && /Prix|PDSF|Versement|Comptant|Échange alloué|Solde|Valeur|Coûtant|Profit|Suréval|Résiduel|Revenu|Commissions|revenus|Loyer|Hypoth/.test(e) ? AMX.fmtArgent(x, 2) : x; }
+  ImportHawks.prototype.ouvrir = function (id) {
+    var self = this, zone = h('div'), vieux = Array.prototype.slice.call(this.elCorps.childNodes), y = window.scrollY;
+    vieux.forEach(function (n) { n.style.display = 'none'; }); if (this.elFiche) this.elFiche.remove();
+    var fermer = function () { self.elFiche.remove(); self.elFiche = null; vieux.forEach(function (n) { n.style.display = ''; }); window.scrollTo(0, y); };
+    this.elFiche = h('div', [h('button.btn', { type: 'button', text: '← Retour à la liste', onclick: fermer }), zone]); this.elCorps.appendChild(this.elFiche); window.scrollTo(0, 0);
+    zone.appendChild(h('p', 'Ouverture de la fiche…'));
+    appel({ op: 'fiche', table: 'Fiches', id: String(id) }, { rejouer: true }).then(function (d) {
+      var c = {}, f = d.fiche, s = f.sections; f.client.forEach(function (x) { c[x[0]] = x[1]; }); vide(zone);
+      var puces = [[c['Statut client'], c['Statut client'] === 'Acheté à Hawkesbury' ? 'vert' : 'gris'], [c['Actif (90 jours)'] === 'Oui' ? 'Actif depuis 90 jours' : '', 'bleu'], [c['Financière GM'] ? 'Financière GM jusqu\'au ' + (c['Fin du contrat GM'] || '—') : '', 'bleu'], [c['Ne pas téléphoner (GM)'] ? 'NE PAS TÉLÉPHONER' : '', 'rouge']].filter(function (x) { return x[0]; });
+      zone.appendChild(h('div.carte', { style: { marginTop: '12px' } }, [h('div.carte-corps', [
+        h('h2', { text: [c['Prénom'], c.Nom].filter(Boolean).join(' ') || c.Entreprise || 'Client ' + d.id }), c.Entreprise ? h('p', { text: c.Entreprise }) : null,
+        h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap', margin: '8px 0 14px' } }, puces.map(function (x) { return h('span.badge.sans-point.' + x[1], { text: x[0] }); })),
+        h('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(210px, 1fr))', gap: '10px 18px' } }, f.client.filter(function (x) { return !/^(Prénom|Nom|Entreprise|Statut client|Actif \(90 jours\)|Financière GM|Fin du contrat GM|Ne pas téléphoner \(GM\)|Langue \(code\))$/.test(x[0]); }).map(function (x) {
+          return h('div', { style: { minWidth: 0, overflowWrap: 'anywhere' } }, [h('div', { style: { fontSize: '12px', color: 'var(--encre-2)' }, text: x[0] }), h('div', { text: String(x[1]) })]); }))])]));
+      SECTIONS.forEach(function (t) {
+        var x = s[t]; if (!x && t !== 'Service') return;
+        var garde = x ? x.e.map(function (e, i) { return i; }).filter(function (i) { return x.l.some(function (r) { return r[i] !== '' && r[i] !== null && r[i] !== undefined; }); }) : [];
+        zone.appendChild(h('details.carte', { open: !/^(Soumissions|Crédit et emplois|Bons de préparation|Agenda)$/.test(t) || (x && x.l.length <= 3), style: { marginTop: '12px' } }, [h('summary.carte-entete', { style: { cursor: 'pointer' } }, [h('h2', { text: (TITRES[t] || t) + (x ? ' (' + AMX.fmtNombre(x.l.length) + ')' : '') })]),
+          h('div.carte-corps', [x ? tableau(garde.map(function (i) { return x.e[i]; }), x.l.map(function (r) { return garde.map(function (i) { return argent(x.e[i], r[i]); }); })) : h('p', self.etat.Service ? 'Aucune visite au service.' : 'L\'historique du service est dans CDK : il paraîtra ici après l\'export.')])]));
+      });
+    }, function (e) { vide(zone).appendChild(h('p', { text: AMX.erreurTexte(e) })); });
   };
 
   /* ------------------------------ Comparer avec CDK ------------------------------ */

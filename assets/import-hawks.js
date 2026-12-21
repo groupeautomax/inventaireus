@@ -382,6 +382,16 @@
     this.retour({ p: 'clients' }, 'Toutes les tuiles'); this.elCorps.appendChild(zone);
     garde({ op: 'prive' }).then(function (d) {
       if (ici !== self.tour) return; vide(zone);
+      var com = d.commun, zc = h('div', { style: { scrollMarginTop: '150px' } }), arg = function (n) { return n === null ? 'Sans valeur' : AMX.fmtArgent(n, 0); };
+      var montrerCom = function (tous) {
+        vide(zc); var l = tous ? com.l : com.l.filter(function (c) { return c.jours <= 30; });
+        zc.appendChild(h('div.hk-actions', { style: { margin: '0 0 14px' } }, [[false, '30 jours ou moins (' + com.l.filter(function (c) { return c.jours <= 30; }).length + ')'], [true, 'Toutes (' + com.l.length + ')']].map(function (b) { return h('button.btn' + (b[0] === tous ? '.primaire' : ''), { type: 'button', style: { minHeight: '48px' }, 'aria-pressed': b[0] === tous ? 'true' : 'false', text: b[1], onclick: function () { montrerCom(b[0]); } }); })));
+        zc.appendChild(h('div.hk-liste', l.map(function (c) {
+          var col = function (titre, ev) { return h('div', [h('b', { text: titre })].concat(ev.map(function (y) { return h('div', { style: { marginBottom: '8px' } }, [h('div', { style: { fontSize: '19px', fontWeight: '800' }, text: arg(y[1]) }), h('div', { text: y[0] + (y[2] ? ' · ' + AMX.fmtNombre(y[2]) + ' km' : '') }), h('div.sous', { text: [y[3], y[4], y[5]].filter(Boolean).join(' · ') })]); }))); };
+          return h('div.hk-carte', [h('div', [h('div.nom', { text: c.auto }), h('div.sous', { text: c.niv })]), h('div.hk-puces', [puce(c.jours === 0 ? 'Le même jour' : c.jours + (c.jours > 1 ? ' jours d\'écart' : ' jour d\'écart'), c.jours <= 30 ? 'rouge' : 'gris'), puce(c.premier + ' en premier', 'bleu'), c.ecart ? puce('Hawkesbury ' + (c.ecart > 0 ? '+' : '−') + AMX.fmtArgent(Math.abs(c.ecart), 0), 'ambre') : c.ecart === 0 ? puce('Même valeur', 'gris') : null].concat(c.repris.map(function (x) { return puce('Repris par ' + x, 'vert'); }))), h('div.hk-paire', [col(d.colonnes[0], c.stm), col(d.colonnes[1], c.hawks)])]);
+        })));
+      };
+      if (com) zone.appendChild(h('div.hk-tuiles', { style: { marginBottom: '14px' } }, [h('button.hk-tuile.prive', { type: 'button', onclick: function () { zc.scrollIntoView({ behavior: 'smooth', block: 'start' }); } }, [h('div.t', { text: com.t }), h('div.v', { text: AMX.fmtNombre(com.l.length) }), h('div.s', { text: com.s })])]));
       zone.appendChild(h('div.hk-tuiles', d.sections.map(function (x, i) { return h('button.hk-tuile' + (x.c && x.c !== 'gris' ? '.' + x.c : ''), { type: 'button', onclick: function () { document.getElementById('hk-pv' + i).scrollIntoView({ behavior: 'smooth', block: 'start' }); } }, [h('div.t', { text: x.t }), h('div.v', { text: AMX.fmtNombre(x.l.length) }), h('div.s', { text: x.s })]); })));
       zone.appendChild(h('p.hk-note', { text: AMX.fmtNombre(d.ventes) + ' ventes au détail vérifiées depuis le ' + d.depuis + '. ' + d.note }));
       d.sections.forEach(function (x, i) {
@@ -395,6 +405,7 @@
             h('div.hk-paire', [col(d.colonnes[0], c.stm), col(d.colonnes[1], c.hawks)]), h('div.hk-actions', [c.tels[0] ? h('span.sous', { text: 'Tél. ' + c.tels.map(function (t) { return AMX.telephoneTexte(t); }).join(', ') }) : null, c.id ? self.lien('hk-action', { p: 'fiche', id: c.id }, {}, 'Voir la fiche') : null])]);
         })));
       });
+      if (com) { zone.appendChild(h('h3', { text: com.t + ' (' + com.l.length + ')' })); zone.appendChild(zc); montrerCom(false); }
       var y = self.hauteurs[self.cle]; if (y) window.scrollTo(0, y);
     }, function (e) { if (ici === self.tour) vide(zone).appendChild(h('div.hk-vide', { text: AMX.erreurTexte(e) })); });
   };

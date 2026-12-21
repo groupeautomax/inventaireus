@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Page déplacée — ScanAutomax</title>
+<script>
+/* Page servie par GitHub Pages pour toute adresse qui n'existe pas (21 déc. 2026).
+   Les pages de l'ancienne interface (canada.html, detail.html, scan.html, admin.html…) ont été retirées :
+   un vieux favori renvoie maintenant vers la nouvelle interface au lieu d'afficher « 404 File not found ».
+   Les pages publiques (vitrine, évaluation client, etc.) ne sont jamais redirigées vers l'interface interne. */
+(function () {
+  var base = '/inventaireus/';
+  var p = location.pathname;
+  if (p.indexOf(base) !== 0) return;
+  var reste = p.slice(base.length).toLowerCase();
+  var publiques = ['vitrine/', 'evaluation-client/', 'client/', 'service/', 'rh/', 'sondage', 'confidentialite'];
+  for (var i = 0; i < publiques.length; i++) {
+    if (reste.indexOf(publiques[i]) === 0) { document.documentElement.className = 'publique'; return; }
+  }
+  var vers = {
+    'canada.html': '#/inventaire/can',
+    'detail.html': '#/inventaire/detail',
+    'ancien/index.html': '#/inventaire',
+    'ancien/': '#/inventaire',
+    'admin.html': '#/admin',
+    'resultat.html': '#/resultat',
+    'leads.html': '#/relance',
+    'evaluation.html': '#/outils/evaluation',
+    'verification.html': '#/outils',
+    'scan.html': '#/accueil'
+  };
+  var cible = vers[reste] || '#/accueil';
+  location.replace(base + 'index.html' + cible);
+})();
+</script>
+<style>
+  body { font: 16px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #141A1F; padding: 32px; max-width: 560px; margin: 0 auto; }
+  a { color: #008840; font-weight: 600; }
+  .publique .interne { display: none; }
+  html:not(.publique) .externe { display: none; }
+</style>
+</head>
+<body>
+  <p class="interne">Cette page a été déplacée. Redirection vers ScanAutomax…</p>
+  <p class="interne"><a href="/inventaireus/index.html">Ouvrir ScanAutomax</a></p>
+  <p class="externe">Cette page n'existe pas ou n'est plus disponible.</p>
+  <p class="externe">This page does not exist or is no longer available.</p>
+</body>
+</html>

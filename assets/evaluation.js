@@ -809,6 +809,26 @@
     var k = this.elConcession.value;
     this.elCieBadge.className = 'badge sans-point eval-cie ' + (COULEUR_CONCESSION[k] || 'gris');
     this.elCieBadge.textContent = AMX.CONCESSIONS_TOUTES[k] || k || '';
+    this.rendreAutres();
+  };
+
+  /* 21 déc. (Maxime : « il faut une alerte quand on met dans le module d'évaluation un VIN déjà évalué par une autre concession
+     dans les 3 mois ») : GET ?evalAutres (Notif.gs, site et archive Torque). « Autre » = autre que la concession du compte ; pour un
+     compte du groupe, autre que celle du formulaire au moment où le NIV a été tapé (ouvrir l'évaluation la change). */
+  Evaluation.prototype.chargerAutres = function () {
+    var self = this, vin = this.autresVin; this.autres = null; this.autresDit = ''; this.rendreAutres(); if (!vin) return;
+    AMX.get({ evalAutres: vin }, { discret: true }).then(function (d) { if (self.autresVin !== vin || !d || !d.ok || !d.evaluations) return; self.autres = d; self.rendreAutres(); }, function () {});
+  };
+  Evaluation.prototype.rendreAutres = function () {
+    if (!this.elAutres) return; AMX.vider(this.elAutres);
+    var d = this.autres; if (!d) return;
+    var tape = this.nivTape === d.vin || this.rapide, moi = AMX.COMPAGNIE_CONCESSION[(AMX.maConcession && AMX.maConcession()) || ''] || (tape && (this.cieTape || this.concessionDepart())) || this.elConcession.value;
+    var l = d.evaluations.filter(function (x) { return x.concession !== moi; }); if (!l.length) return;
+    var nom = function (x) { return AMX.CONCESSIONS_TOUTES[x.concession] || x.concession; };
+    this.elAutres.appendChild(h('div.alerte-bloc.erreur', { role: 'alert', style: { margin: '14px 0' } }, [h('span', { html: I.alerte || I.info }), h('div', [h('b', { text: 'Déjà évalué par une autre concession' })].concat(l.map(function (x) {
+      var v = nombre(x.valeur); return h('div', { text: nom(x) + ', le ' + AMX.fmtDate(x.le) + (x.par ? ', par ' + x.par : '') + (v ? ' : ' + AMX.fmtArgent(v, 0) : '') });
+    })).concat([h('div.petit', { text: 'Parlez-leur avant de donner une valeur au client.' })]))]));
+    if (tape && this.autresDit !== d.vin) { this.autresDit = d.vin; AMX.toast('Déjà évalué par ' + nom(l[0]) + ' le ' + AMX.fmtDate(l[0].le), 'attention', 12000); }
   };
 
   /* 17 nov. (Marc-André, S09FFB49AFC : « même quand quelqu'un prend l'éval en charge, les autres peuvent aller la voir pour
@@ -1097,6 +1117,7 @@
     this.echangeVin = '';
     var vehicule = h('div.carte#sec-vehicule', [h('div.carte-corps', [
       h('div.grille.eval-veh-1', [h('div.eval-niv', [cNiv.el, this.btnDecoder]), cKm.el, cConcession]),
+      this.elAutres = h('div#eval-autres'),   /* 21 déc. : déjà évalué par une autre concession */
       h('div.grille.eval-veh-2', [cAnnee.el, cMarque.el, cModele.el, cVersion.el, cStyle]),
       h('div.grille.eval-veh-3', [cMoteur.el, cCarburant, cMotricite, this.elCabineChamp]),
       this.elChercher, this.dlMarques, this.dlModeles, this.dlVersions,
@@ -1134,7 +1155,7 @@
     this.elNiv.addEventListener('blur', function () {
       var vin = self.elNiv.value.trim();
       if (vin.length < 11) return;
-      if (vin !== self.vinCharge) self.charger(vin);
+      if (vin !== self.vinCharge) { self.nivTape = vin.toUpperCase(); self.cieTape = self.elConcession.value; self.charger(vin); }
     });
     this.elNiv.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); self.elNiv.blur(); } });
     this.elNiv.addEventListener('input', function () { self.rendreLiens(); });
@@ -1142,7 +1163,7 @@
        complet (17 caractères) collé ou tapé se charge tout seul — plus besoin de sortir de la case ni d'appuyer sur Entrée. */
     this.elNiv.addEventListener('input', AMX.debounce(function () {
       var vin = String(self.elNiv.value || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase();
-      if (/^[A-HJ-NPR-Z0-9]{17}$/.test(vin) && vin !== String(self.vinCharge || '').toUpperCase()) { self.elNiv.value = vin; self.charger(vin); }
+      if (/^[A-HJ-NPR-Z0-9]{17}$/.test(vin) && vin !== String(self.vinCharge || '').toUpperCase()) { self.elNiv.value = vin; self.nivTape = vin; self.cieTape = self.elConcession.value; self.charger(vin); }
     }, 450));
     [this.elMarque, this.elModele, this.elAnnee].forEach(function (el) { el.addEventListener('input', AMX.debounce(function () { self.rendreSommaire(); self.chargerRappels(); }, 600)); });
     this.elKm.addEventListener('input', function () { self.rendreMarche(); self.rendreExport(); });
@@ -2538,6 +2559,7 @@
     // Vente où ce véhicule a servi d'échange : une requête par NIV, seulement quand il change.
     if (vinOk && this.echangeVin !== vin) { this.echangeVin = vin; this.rendreVenteEchange(vin); }
     else if (!vinOk && this.echangeVin) { this.echangeVin = ''; this.nEchanges = null; AMX.vider(this.elEchange); }
+    if ((vinOk ? vin : '') !== (this.autresVin || '')) { this.autresVin = vinOk ? vin : ''; this.chargerAutres(); }
     if (vinOk && this.kmVin !== vin) { this.kmVin = vin; this.rendreKm(); }
     else if (!vinOk && this.kmVin) { this.kmVin = ''; this.kmHist = null; this.rendreKm(); }
     if (this.elExport && (vin || this.vinCourant) !== this.vinExport) { this.vinExport = vin || this.vinCourant; this.rendreExport(); }

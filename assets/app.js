@@ -1545,6 +1545,7 @@
       { id: 'eblock', titre: 'Fiches eBlock', de: 'outils', onglet: 'eblock', parent: 'import', icone: 'voiture', couleur: 'bleu', desc: 'Les fiches descriptives des achats eBlock : rapport d\'état, dommages, photos.' },
       { id: 'openlane', titre: 'Valeurs OpenLane', de: 'outils', onglet: 'openlane', parent: 'import', icone: 'resultat', couleur: 'violet', desc: 'Les ventes et la prévision de gros OpenLane pour nos véhicules.' },
       { id: 'd2c', titre: 'Import D2C', de: 'outils', onglet: 'd2c', parent: 'import', icone: 'rafraichir', couleur: 'sarcelle', desc: 'L\'inventaire que D2C Media reçoit du DMS : neufs, occasions, km et CARFAX.' },
+      { id: 'hawks', titre: 'Importation Hawks', de: 'outils', onglet: 'hawks', parent: 'import', icone: 'telecharger', couleur: 'orange', desc: 'Les données d\'EasyDeal de Hawkesbury et la comparaison avec CDK.', visible: function () { return !!(AMX.importHawks && AMX.importHawks.voit()); } },   /* 21 déc. : import-hawks.js */
       /* 4 nov. (Maxime : « il faut que l'onglet liste et audit et vérification excel soit ensemble dans outils et on peut
          l'appeler audit ») : une page de choix. « Listes et audits » quitte Inventaire mais garde sa clé de rôle
          « inventaire/listes » (`cle`) : mêmes droits sur le site, dans l'app (Audit) et au serveur (Onglets.gs). */

@@ -116,6 +116,7 @@
       { id: 'opportunites', titre: 'Opportunités d\'achat' },   /* 24 oct. : assets/opportunites.js (AMX.vues.Opportunites) */
       { id: 'verification', titre: 'Vérification Excel' },
       { id: 'd2c', titre: 'Import D2C' },
+      { id: 'hawks', titre: 'Importation Hawks', visible: function () { return !!(AMX.importHawks && AMX.importHawks.voit()); } },   /* 21 déc. : EasyDeal de Hawkesbury (import-hawks.js) */
       { id: 'equite', titre: 'Portefeuille BMW' }   /* 21 oct. : export InfoBahn (BMW Financial Services) → onglet Équité des neufs */
     ],
     monter: function (conteneur, ctx) { return new Outils(conteneur, ctx); }
@@ -131,10 +132,10 @@
     this.naviguer(ctx || {});
   }
   Outils.prototype.naviguer = function (ctx) {
-    var id = (ctx && (ctx.onglet === 'verification' || ctx.onglet === 'evaluations' || ctx.onglet === 'torque' || ctx.onglet === 'eblock' || ctx.onglet === 'openlane' || ctx.onglet === 'd2c' || ctx.onglet === 'equite' || ctx.onglet === 'opportunites' || ctx.onglet === 'imports')) ? ctx.onglet : 'evaluation';
+    var id = (ctx && (ctx.onglet === 'verification' || ctx.onglet === 'evaluations' || ctx.onglet === 'torque' || ctx.onglet === 'eblock' || ctx.onglet === 'openlane' || ctx.onglet === 'd2c' || ctx.onglet === 'equite' || ctx.onglet === 'opportunites' || ctx.onglet === 'imports' || ctx.onglet === 'hawks')) ? ctx.onglet : 'evaluation';
     if (!this.vues[id]) {
       // 16 oct. : « Import D2C » (assets/d2c.js, AMX.vues.ImportD2c) — l'inventaire que D2C Media reçoit du DMS.
-      this.vues[id] = id === 'imports' ? new AMX.vues.Imports(ctx) : id === 'verification' ? new Verification(ctx) : (id === 'd2c' ? new AMX.vues.ImportD2c(ctx) : (id === 'equite' ? new AMX.vues.ImportPortefeuille(ctx) : (id === 'evaluations' ? new AMX.vues.RegistreEvaluations(ctx) : (id === 'torque' ? new AMX.vues.ArchiveTorque(ctx) : (id === 'eblock' ? new AMX.vues.FichesEblock(ctx) : (id === 'openlane' ? new AMX.vues.ValeursOpenlane(ctx) : (id === 'opportunites' ? new AMX.vues.Opportunites(ctx) : new AMX.vues.Evaluation(ctx))))))));
+      this.vues[id] = id === 'hawks' ? new AMX.vues.ImportHawks(ctx) : id === 'imports' ? new AMX.vues.Imports(ctx) : id === 'verification' ? new Verification(ctx) : (id === 'd2c' ? new AMX.vues.ImportD2c(ctx) : (id === 'equite' ? new AMX.vues.ImportPortefeuille(ctx) : (id === 'evaluations' ? new AMX.vues.RegistreEvaluations(ctx) : (id === 'torque' ? new AMX.vues.ArchiveTorque(ctx) : (id === 'eblock' ? new AMX.vues.FichesEblock(ctx) : (id === 'openlane' ? new AMX.vues.ValeursOpenlane(ctx) : (id === 'opportunites' ? new AMX.vues.Opportunites(ctx) : new AMX.vues.Evaluation(ctx))))))));
       this.conteneur.appendChild(this.vues[id].el);
     } else if (this.vues[id].naviguer) {
       this.vues[id].naviguer(ctx);

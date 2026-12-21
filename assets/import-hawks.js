@@ -252,6 +252,7 @@
       '.hk-tuile .v { font-size: 40px; font-weight: 800; line-height: 1.15; letter-spacing: -.02em; font-variant-numeric: tabular-nums; } .hk-tuile .s { margin-top: auto; font-size: 14px; color: var(--encre-3); }',
       '.hk-tuile.vert .v { color: var(--vert-fonce); } .hk-tuile.bleu .v { color: var(--bleu); } .hk-tuile.rouge .v { color: var(--rouge); }',
       '.hk-tuile.ambre { background: #FEF6E7; border-color: #F6DEA8; } .hk-tuile.ambre .v { color: var(--ambre); }',
+      'button.hk-tuile { font: inherit; text-align: left; cursor: pointer; color: inherit; } .hk-tuile.prive { background: var(--violet-bg); border-color: var(--violet-bord); } .hk-tuile.prive .v { color: var(--violet); font-size: 28px; } .hk-tuile.prive .s + .s { margin-top: 0; } .hk h3 { scroll-margin-top: 90px; }',
       '.hk-tuile.attend { border-style: dashed; border-color: var(--ligne-forte); } .hk-tuile.attend .v { font-size: 22px; color: var(--encre-3); }',
       '.hk-retour { display: inline-flex; align-items: center; min-height: 48px; padding: 0 20px; margin: 0 0 14px; background: var(--carte); border: 1px solid var(--ligne); border-radius: 14px; font: inherit; font-size: 16px; font-weight: 700; cursor: pointer; color: var(--encre); }',
       '.hk-tete { display: flex; align-items: baseline; gap: 6px 14px; flex-wrap: wrap; margin: 0 0 14px; } .hk-tete h2 { margin: 0; font-size: 24px; } .hk-tete span { font-size: 15px; color: var(--encre-3); }',
@@ -263,7 +264,7 @@
       '.hk-carte details { font-size: 14px; } .hk-carte summary { min-height: 32px; display: flex; align-items: center; cursor: pointer; font-weight: 600; color: var(--vert-fonce); } .hk-carte details .hk-faits { margin-top: 8px; }',
       '.hk-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto; } .hk a.hk-action { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 16px; border: 1px solid var(--ligne-forte); border-radius: 12px; font-size: 15px; font-weight: 700; } .hk a.hk-action.plein { background: var(--vert); border-color: var(--vert); color: #fff; }',
       '.hk-auto { padding: 10px 14px; border-radius: 12px; background: var(--carte-2); } .hk-auto b { display: block; font-size: 16px; } .hk-auto span { font-size: 14px; color: var(--encre-3); } .hk-faits strong { font-size: 16px; font-variant-numeric: tabular-nums; } .hk-note { margin: 10px 4px 0; font-size: 14px; color: var(--encre-3); }',
-      '.hk-gros { display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: 10px; } .hk-gros > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 12px 14px; border-radius: 14px; background: var(--vert-clair); } .hk-gros span { font-size: 13px; color: var(--encre-2); } .hk-gros b { font-size: 20px; font-weight: 800; line-height: 1.2; font-variant-numeric: tabular-nums; } .hk-gros i { font-style: normal; font-size: 13px; color: var(--encre-3); }',
+      '.hk-gros { display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: 10px; } .hk-gros > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 12px 14px; border-radius: 14px; background: var(--vert-clair); } .hk-gros span { font-size: 13px; color: var(--encre-2); } .hk-gros b { font-size: 20px; font-weight: 800; line-height: 1.2; font-variant-numeric: tabular-nums; } .hk-gros .vide { background: var(--carte-2); } .hk-gros .vide b { font-size: 16px; font-weight: 600; color: var(--encre-3); } .hk-gros i { font-style: normal; font-size: 13px; color: var(--encre-3); }',
       '.hk-plus { display: flex; justify-content: center; margin: 20px 0; } .hk-plus button { min-height: 54px; padding: 0 30px; font-size: 16px; border-radius: 16px; }',
       '.hk-fiche { padding: 24px 26px; border-radius: 20px; margin-bottom: 16px; } .hk-fiche h2 { margin: 0; font-size: 28px; line-height: 1.2; overflow-wrap: anywhere; } .hk-fiche .hk-actions { margin: 0; } .hk-fiche .hk-action { min-height: 50px; }',
       '.hk-sections { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; margin: 0 0 18px; } .hk-section { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 76px; padding: 8px; background: var(--carte); border: 1px solid var(--ligne); border-radius: 16px; font: inherit; cursor: pointer; color: var(--encre-2); } .hk-section b { font-size: 22px; font-weight: 800; line-height: 1.1; color: var(--encre); } .hk-section span { font-size: 14px; font-weight: 700; } .hk-section.actif { background: var(--vert); border-color: var(--vert); color: #fff; } .hk-section.actif b { color: #fff; }',
@@ -288,7 +289,7 @@
   ImportHawks.prototype.lireEtat = function () {
     var self = this;
     return appel({ op: 'etat' }, { rejouer: true }).then(function (d) {
-      self.etat = d.etat || {}; self.etatConnu = 'oui';
+      self.etat = d.etat || {}; self.etatConnu = 'oui'; self.prive = d.prive || null;
       var t = {}; Object.keys(self.etat).forEach(function (k) { t[k] = self.etat[k].n; }); totaux(t);
     }, function (e) { self.etatConnu = 'echec'; erreur(e); }).then(function () { if (!self.enCours && !self.arret && /^(clients|dossiers|verifier|import)$/.test(self.p)) self.rendre(); });
   };
@@ -297,7 +298,7 @@
   ImportHawks.prototype.naviguer = function (ctx) {
     if (!peutVoir()) return;
     if (this.enCours) { AMX.toast('Un import est en cours : attendez la fin.'); return; }
-    this.params = (ctx && ctx.params) || {}; this.p = /^(clients|dossiers|verifier|import|liste|fiche)$/.test(this.params.p) ? this.params.p : 'clients';
+    this.params = (ctx && ctx.params) || {}; this.p = /^(clients|dossiers|verifier|import|liste|fiche|prive)$/.test(this.params.p) ? this.params.p : 'clients';
     this.cle = JSON.stringify([this.p, this.params.g, this.params.t, this.params.id]);
     this.rendre();
     var self = this, y = this.hauteurs[this.cle]; if (y) setTimeout(function () { window.scrollTo(0, y); }, 60);
@@ -308,8 +309,8 @@
     return h('a.' + sel, Object.assign({ href: lienVers(q), onclick: function (e) { if (e.metaKey || e.ctrlKey || e.shiftKey) return; self.hauteurs[self.cle] = window.scrollY; } }, attrs || {}), enfants);
   };
   ImportHawks.prototype.rendre = function () {
-    var self = this, t = this.params.t, actif = this.p === 'liste' ? (t ? (DOSSIERS.indexOf(t) >= 0 ? 'dossiers' : 'verifier') : 'clients') : this.p === 'fiche' ? 'clients' : this.p;
-    this.el.classList.toggle('hk-dedans', this.p === 'liste' || this.p === 'fiche');   /* sur téléphone, une liste ou une fiche prend tout l'écran */
+    var self = this, t = this.params.t, actif = this.p === 'liste' ? (t ? (DOSSIERS.indexOf(t) >= 0 ? 'dossiers' : 'verifier') : 'clients') : this.p === 'fiche' || this.p === 'prive' ? 'clients' : this.p;
+    this.el.classList.toggle('hk-dedans', this.p === 'liste' || this.p === 'fiche' || this.p === 'prive');   /* sur téléphone, une liste ou une fiche prend tout l'écran */
     this.tour++; vide(this.elOnglets); vide(this.elCorps);
     ONGLETS.forEach(function (o) { self.elOnglets.appendChild(self.lien('hk-onglet' + (o[0] === actif ? '.actif' : ''), { p: o[0] }, { 'aria-current': o[0] === actif ? 'page' : null }, [icone(o[2]), h('span', { text: o[1] })])); });
     this['ecran_' + this.p]();
@@ -365,7 +366,7 @@
   ImportHawks.prototype.ecran_clients = function () {
     var self = this, ici = this.tour, g = h('div.hk-tuiles'), barre = h('div'); this.q = '';   /* une tuile montre toujours toute sa liste */
     this.elCorps.appendChild(this.recherche('Nom, téléphone, modèle, NIV…', function () { self.partir({ p: 'liste' }); }));
-    var dessiner = function (n) { vide(g); STATUTS.forEach(function (x) { var v = n[x.id || 'tous']; g.appendChild(tuile(self, x.id ? { p: 'liste', g: x.id } : { p: 'liste' }, x.nom, v === undefined ? '…' : AMX.fmtNombre(v), x.s, x.c)); }); };
+    var dessiner = function (n) { vide(g); STATUTS.forEach(function (x) { var v = n[x.id || 'tous']; g.appendChild(tuile(self, x.id ? { p: 'liste', g: x.id } : { p: 'liste' }, x.nom, v === undefined ? '…' : AMX.fmtNombre(v), x.s, x.c)); }); if (self.prive) { var y = tuile(self, { p: 'prive' }, self.prive.titre, 'Ouvrir', self.prive.sous, 'prive', 'cadenas'); y.appendChild(h('div.s', { text: self.prive.note })); g.appendChild(y); } };
     var f = this.f, t = totaux(); dessiner(filtree(f) ? {} : t.clients || { tous: t.Clients });
     barre.appendChild(h('p.hk-lecture', 'Les filtres par conseiller, région et modèle arrivent…')); this.elCorps.appendChild(barre); this.elCorps.appendChild(g);
     indexClients().then(function (d) {
@@ -373,6 +374,29 @@
       var compter = function () { var l = trier(d.clients, f), n = {}; STATUTS.forEach(function (x) { n[x.id || 'tous'] = duStatut(l, x).length; }); if (!filtree(f)) totaux({ clients: n }); dessiner(n); };
       vide(barre).appendChild(self.filtres(d, false, compter)); compter();
     }, function (e) { if (ici === self.tour) vide(barre).appendChild(h('p', { text: AMX.erreurTexte(e) })); });
+  };
+
+  /* ------------------------------ Écran privé : le serveur décide qui y a droit et fournit tous les textes ------------------------------ */
+  ImportHawks.prototype.ecran_prive = function () {
+    var self = this, ici = this.tour, zone = h('div', [h('div.hk-plus', [AMX.chargeur('Croisement des ventes', { compact: true })])]);
+    this.retour({ p: 'clients' }, 'Toutes les tuiles'); this.elCorps.appendChild(zone);
+    garde({ op: 'prive' }).then(function (d) {
+      if (ici !== self.tour) return; vide(zone);
+      zone.appendChild(h('div.hk-tuiles', d.sections.map(function (x, i) { return h('button.hk-tuile' + (x.c && x.c !== 'gris' ? '.' + x.c : ''), { type: 'button', onclick: function () { document.getElementById('hk-pv' + i).scrollIntoView({ behavior: 'smooth', block: 'start' }); } }, [h('div.t', { text: x.t }), h('div.v', { text: AMX.fmtNombre(x.l.length) }), h('div.s', { text: x.s })]); })));
+      zone.appendChild(h('p.hk-note', { text: AMX.fmtNombre(d.ventes) + ' ventes au détail vérifiées depuis le ' + d.depuis + '. ' + d.note }));
+      d.sections.forEach(function (x, i) {
+        if (!x.l.length) return; zone.appendChild(h('h3', { id: 'hk-pv' + i, text: x.t + ' (' + x.l.length + ')' }));
+        zone.appendChild(h('div.hk-liste', x.l.map(function (c) {
+          var col = function (titre, l) { return h('div', [h('b', { text: titre })].concat(l.map(function (y) { return h('div', [h('div', { text: [y[1] || 'Véhicule non inscrit', y[2]].filter(Boolean).join(' · ') }), h('div.sous', { text: [y[0], y[3]].filter(Boolean).join(' · ') })]); }))); };
+          return h('div.hk-carte', [h('div.nom', { text: c.noms.join(' / ') || 'Sans nom' }), h('div.hk-puces', [puce('Même ' + c.par.join(', '), x.c), c.noms.length > 1 ? puce('Plusieurs noms, même numéro', 'ambre') : null]),
+            h('div.hk-gros', [['Évalué à Ste-Marie', c.dates.stm], ['Évalué à Hawkesbury', c.dates.hawks], ['Vendu à Hawkesbury', c.dates.vente]].map(function (y) { return h('div' + (y[1] ? '' : '.vide'), [h('span', { text: y[0] }), h('b', { text: y[1] ? y[1][0] : 'Aucune trouvée' }), y[1] ? h('i', { text: [y[1][1], y[1][2]].filter(Boolean).join(' · ') }) : null]); })),
+            c.dates.jours !== null && c.dates.jours >= 0 ? h('div.sous', { text: c.dates.jours === 0 ? 'Vendu le jour même de l\'évaluation de Ste-Marie.' : 'Vendu ' + AMX.fmtNombre(c.dates.jours) + (c.dates.jours > 1 ? ' jours' : ' jour') + ' après l\'évaluation de Ste-Marie.' }) : null,
+            c.dates.toutes.length > 1 ? h('details', [h('summary', 'Toutes les évaluations (' + c.dates.toutes.length + ')')].concat(c.dates.toutes.map(function (y) { return h('div', { text: y[0] + ' · ' + y[1] + ' · ' + [y[2], y[3]].filter(Boolean).join(' · ') }); }))) : null,
+            h('div.hk-paire', [col(d.colonnes[0], c.stm), col(d.colonnes[1], c.hawks)]), h('div.hk-actions', [c.tels[0] ? h('span.sous', { text: 'Tél. ' + c.tels.map(function (t) { return AMX.telephoneTexte(t); }).join(', ') }) : null, c.id ? self.lien('hk-action', { p: 'fiche', id: c.id }, {}, 'Voir la fiche') : null])]);
+        })));
+      });
+      var y = self.hauteurs[self.cle]; if (y) window.scrollTo(0, y);
+    }, function (e) { if (ici === self.tour) vide(zone).appendChild(h('div.hk-vide', { text: AMX.erreurTexte(e) })); });
   };
 
   /* ------------------------------ Gros onglets Dossiers et À vérifier ------------------------------ */

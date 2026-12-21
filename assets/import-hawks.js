@@ -66,7 +66,58 @@
     out.cdk = b.lignes.filter(function (r, i) { return !pris[i]; });
     return out;
   }
-  if (typeof module !== 'undefined' && module.exports) { module.exports = { regrouper: regrouper, comparer: comparer, deviner: deviner, nombre: nombre, norm: norm }; return; }
+  /* ------------------------------ Régions (pure, testée) ------------------------------
+     D'après le code postal ; sans adresse (plus de la moitié d'EasyDeal), d'après l'indicatif du téléphone, et on le dit. */
+  var REGIONS = ['Hawkesbury et Prescott', 'Rockland, Casselman et Russell', 'Glengarry et Cornwall', 'Ottawa', 'Argenteuil (Lachute, Grenville)', 'Petite-Nation (Papineauville)', 'Gatineau et Outaouais', 'Vaudreuil-Soulanges', 'Laurentides', 'Montréal et Laval', 'Montérégie et Rive-Sud', 'Lanaudière', 'Ailleurs au Québec', 'Ailleurs en Ontario', 'Autres provinces'];
+  var INDICATIFS = [[/^(613|343|753)/, 'Sans adresse · tél. 613 / 343 (Est ontarien)'], [/^(819|873|468)/, 'Sans adresse · tél. 819 / 873 (Outaouais, Mauricie, Estrie)'], [/^(450|579|354)/, 'Sans adresse · tél. 450 / 579 (couronne de Montréal)'], [/^(514|438|263)/, 'Sans adresse · tél. 514 / 438 (Montréal)']], SANS = 'Sans adresse · autre indicatif';
+  function regionDe(cp, ville, tel) {
+    var c = norm(cp).slice(0, 3), v = norm(ville);
+    if (!/^[A-Z]\d[A-Z]$/.test(c)) { var t = String(tel || '').replace(/\D/g, '').replace(/^1(?=\d{10}$)/, ''); for (var i = 0; i < INDICATIFS.length; i++) if (INDICATIFS[i][0].test(t)) return INDICATIFS[i][1]; return SANS; }
+    if (/^K(6A|0B)/.test(c)) return REGIONS[0];
+    if (c === 'K0A') return /FITZROY|OSGOODE|CARLSBAD|ASHTON|^CARP$|PAKENHAM|WOODLAWN|WOODLAND|WHITELAKE|METCALF|RICHMOND|GREELY|KINBURN|DUNROBIN|MUNSTER|NORTHGOWER|KARS|CUMBERLAND|NAVAN|EDWARDS|VERNON|ALMONTE|KENMORE/.test(v) ? REGIONS[3] : REGIONS[1];
+    if (/^K4[KR]/.test(c)) return REGIONS[1];
+    if (/^K(0C|6[HJK])/.test(c)) return REGIONS[2];
+    if (/^K[124]/.test(c)) return REGIONS[3];
+    if (/^J8[GH]/.test(c)) return REGIONS[4];
+    if (c === 'J0V') return /AVEL|PAPINEAU|MONTEBEL|FASSET|RIPON|NOTREDAME|PLAISANCE|CHENE|LACSIMON|DUHAMEL|NAMUR|NEMUR|MONTPEL|BOILEAU|BONSECOURS|EMILE|SIXTE/.test(v) && !/POINTEAUXCHENE/.test(v) ? REGIONS[5] : /PLACIDE|JEROME/.test(v) ? REGIONS[8] : REGIONS[4];
+    if (/^J(8[L-Z]|9[ABHJ]|0X)/.test(c)) return REGIONS[6];
+    if (/^J(7[TVWX]|0P)/.test(c)) return REGIONS[7];
+    if (/^J(8[A-F]|5[LJ]|6Z|7[A-HJNPRYZ]|0[RTN])/.test(c)) return REGIONS[8];
+    if (/^H/.test(c)) return REGIONS[9];
+    if (/^J(5[MNTWXYZ]|6[AEVWXY]|7[KLM]|0K)/.test(c)) return REGIONS[11];
+    if (/^J(3|4|5[ABCR]|6[JKNRST]|2[WXYSTKNL]|0[LSHJ])/.test(c)) return REGIONS[10];
+    if (/^[GJ]/.test(c)) return REGIONS[12];
+    if (/^[KLMNP]/.test(c)) return REGIONS[13];
+    return REGIONS[14];
+  }
+  /* « ST-ANDRE-D'ARGENTEUIL », « Saint André d Argenteuil » : une seule ville dans la liste. */
+  function cleVille(v) { return norm(String(v || '').replace(/\bSTE\b\.?/gi, 'SAINTE').replace(/\bST\b\.?/gi, 'SAINT')).replace(/^LORIGNAL.*|^LORIGNIAL$|^ORIGNAL$/, 'LORIGNAL').replace(/^(VANKLEEK|VANLEEK|VANKLEE).*$/, 'VANKLEEKHILL').replace(/^P[AL]*ANTAGENET$/, 'PLANTAGENET').replace(/^.*GR.*SURLAROUGE$|^GRENVILLESURROUGE$/, 'GRENVILLESURLAROUGE').replace(/^BROW.*CHAT.*$/, 'BROWNSBURGCHATHAM').replace(/^S.*ANDRE.*ARGENT.*$/, 'SAINTANDREDARGENTEUIL').replace(/^S.*ANDREAVEL.*$/, 'SAINTANDREAVELLIN').replace(/^CASSLEMAN$/, 'CASSELMAN'); }
+  function joli(x) { return String(x || '').trim().toLowerCase().replace(/(^|[\s'’\-.(])([a-zà-ÿ])/g, function (m, a, b) { return a + b.toUpperCase(); }); }
+  /* ------------------------------ Modèles, versements et dettes (pures, testées) ------------------------------
+     « K1500 SIERRA CREW CAB DENALI STD/BOX (5SA) », « Sierra 1500 » et « 1500 DENALI » : un seul choix dans la liste. */
+  var FAMILLES = [[/SIERRA.*\bEV\b/, 'GMC Sierra EV'], [/SILV(ERADO)?\b.*\bEV\b/, 'Chevrolet Silverado EV'], [/HUMMER/, 'GMC Hummer EV'], [/EQUINOX.*\bEV\b/, 'Chevrolet Equinox EV'], [/EQUINOX/, 'Chevrolet Equinox'], [/TRAIL ?BLAZER/, 'Chevrolet Trailblazer'], [/BLAZER.*\bEV\b/, 'Chevrolet Blazer EV'], [/BLAZER/, 'Chevrolet Blazer'], [/\bBOLT/, 'Chevrolet Bolt'],
+    [/ENCORE ?GX/, 'Buick Encore GX'], [/ENCORE/, 'Buick Encore'], [/ENVISION/, 'Buick Envision'], [/ENVISTA/, 'Buick Envista'], [/ENCLAVE/, 'Buick Enclave'], [/ESCALADE.*\bIQL?\b|^IQL?\b/, 'Cadillac Escalade IQ'], [/ESCALADE/, 'Cadillac Escalade'], [/\b(LYRIQ|OPTIQ|VISTIQ|XT4|XT5|XT6|CT4|CT5)/, 'Cadillac *'], [/\b(TRAX|TRAVERSE|TAHOE|SUBURBAN|COLORADO|MALIBU|CRUZE|SPARK|CAMARO|CORVETTE|EXPRESS|IMPALA|SONIC)\b/, 'Chevrolet *'], [/\b(TERRAIN|ACADIA|YUKON|CANYON|SAVANA)\b/, 'GMC *']];
+  function familleDe(marque, modele) {
+    var m = String(modele || '').toUpperCase().replace(/[^A-Z0-9/().\- ]/g, ' ').trim(), b = String(marque || '').toUpperCase(); if (!m) return '';
+    if (b.indexOf(' ') > 0 && /^[A-Z0-9]{4,7}$/.test(m)) { m = b; b = b.split(' ')[0]; }   /* « CHEVROLET TRAX FWD » + « 1TU58 » : le modèle est dans la marque */
+    for (var i = 0; i < FAMILLES.length; i++) { var x = FAMILLES[i][0].exec(m); if (x) return FAMILLES[i][1].replace('*', /^(XT|CT)/.test(x[1] || '') ? x[1] : joli(x[1] || '')); }
+    var hd = /2500|3500|\bHD\b|HEAVY/.test(m), silv = /SILV/.test(m), sierra = /SIERRA|DENALI|AT4|ELEVATION/.test(m);
+    if (silv || sierra || (/\b[CK]?(1500|2500|3500)\b/.test(m) && /CHEV|GMC|^$/.test(b))) return (sierra && !silv || (!silv && /GMC/.test(b)) ? 'GMC Sierra ' : 'Chevrolet Silverado ') + (hd ? 'HD' : '1500');
+    var t = m.split(/\s+/); return (joli(b) + ' ' + (/^(GRAND|SANTA|MODEL|LAND|RANGE|TOWN|PARK|CROWN|MUSTANG|COROLLA|PT)$/.test(t[0]) && t[1] && !/^(LE|SE|GT)$/.test(t[1]) ? t[0] + ' ' + t[1] : t[0]).replace(/[A-Z]{4,}/g, joli)).trim();
+  }
+  var FREQ = { 'MENSUEL': [12, '/ mois'], '2 SEMAINES': [26, '/ 2 sem.'], 'HEBDOMADAIRE': [52, '/ sem.'], '2 x MOIS': [24, '2 x / mois'] };
+  /* c = { type, versement, freq, terme, taux, residuel, debut }. Le solde = la valeur, au taux du contrat, des versements qui restent
+     (plus le résiduel d'une location). Estimé : on suppose tous les versements faits, sans paiement anticipé. */
+  function calculer(c, quand) {
+    var v = nombre(c.versement), f = FREQ[String(c.freq || '')], n = nombre(c.terme), d = /^(\d{4})-(\d\d)-(\d\d)/.exec(String(c.debut || '')), out = { comptant: c.type === 'Comptant', versement: null, dette: null };
+    if (out.comptant || !/^(Financement|Location)$/.test(c.type) || !v || !f) return out;
+    out.versement = v; out.par = f[1]; out.mois = v * f[0] / 12;
+    if (!n || !d) return out;
+    var total = Math.round(n * f[0] / 12), faits2 = Math.max(0, Math.floor((quand - new Date(+d[1], d[2] - 1, +d[3])) / 86400000 / 365.25 * f[0])), reste = Math.max(0, total - faits2), i = (nombre(c.taux) || 0) / 100 / f[0];
+    out.reste = reste; out.restants = Math.ceil(reste * 12 / f[0]); out.dette = reste ? v * (i ? (1 - Math.pow(1 + i, -reste)) / i : reste) + (c.type === 'Location' ? (nombre(c.residuel) || 0) * Math.pow(1 + i, -reste) : 0) : 0;
+    return out;
+  }
+  if (typeof module !== 'undefined' && module.exports) { module.exports = { familleDe: familleDe, calculer: calculer, regionDe: regionDe, cleVille: cleVille, joli: joli, REGIONS: REGIONS, regrouper: regrouper, comparer: comparer, deviner: deviner, nombre: nombre, norm: norm }; return; }
 
   var AMX = racine.AMX, h = AMX.h;
   function peutVoir() { var p = AMX.session && AMX.session.perms; return !!(p && p.role === 'proprietaire'); }
@@ -113,11 +164,11 @@
   /* Chaque onglet du classeur : sa tuile, puis ce qu'une carte montre en premier. Le reste est sous « Tous les détails ». */
   var VEH = ['Année', 'Marque', 'Modèle', 'Version'];
   var CARTES = {
-    'Contrats': { nom: 'Contrats', s: 'achats et locations', ic: 'vente', titre: VEH, date: 'Livraison', montant: 'Prix de vente', puces: ['État', 'Type', 'Statut'], faits: ['Versement', 'Fréquence', 'Terme (mois)', 'Taux (%)', 'Banque', 'Fin de contrat', '# Stock', 'NIV'] },
-    'Soumissions': { nom: 'Soumissions', s: 'tous les prix présentés', ic: 'offres', titre: VEH, date: 'Date', montant: 'Prix de vente', puces: ['État', 'Type', 'Raison de la perte'], faits: ['Versement', 'Fréquence', 'Terme (mois)', 'Taux (%)', 'Comptant', 'Échange alloué', '# Stock', 'NIV'] },
+    'Contrats': { nom: 'Contrats', s: 'achats et locations', ic: 'vente', titre: VEH, date: 'Livraison', montant: 'Prix de vente', puces: ['État', 'Type', 'Statut'], faits: ['Terme (mois)', 'Taux (%)', 'Banque', 'Versement', 'Fréquence', 'Comptant', 'Échange alloué', 'Solde dû échange', 'Résiduel ($)', '# Stock', 'NIV'] },
+    'Soumissions': { nom: 'Soumissions', s: 'tous les prix présentés', ic: 'offres', titre: VEH, date: 'Date', montant: 'Prix de vente', puces: ['État', 'Type', 'Raison de la perte'], faits: ['Versement', 'Fréquence', 'Terme (mois)', 'Taux (%)', 'Comptant', 'Échange alloué', 'Solde dû échange', '# Stock', 'NIV'] },
     'Ventes au Livre': { nom: 'Livre des ventes', s: 'les ventes de ScanAutomax', ic: 'resultat', titre: VEH, date: 'Date', puces: ['Type', 'Statut'], faits: ['Paiement', '# Stock', 'NIV', 'Client au Livre'] },
     'Contrats GM': { nom: 'Financière GM', s: 'contrats de GM Dealer Direct', ic: 'relance', titre: ['Année', 'Modèle'], date: 'Fin', dateNom: 'Finit le', puces: ['Type'], faits: ['Début', 'Terme (mois)', 'Nom chez GM', 'NIV', 'Note'] },
-    'Véhicules échange': { nom: 'Échanges', s: 'véhicules repris ou évalués', ic: 'voiture', titre: VEH, date: 'Date', montant: 'Valeur allouée', puces: [], faits: ['Km', 'Valeur réelle', 'Solde dû', 'Surévaluation', 'NIV'] },
+    'Véhicules échange': { nom: 'Échanges', s: 'véhicules repris ou évalués', ic: 'voiture', titre: VEH, date: 'Date', montant: 'Valeur allouée', puces: [], faits: ['Solde dû', 'Km', 'Valeur réelle', 'Surévaluation', 'NIV'] },
     'Produits F&I': { nom: 'Produits F&I', s: 'protections et garanties', ic: 'ok', titre: ['Produit'], date: 'Date contrat', montant: 'Prix de vente', puces: ['Contrat'], faits: ['Coûtant', 'Profit'] },
     'Crédit et emplois': { nom: 'Crédit et emplois', s: 'demandes de crédit', ic: 'cadenas', titre: ['Employeur'], sinon: 'Demande de crédit', date: 'Date', puces: ['Rôle', 'Portail'], faits: ['Occupation', 'Revenu brut (annuel probable)', 'Revenu mensuel brut', 'Loyer ou paiement mensuel', 'Commentaires'] },
     'Bons de préparation': { nom: 'Bons de préparation', s: 'travaux avant livraison', ic: 'outils', titre: ['Année', 'Marque', 'Modèle'], date: 'Date', puces: [], faits: ['Travaux', 'Livraison', '# Stock', 'NIV'] },
@@ -141,6 +192,38 @@
     if (x) { Object.assign(t, x); try { localStorage.setItem(NOMBRES, JSON.stringify(t)); } catch (e) {} }
     return t;
   }
+  /* Tous les clients, une seule lecture par visite (op « index ») : tuiles, filtres, recherche et tri sont ensuite immédiats. */
+  function indexClients() {
+    return garde({ op: 'index' }).then(function (d) {
+      if (d.pret) return d;
+      var e = d.entetes, ix = function (n) { return e.indexOf(n); }, iV = ix('Ville'), iP = ix('Code postal'), iT = [ix('Téléphone'), ix('Cellulaire / autre'), ix('Bureau')], iC = ix('Conseiller (dernier)'), noms = {};
+      d.clients = d.lignes.map(function (r) {
+        var kv = cleVille(r[iV]), v = kv ? joli(String(r[iV]).replace(/[-_]/g, ' ').replace(/\s+/g, ' ')) : ''; if (kv) { noms[kv] = noms[kv] || {}; noms[kv][v] = (noms[kv][v] || 0) + 1; }
+        return { r: r, id: r[0], cons: joli(r[iC]) || 'Sans conseiller', region: regionDe(r[iP], r[iV], r[iT[0]] || r[iT[1]] || r[iT[2]]), kv: kv, ville: '', statut: r[ix('Statut client')], recent: r[ix('Actif (90 jours)')] === 'Oui', nom: norm(r[2] || r[3] || r[1]) + ' ' + norm(r[1]),
+          date: [r[ix('Dernier achat')], r[ix('Dernière soumission')]].sort().pop(), texte: r.join(' ').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(), tel: r.join('|').replace(/[^\d|]/g, '') };
+      });
+      var plusVu = {}; Object.keys(noms).forEach(function (k) { plusVu[k] = Object.keys(noms[k]).sort(function (a, b) { return noms[k][b] - noms[k][a]; })[0]; });
+      var parId = {}, auj = new Date(); d.clients.forEach(function (c) { c.ville = c.kv === 'LORIGNAL' ? 'L\'Orignal' : c.kv ? plusVu[c.kv] : ''; c.a = {}; c.vu = {}; c.autos = 0; c.tous = []; c.autres = []; parId[c.id] = c; });
+      var a = function (id, annee, marque, modele, niv) { var c = parId[id], f = familleDe(marque, modele); if (!c) return null; if (f) c.a[f] = 1; c.texte += ' ' + [annee, marque, modele, f, niv].join(' ').toLowerCase(); return c; };
+      (d.contrats || []).slice().sort(function (x, y) { return x[4] < y[4] ? -1 : 1; }).forEach(function (x) {   /* le plus récent en dernier : c'est lui que la carte montre */
+        var c = a(x[0], x[1], x[2], x[3], x[13]); if (!c) return; c.autos++;
+        c.auto = { annee: x[1], famille: familleDe(x[2], x[3]), debut: x[4], fin: x[5], type: x[6], banque: x[12], k: calculer({ type: x[6], versement: x[7], freq: x[8], terme: x[9], taux: x[10], residuel: x[11], debut: x[4] }, auj) }; c.tous.push(c.auto);
+      });
+      var nivs = {}; (d.contrats || []).forEach(function (x) { if (x[13]) nivs[x[13]] = 1; });   /* le même véhicule au Livre ou chez GM : le contrat suffit */
+      (d.livre || []).forEach(function (x) { if (nivs[x[5]]) return; var c = a(x[0], x[1], x[2], x[3], x[5]); if (c) c.autres.push({ annee: x[1], famille: familleDe(x[2], x[3]), type: 'Livre des ventes', k: { versement: null, dette: null, comptant: true } }); }); (d.gm || []).forEach(function (x) { if (nivs[x[6]]) return; var c = a(x[0], x[1], '', x[2], x[6]); if (c) c.autres.push({ annee: x[1], famille: familleDe('', x[2]), fin: x[4], type: x[5], banque: 'Financière GM', k: { versement: null, dette: null } }); });
+      (d.soumissions || []).forEach(function (x) { var c = parId[x[0]], f = familleDe(x[1], x[2]); if (c && f) c.vu[f] = 1; });
+      d.pret = true; return d;
+    });
+  }
+  function trier(l, f, sauf) {   /* sauf = le filtre à ignorer : une liste déroulante montre ce que chaque choix donnerait */
+    return l.filter(function (c) { return (sauf === 'cons' || !f.cons || c.cons === f.cons) && (sauf === 'region' || !f.region || c.region === f.region) && (sauf === 'region' || sauf === 'ville' || !f.ville || c.kv === f.ville) && (sauf === 'a' || !f.a || c.a[f.a]) && (sauf === 'vu' || !f.vu || c.vu[f.vu]); });
+  }
+  function chercher(l, q) {
+    var mots = String(q || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().split(/\s+/).filter(Boolean), num = String(q || '').replace(/[\s().\-+]/g, '');
+    if (!mots.length) return l;
+    if (/^\d{4,}$/.test(num)) return l.filter(function (c) { return c.tel.indexOf(num) >= 0; });
+    return l.filter(function (c) { return mots.every(function (m) { return c.texte.indexOf(m) >= 0; }); });
+  }
   function lienVers(q) { return AMX.lien('outils', 'hawks', q || {}); }
   function icone(n) { return h('span.hk-ic', { html: AMX.icones[n] || AMX.icones.info, 'aria-hidden': 'true' }); }
   function plein(x) { return x !== '' && x !== null && x !== undefined; }
@@ -161,6 +244,8 @@
       '.hk-ic { display: inline-flex; flex: none; } .hk-ic svg { width: 24px; height: 24px; }',
       '.hk-cherche { display: flex; gap: 10px; margin: 0 0 18px; } .hk-cherche input { flex: 1 1 auto; min-width: 0; min-height: 56px; padding: 0 20px; font: inherit; font-size: 17px; border: 1px solid var(--ligne-forte); border-radius: 16px; background: var(--carte); color: var(--encre); } .hk-cherche input:focus { outline: none; border-color: var(--vert); box-shadow: 0 0 0 3px rgba(0, 136, 64, .15); }',
       '.hk-cherche button { min-height: 56px; padding: 0 24px; border-radius: 16px; font-size: 16px; }',
+      '.hk-boite > summary { display: none; }',
+      '.hk-filtres { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; margin: 0 0 18px; } .hk-filtres label { flex: 1 1 210px; min-width: 0; } .hk-filtres label span { display: block; margin: 0 0 5px 4px; font-size: 14px; font-weight: 700; color: var(--encre-2); } .hk-filtres select { width: 100%; min-height: 52px; padding: 0 14px; font: inherit; font-size: 16px; font-weight: 600; color: var(--encre); background: var(--carte); border: 1px solid var(--ligne-forte); border-radius: 14px; text-overflow: ellipsis; } .hk-filtres select.actif { border: 2px solid var(--vert); background: var(--vert-clair); } .hk-filtres button { min-height: 52px; padding: 0 20px; border-radius: 14px; font-size: 15px; } .hk-lecture { margin: 0 0 18px; font-size: 14px; color: var(--encre-3); }',
       '.hk-tuiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }',
       '.hk-tuile { display: flex; flex-direction: column; gap: 4px; min-height: 148px; padding: 18px 20px; background: var(--carte); border: 1px solid var(--ligne); border-radius: 20px; }',
       '.hk-tuile .t { display: flex; align-items: center; gap: 10px; font-size: 16px; font-weight: 700; color: var(--encre-2); } .hk-tuile .t .hk-ic { color: var(--vert-fonce); }',
@@ -177,20 +262,22 @@
       '.hk-faits { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 10px 16px; } .hk-faits > div { min-width: 0; overflow-wrap: anywhere; font-size: 15px; } .hk-faits .large { grid-column: 1 / -1; } .hk-faits b { display: block; font-size: 13px; font-weight: 500; color: var(--encre-3); }',
       '.hk-carte details { font-size: 14px; } .hk-carte summary { min-height: 32px; display: flex; align-items: center; cursor: pointer; font-weight: 600; color: var(--vert-fonce); } .hk-carte details .hk-faits { margin-top: 8px; }',
       '.hk-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto; } .hk a.hk-action { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 16px; border: 1px solid var(--ligne-forte); border-radius: 12px; font-size: 15px; font-weight: 700; } .hk a.hk-action.plein { background: var(--vert); border-color: var(--vert); color: #fff; }',
+      '.hk-auto { padding: 10px 14px; border-radius: 12px; background: var(--carte-2); } .hk-auto b { display: block; font-size: 16px; } .hk-auto span { font-size: 14px; color: var(--encre-3); } .hk-faits strong { font-size: 16px; font-variant-numeric: tabular-nums; } .hk-note { margin: 10px 4px 0; font-size: 14px; color: var(--encre-3); }',
+      '.hk-gros { display: grid; grid-template-columns: repeat(auto-fit, minmax(135px, 1fr)); gap: 10px; } .hk-gros > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 12px 14px; border-radius: 14px; background: var(--vert-clair); } .hk-gros span { font-size: 13px; color: var(--encre-2); } .hk-gros b { font-size: 20px; font-weight: 800; line-height: 1.2; font-variant-numeric: tabular-nums; } .hk-gros i { font-style: normal; font-size: 13px; color: var(--encre-3); }',
       '.hk-plus { display: flex; justify-content: center; margin: 20px 0; } .hk-plus button { min-height: 54px; padding: 0 30px; font-size: 16px; border-radius: 16px; }',
       '.hk-fiche { padding: 24px 26px; border-radius: 20px; margin-bottom: 16px; } .hk-fiche h2 { margin: 0; font-size: 28px; line-height: 1.2; overflow-wrap: anywhere; } .hk-fiche .hk-actions { margin: 0; } .hk-fiche .hk-action { min-height: 50px; }',
       '.hk-sections { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; margin: 0 0 18px; } .hk-section { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 76px; padding: 8px; background: var(--carte); border: 1px solid var(--ligne); border-radius: 16px; font: inherit; cursor: pointer; color: var(--encre-2); } .hk-section b { font-size: 22px; font-weight: 800; line-height: 1.1; color: var(--encre); } .hk-section span { font-size: 14px; font-weight: 700; } .hk-section.actif { background: var(--vert); border-color: var(--vert); color: #fff; } .hk-section.actif b { color: #fff; }',
       '.hk h3 { margin: 22px 0 10px; font-size: 19px; } .hk h3:first-child { margin-top: 0; } .hk-vide { padding: 34px 20px; text-align: center; font-size: 16px; color: var(--encre-3); background: var(--carte); border: 1px dashed var(--ligne-forte); border-radius: 18px; }',
       '.hk-paire { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; } .hk-paire > div { display: flex; flex-direction: column; gap: 4px; min-width: 0; overflow-wrap: anywhere; font-size: 14px; padding: 12px; border-radius: 12px; background: var(--carte-2); } .hk-paire .nom { font-size: 16px; } .hk-paire .hk-action { margin-top: auto; }',
       '@media (max-width: 1000px) { .hk-tuiles { grid-template-columns: 1fr 1fr; } .hk-sections { grid-template-columns: repeat(3, minmax(0, 1fr)); } }',
-      '@media (max-width: 640px) { .hk-dedans .entete-page, .hk-dedans .hk-onglets { display: none; } .hk { padding-bottom: 90px; } .hk-onglets { grid-template-columns: 1fr 1fr; gap: 10px; } .hk-onglet { min-height: 60px; font-size: 16px; padding: 8px; } .hk-tuiles { gap: 10px; } .hk-tuile { min-height: 132px; padding: 14px; border-radius: 16px; } .hk-tuile .t { font-size: 15px; line-height: 1.25; } .hk-tuile .v { font-size: 32px; } .hk-tuile .s { font-size: 13px; } .hk-tuile .t .hk-ic { display: none; } .hk-liste { grid-template-columns: 1fr; } .hk-cherche button { padding: 0 16px; } .hk-fiche { padding: 18px; } .hk-fiche h2 { font-size: 24px; } .hk-fiche .hk-action { flex: 1 1 auto; white-space: nowrap; } }'
+      '@media (max-width: 640px) { .hk-boite { margin: 0 0 16px; } .hk-boite > summary { display: flex; align-items: center; justify-content: center; min-height: 54px; padding: 0 16px; font-size: 16px; font-weight: 700; background: var(--carte); border: 1px solid var(--ligne-forte); border-radius: 16px; cursor: pointer; } .hk-boite.actifs > summary { background: var(--vert-clair); border: 2px solid var(--vert); } .hk-boite[open] > summary { margin-bottom: 12px; } .hk-gros { grid-template-columns: 1fr 1fr; } .hk-gros b { font-size: 18px; } .hk-filtres { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; } .hk-filtres button { grid-column: 1 / -1; } .hk-filtres select { font-size: 16px; padding: 0 10px; } .hk-dedans .entete-page, .hk-dedans .hk-onglets { display: none; } .hk { padding-bottom: 90px; } .hk-onglets { grid-template-columns: 1fr 1fr; gap: 10px; } .hk-onglet { min-height: 60px; font-size: 16px; padding: 8px; } .hk-tuiles { gap: 10px; } .hk-tuile { min-height: 132px; padding: 14px; border-radius: 16px; } .hk-tuile .t { font-size: 15px; line-height: 1.25; } .hk-tuile .v { font-size: 32px; } .hk-tuile .s { font-size: 13px; } .hk-tuile .t .hk-ic { display: none; } .hk-liste { grid-template-columns: 1fr; } .hk-cherche button { padding: 0 16px; } .hk-fiche { padding: 18px; } .hk-fiche h2 { font-size: 24px; } .hk-fiche .hk-action { flex: 1 1 auto; white-space: nowrap; } }'
     ].join('\n');
     document.head.appendChild(s);
   }
 
   function ImportHawks(ctx) {
     style();
-    this.etat = {}; this.etatConnu = 'attente'; this.enCours = false; this.q = ''; this.pages = {}; this.hauteurs = {}; this.tour = 0;   /* 21 déc. : l'état n'est jamais « pas importé » avant la réponse du serveur */
+    this.etat = {}; this.etatConnu = 'attente'; this.enCours = false; this.q = ''; this.f = { cons: '', region: '', ville: '', a: '', vu: '', tri: 'recent' }; this.pages = {}; this.hauteurs = {}; this.tour = 0;   /* 21 déc. : l'état n'est jamais « pas importé » avant la réponse du serveur */
     this.elOnglets = h('nav.hk-onglets', { 'aria-label': 'Importation Hawks' });
     this.elCorps = h('div');
     this.el = h('div.page.hk', [h('div.entete-page', [h('div', { style: { minWidth: 0 } }, [h('h1', 'Clients de Hawkesbury'), h('p', 'EasyDeal, GM et le Livre des ventes réunis. Propriétaires seulement.')])]), this.elOnglets, this.elCorps]);
@@ -239,22 +326,54 @@
   function tuile(self, q, titre, valeur, sous, classe, ic) {
     return self.lien('hk-tuile' + (classe ? '.' + classe : ''), q, {}, [h('div.t', [ic ? icone(ic) : null, h('span', { text: titre })]), h('div.v', { text: valeur }), h('div.s', { text: sous })]);
   }
-  ImportHawks.prototype.ecran_clients = function () {
-    var self = this, g = h('div.hk-tuiles'); this.q = '';   /* une tuile montre toujours toute sa liste */
-    this.elCorps.appendChild(this.recherche('Nom, téléphone, ville…', function () { self.partir({ p: 'liste' }); }));
-    var dessiner = function () {
-      var n = totaux(); vide(g);
-      STATUTS.forEach(function (x) { var v = x.recent ? n.recent : x.v ? n['s_' + x.id] : n.Clients; g.appendChild(tuile(self, x.id ? { p: 'liste', g: x.id } : { p: 'liste' }, x.nom, v === undefined ? '…' : AMX.fmtNombre(v), x.s, x.c)); });
+  /* Conseiller, région, ville (et tri dans une liste). Les choix restent d'un écran à l'autre jusqu'à « Effacer ». */
+  ImportHawks.prototype.filtres = function (d, avecTri, change) {
+    var self = this, f = this.f, el = h('div.hk-filtres'), titre = h('summary'), boite = h('details.hk-boite', { 'data-sans-cycle': '', open: window.innerWidth > 640 || !!this.filtresOuverts }, [titre, el]);
+    boite.addEventListener('toggle', function () { self.filtresOuverts = boite.open; });
+    var liste = function (nom, cle, tous, options) {
+      var x = h('select', { 'aria-label': nom, class: f[cle] ? 'actif' : '' }, [h('option', { value: '', text: tous })].concat(options.map(function (o) { return h('option', { value: o[0], text: o[1] + ' (' + AMX.fmtNombre(o[2]) + ')', selected: f[cle] === o[0] }); })));
+      x.addEventListener('change', function () { f[cle] = x.value; if (cle === 'region') f.ville = ''; dessiner(); change(); });
+      return h('label', [h('span', { text: nom }), x]);
     };
-    dessiner(); this.elCorps.appendChild(g);
-    /* Les chiffres, puis les listes les plus ouvertes, lues d'avance : un clic sur une tuile est alors immédiat. */
-    var suite = function (o) { return function () { return self.arret || self.p !== 'clients' ? null : garde(o); }; };
-    garde(demande({}, '', 0)).then(function (d) {
-      var t = {}; STATUTS.forEach(function (x) { if (x.v) t['s_' + x.id] = (d.statuts || {})[x.v] || 0; }); totaux(t); if (g.isConnected) dessiner();
-    }).then(suite(demande(STATUTS[4], '', 0))).then(function (d) { if (!d) return; totaux({ recent: d.total }); if (g.isConnected) dessiner(); })
-      .then(suite(demande(STATUTS[1], '', 0))).then(suite(demande(STATUTS[3], '', 0))).catch(function (e) { if (g.isConnected && totaux().s_achete === undefined) erreur(e); });
+    var compter = function (l, k) { var n = {}; l.forEach(function (c) { if (c[k]) n[c[k]] = (n[c[k]] || 0) + 1; }); return n; };
+    var dessiner = function () {
+      vide(el); var actifs = ['cons', 'region', 'ville', 'a', 'vu'].filter(function (k) { return f[k]; }).length;
+      titre.textContent = actifs ? 'Filtres · ' + actifs + ' actif' + (actifs > 1 ? 's' : '') : 'Filtrer : conseiller, région, modèle';
+      boite.classList.toggle('actifs', !!actifs);
+      var nc = compter(trier(d.clients, f, 'cons'), 'cons'), nr = compter(trier(d.clients, f, 'region'), 'region'), lv = trier(d.clients, f, 'ville'), nv = compter(lv, 'kv'), nom = {}; lv.forEach(function (c) { if (c.kv) nom[c.kv] = c.ville; });
+      if (f.cons && !nc[f.cons]) nc[f.cons] = 0; if (f.region && !nr[f.region]) nr[f.region] = 0; if (f.ville && !nv[f.ville]) { nv[f.ville] = 0; nom[f.ville] = (d.clients.filter(function (c) { return c.kv === f.ville; })[0] || {}).ville || f.ville; }
+      el.appendChild(liste('Conseiller', 'cons', 'Tous les conseillers', Object.keys(nc).sort(function (x, y) { return (x === 'Sans conseiller') - (y === 'Sans conseiller') || nc[y] - nc[x]; }).map(function (k) { return [k, k, nc[k]]; })));
+      el.appendChild(liste('Région', 'region', 'Toutes les régions', REGIONS.concat(INDICATIFS.map(function (x) { return x[1]; }), [SANS]).filter(function (k) { return k in nr; }).map(function (k) { return [k, k, nr[k]]; })));
+      var villes = Object.keys(nv).sort(function (x, y) { return nom[x].localeCompare(nom[y], 'fr'); });
+      if (villes.length) el.appendChild(liste('Ville', 'ville', 'Toutes les villes', villes.map(function (k) { return [k, nom[k], nv[k]]; })));
+      [['Modèle acheté', 'a', 'Tous les modèles'], ['Modèle regardé', 'vu', 'Tous les modèles']].forEach(function (m) {
+        var n = {}; trier(d.clients, f, m[1]).forEach(function (c) { Object.keys(c[m[1]]).forEach(function (k) { n[k] = (n[k] || 0) + 1; }); }); if (f[m[1]] && !n[f[m[1]]]) n[f[m[1]]] = 0;
+        el.appendChild(liste(m[0], m[1], m[2], Object.keys(n).sort(function (x, y) { return x.localeCompare(y, 'fr'); }).map(function (k) { return [k, k, n[k]]; })));
+      });
+      if (avecTri) { var t = h('select', { 'aria-label': 'Trier' }, [['recent', 'Plus récents d\'abord'], ['nom', 'Nom, A à Z'], ['fin', 'Fin de contrat proche'], ['dette', 'Plus grosse dette'], ['versement', 'Plus gros versement']].map(function (o) { return h('option', { value: o[0], text: o[1], selected: f.tri === o[0] }); })); t.addEventListener('change', function () { f.tri = t.value; change(); }); el.appendChild(h('label', [h('span', 'Trier'), t])); }
+      if (filtree(f)) el.appendChild(h('button.btn', { type: 'button', text: 'Effacer les filtres', onclick: function () { f.cons = f.region = f.ville = f.a = f.vu = ''; dessiner(); change(); } }));
+    };
+    dessiner(); return boite;
   };
-  function demande(x, q, page) { return { op: 'lire', table: 'Clients', q: q, page: page, statut: x.v || '', actifs: !!x.recent }; }
+  /* Le contrat montré et trié : le plus récent, ou celui du modèle choisi. */
+  function viser(c, f) {
+    var o = c.auto; if (f.a) c.autres.concat(c.tous).forEach(function (x) { if (x.famille === f.a) o = x; });
+    c.montre = o || null; c.dette = o && o.k.dette !== null ? o.k.dette : -1; c.versement = o && o.k.versement !== null ? o.k.mois : -1; c.fin = o && o.k.reste ? o.fin : '9999'; return c;
+  }
+  function filtree(f) { return !!(f.cons || f.region || f.ville || f.a || f.vu); }
+  function duStatut(l, x) { return l.filter(function (c) { return x.recent ? c.recent : !x.v || c.statut === x.v; }); }
+  ImportHawks.prototype.ecran_clients = function () {
+    var self = this, ici = this.tour, g = h('div.hk-tuiles'), barre = h('div'); this.q = '';   /* une tuile montre toujours toute sa liste */
+    this.elCorps.appendChild(this.recherche('Nom, téléphone, modèle, NIV…', function () { self.partir({ p: 'liste' }); }));
+    var dessiner = function (n) { vide(g); STATUTS.forEach(function (x) { var v = n[x.id || 'tous']; g.appendChild(tuile(self, x.id ? { p: 'liste', g: x.id } : { p: 'liste' }, x.nom, v === undefined ? '…' : AMX.fmtNombre(v), x.s, x.c)); }); };
+    var f = this.f, t = totaux(); dessiner(filtree(f) ? {} : t.clients || { tous: t.Clients });
+    barre.appendChild(h('p.hk-lecture', 'Les filtres par conseiller, région et modèle arrivent…')); this.elCorps.appendChild(barre); this.elCorps.appendChild(g);
+    indexClients().then(function (d) {
+      if (ici !== self.tour) return;
+      var compter = function () { var l = trier(d.clients, f), n = {}; STATUTS.forEach(function (x) { n[x.id || 'tous'] = duStatut(l, x).length; }); if (!filtree(f)) totaux({ clients: n }); dessiner(n); };
+      vide(barre).appendChild(self.filtres(d, false, compter)); compter();
+    }, function (e) { if (ici === self.tour) vide(barre).appendChild(h('p', { text: AMX.erreurTexte(e) })); });
+  };
 
   /* ------------------------------ Gros onglets Dossiers et À vérifier ------------------------------ */
   ImportHawks.prototype.tuilesDe = function (l) {
@@ -335,11 +454,22 @@
     var l = cles.filter(function (k) { return plein(o[k]); });
     return l.length ? h('div.hk-faits', l.map(function (k) { var v = montre(k, o[k]); return h('div' + (v.length > 40 ? '.large' : ''), [h('b', { text: k }), v]); })) : null;
   }
-  ImportHawks.prototype.carteClient = function (e, r) {
+  function chiffre(y) { return h('div', [h('span', { text: y[0] }), h('b', { text: y[1] }), y[2] ? h('i', { text: y[2] }) : null]); }
+  function arrondi(n) { return AMX.fmtArgent(Math.round(n), 0); }
+  /* Les chiffres d'un contrat : versement, dette estimée, fin. o = { type, banque, fin, k: calculer(…) } */
+  function chiffres(o) {
+    var k = o.k, l = [];
+    if (k.versement !== null) l.push(['Versement', AMX.fmtArgent(k.versement, 2) + ' ' + k.par, k.par === '/ mois' ? '' : '≈ ' + arrondi(k.mois) + ' / mois']);
+    if (k.dette !== null) l.push([o.type === 'Location' ? 'Solde estimé avec résiduel' : 'Dette estimée', k.reste ? arrondi(k.dette) : 'Terminé', k.reste ? k.restants + ' mois à faire' : 'contrat fini']);
+    if (!k.comptant && plein(o.fin)) l.push(['Fin du contrat', montre('', o.fin), '']);
+    return l;
+  }
+  ImportHawks.prototype.carteClient = function (e, r, x) {
     var self = this, c = objet(e, r), id = String(c['ID client']), q = { p: 'fiche', id: id };
     return h('div.hk-carte.clic', { onclick: function (ev) { if (!ev.target.closest('a')) self.partir(q); } }, [
-      h('div', [this.lien('nom', q, {}, nomDe(c)), h('div.sous', { text: [c.Entreprise && c.Entreprise !== nomDe(c) ? c.Entreprise : '', c.Ville, c['Conseiller (dernier)']].filter(Boolean).join(' · ') })]),
-      pucesClient(c), faits(c, ['Dernier achat', 'Dernière soumission']), actions(c)]);
+      h('div', [this.lien('nom', q, {}, nomDe(c)), h('div.sous', { text: [c.Entreprise && c.Entreprise !== nomDe(c) ? c.Entreprise : '', joli(c.Ville), joli(c['Conseiller (dernier)'])].filter(Boolean).join(' · ') })]),
+      pucesClient(c), x && x.montre ? h('div.hk-auto', [h('b', { text: [x.montre.annee, x.montre.famille].join(' ') }), h('span', { text: [x.montre.type === 'Comptant' ? 'Payé comptant' : x.montre.type, x.montre.banque ? joli(x.montre.banque) : '', x.autos > 1 ? x.autos + ' contrats' : ''].filter(Boolean).join(' · ') })]) : null,
+      x && x.montre && chiffres(x.montre).length ? h('div.hk-faits', chiffres(x.montre).map(function (y) { return h('div', [h('b', { text: y[0] }), h('strong', { text: y[1] })]); })) : null, faits(c, ['Dernier achat', 'Dernière soumission']), actions(c)]);
   };
   /* Une ligne de n'importe quel onglet. dansFiche = sans le nom du client ni le lien vers sa fiche. */
   ImportHawks.prototype.carte = function (t, e, r, dansFiche) {
@@ -349,33 +479,57 @@
     }))]);
     var id = o['ID client'], pris = x.titre.concat(x.puces, x.faits, [x.date, x.montant, x.sous, 'Client', 'ID client'].filter(Boolean)), reste = e.filter(function (k) { return pris.indexOf(k) < 0 && !/^ID /.test(k); });
     var titre = x.titre.map(function (k) { return o[k]; }).filter(plein).join(' ') || x.sinon || x.nom, sous = [dansFiche ? '' : o[x.sous || 'Client'], plein(o[x.date]) ? (x.dateNom ? x.dateNom + ' ' : '') + montre('', o[x.date]) : ''].filter(Boolean).join(' · ');
+    var calc = t === 'Contrats' && o.Statut !== 'Annulé' ? chiffres({ type: o.Type, fin: o['Fin de contrat'], k: calculer({ type: o.Type, versement: o.Versement, freq: o['Fréquence'], terme: o['Terme (mois)'], taux: o['Taux (%)'], residuel: o['Résiduel ($)'], debut: o.Livraison }, new Date()) }) : [];
     var q = id && !dansFiche ? { p: 'fiche', id: String(id) } : null, f2 = faits(o, reste);
     return h('div.hk-carte', [
       h('div.haut', [h('div', { style: { minWidth: 0 } }, [h('div.nom', { text: titre }), sous ? h('div.sous', { text: sous }) : null]), x.montant && plein(o[x.montant]) ? h('div.prix', { text: montre(x.montant, o[x.montant]) }) : null]),
       x.puces.some(function (k) { return plein(o[k]); }) ? h('div.hk-puces', x.puces.filter(function (k) { return plein(o[k]); }).map(function (k) { return puce(k === 'Contrat' ? 'Contrat ' + String(o[k]).toLowerCase() : o[k], couleur(k, o[k])); })) : null,
-      faits(o, x.faits), f2 ? h('details', [h('summary', 'Tous les détails'), f2]) : null, q ? h('div.hk-actions', [this.lien('hk-action', q, {}, 'Voir la fiche du client')]) : null]);
+      calc.length ? h('div.hk-gros', calc.map(chiffre)) : null, faits(o, x.faits), f2 ? h('details', { open: !!dansFiche }, [h('summary', 'Tous les détails'), f2]) : null, q ? h('div.hk-actions', [this.lien('hk-action', q, {}, 'Voir la fiche du client')]) : null]);
   };
+  var SANS_CLIENT = /^(Produits F&I|Véhicules|Ventes commerçants|Doublons à vérifier|Écarts GM et Livre)$/, PAS = 50;
   ImportHawks.prototype.ecran_liste = function () {
-    var self = this, t = TABLES.indexOf(this.params.t) >= 0 && CARTES[this.params.t] ? this.params.t : '', x = t ? null : STATUTS.filter(function (y) { return y.id === (self.params.g || ''); })[0] || STATUTS[0], ici = this.tour, cle = this.cle;
+    var self = this, t = TABLES.indexOf(this.params.t) >= 0 && CARTES[this.params.t] ? this.params.t : '', x = t ? null : STATUTS.filter(function (y) { return y.id === (self.params.g || ''); })[0] || STATUTS[0], ici = this.tour, cle = this.cle, f = this.f;
     this.retour({ p: t ? (DOSSIERS.indexOf(t) >= 0 ? 'dossiers' : 'verifier') : 'clients' }, t ? (DOSSIERS.indexOf(t) >= 0 ? 'Dossiers' : 'À vérifier') : 'Toutes les tuiles');
-    this.elCorps.appendChild(this.recherche(t ? 'Client, NIV, # stock…' : 'Nom, téléphone, ville…', function () { self.pages[cle] = 1; self.rendre(); }));
-    var compte = h('span', { 'aria-live': 'polite' }), l = h('div.hk-liste'), plus = h('div.hk-plus');
-    this.elCorps.appendChild(h('div.hk-tete', [h('h2', { text: t ? CARTES[t].nom : x.nom }), compte])); this.elCorps.appendChild(l); this.elCorps.appendChild(plus);
+    var champ = this.recherche(t ? 'Client, NIV, # stock…' : 'Nom, téléphone, modèle, NIV…', function () { neuf(); }), barre = h('div'), compte = h('span', { 'aria-live': 'polite' }), l = h('div'), plus = h('div.hk-plus'), index = null, tour = 0;
+    [champ, barre, h('div.hk-tete', [h('h2', { text: t ? CARTES[t].nom : x.nom }), compte]), l, plus].forEach(function (e) { self.elCorps.appendChild(e); });
+    var attente = function (e, quoi) { vide(e).appendChild(AMX.chargeur(quoi, { compact: true })); };
+    var echec = function (e, encore) { if (ici !== self.tour) return; vide(plus).appendChild(h('div.hk-vide', [h('p', { text: AMX.erreurTexte(e) }), h('button.btn', { type: 'button', text: 'Réessayer', onclick: encore })])); };
+    var resume = function (n) { compte.textContent = AMX.fmtNombre(n) + (n > 1 ? ' résultats' : ' résultat') + (self.q ? ' pour « ' + self.q + ' »' : ''); };
+    var rien = function (texte) { vide(l).appendChild(h('div.hk-vide', { text: texte })); };
+    var remettre = function () { var y = self.hauteurs[cle]; if (y) window.scrollTo(0, y); };
+    /* Clients : tout est déjà dans la page. */
+    var montrerClients = function (vues) {
+      var r = duStatut(chercher(trier(index.clients, f), self.q), x).map(function (c) { return viser(c, f); }).sort(f.tri === 'nom' ? function (a, b) { return a.nom < b.nom ? -1 : 1; } : f.tri === 'fin' ? function (a, b) { return a.fin < b.fin ? -1 : a.fin > b.fin ? 1 : a.nom < b.nom ? -1 : 1; } : f.tri === 'dette' || f.tri === 'versement' ? function (a, b) { return b[f.tri] - a[f.tri] || (a.nom < b.nom ? -1 : 1); } : function (a, b) { return a.date === b.date ? (a.nom < b.nom ? -1 : 1) : a.date < b.date ? 1 : -1; });
+      var g = h('div.hk-liste'), n = 0, suite = function (jusqua) { for (; n < Math.min(jusqua, r.length); n++) g.appendChild(self.carteClient(index.entetes, r[n].r, r[n])); self.pages[cle] = Math.ceil(n / PAS); vide(plus); if (n < r.length) plus.appendChild(h('button.btn', { type: 'button', text: 'Voir les ' + Math.min(PAS, r.length - n) + ' suivants (' + AMX.fmtNombre(n) + ' sur ' + AMX.fmtNombre(r.length) + ')', onclick: function () { suite(n + PAS); } })); };
+      resume(r.length); vide(plus); if (!r.length) { rien(index.entetes.length ? 'Aucun client avec ces choix. Effacez un filtre ou la recherche.' : 'Les clients ne sont pas encore importés.'); return; }
+      vide(l).appendChild(g); suite(vues * PAS);
+    };
+    /* Dossiers : lus au serveur, 50 à la fois ; conseiller et région y deviennent la liste des clients visés. */
     var lire = function (page, jusqua) {
-      vide(plus).appendChild(AMX.chargeur('Lecture (15 à 20 secondes la première fois)', { compact: true }));
-      garde(t ? { op: 'lire', table: t, q: self.q, page: page, statut: '', actifs: false } : demande(x, self.q, page)).then(function (d) {
-        if (ici !== self.tour) return; vide(plus);
-        compte.textContent = AMX.fmtNombre(d.total) + (d.total > 1 ? ' résultats' : ' résultat') + (self.q ? ' pour « ' + self.q + ' »' : '');
-        if (!d.total) { l.replaceWith(h('div.hk-vide', { text: d.entetes.length ? 'Aucun résultat. Essayez un autre mot, ou videz la recherche.' : 'Cette partie n\'est pas encore importée.' })); return; }
-        d.lignes.forEach(function (r) { l.appendChild(t ? self.carte(t, d.entetes, r) : self.carteClient(d.entetes, r)); });
-        self.pages[cle] = page + 1;
+      var moi = page ? tour : ++tour, filtre = index && filtree(f) ? trier(index.clients, f).map(function (c) { return c.id; }) : null; if (!page) { vide(l).appendChild(h('div.hk-liste')); compte.textContent = ''; }
+      attente(plus, 'Lecture des données');
+      garde(Object.assign({ op: 'lire', table: t, q: self.q, page: page, statut: '', actifs: false }, filtre ? { clients: filtre } : {})).then(function (d) {
+        if (ici !== self.tour || moi !== tour) return; vide(plus); resume(d.total);
+        if (!d.total) { rien(d.entetes.length ? 'Aucun résultat avec ces choix. Effacez un filtre ou la recherche.' : 'Cette partie n\'est pas encore importée.'); return; }
+        d.lignes.forEach(function (r) { l.firstChild.appendChild(self.carte(t, d.entetes, r)); }); self.pages[cle] = page + 1;
         if (page + 1 < jusqua) return lire(page + 1, jusqua);
-        var y = self.hauteurs[cle]; if (jusqua > 1 && y) window.scrollTo(0, y);
+        if (jusqua > 1) remettre();
         var vus = Math.min(d.total, (page + 1) * d.parPage);
         if (vus < d.total) plus.appendChild(h('button.btn', { type: 'button', text: 'Voir les ' + Math.min(d.parPage, d.total - vus) + ' suivants (' + AMX.fmtNombre(vus) + ' sur ' + AMX.fmtNombre(d.total) + ')', onclick: function () { lire(page + 1, 0); } }));
-      }, function (e) { if (ici !== self.tour) return; vide(plus).appendChild(h('div.hk-vide', [h('p', { text: AMX.erreurTexte(e) }), h('button.btn', { type: 'button', text: 'Réessayer', onclick: function () { lire(page, jusqua); } })])); });
+      }, function (e) { if (moi === tour) echec(e, function () { lire(page, jusqua); }); });
     };
-    lire(0, this.pages[cle] || 1);
+    var neuf = function () { self.hauteurs[cle] = 0; if (t) lire(0, 1); else if (index) montrerClients(1); };
+    if (!t) { var min = null, q = champ.querySelector('input'); q.addEventListener('input', function () { clearTimeout(min); min = setTimeout(function () { if (ici !== self.tour) return; self.q = q.value.trim(); neuf(); }, 200); }); }
+    if (t && SANS_CLIENT.test(t)) { lire(0, this.pages[cle] || 1); return; }
+    var ouvrir = function () {
+      if (!t) attente(plus, 'Lecture des clients (une seule fois)');
+      return indexClients().then(function (d) {
+        if (ici !== self.tour) return; index = d; vide(barre).appendChild(self.filtres(d, !t, neuf));
+        if (!t) { montrerClients(self.pages[cle] || 1); remettre(); } else if (filtree(f)) lire(0, self.pages[cle] || 1);
+      }, function (e) { if (!t || filtree(f)) echec(e, ouvrir); });
+    };
+    if (t && !filtree(f)) lire(0, this.pages[cle] || 1); else if (t) attente(plus, 'Lecture des données');
+    ouvrir();
   };
 
   /* ------------------------------ Fiche client : tout au même endroit ------------------------------ */
@@ -387,7 +541,7 @@
     garde({ op: 'fiche', table: 'Fiches', id: String(this.params.id || '') }).then(function (d) {
       if (ici !== self.tour) return;
       var c = {}, s = d.fiche.sections, corps = h('div'), nav = h('nav.hk-sections', { 'aria-label': 'Parties de la fiche', 'data-sans-cycle': '' }); d.fiche.client.forEach(function (x) { c[x[0]] = x[1]; }); vide(zone);
-      zone.appendChild(h('div.hk-carte.hk-fiche', [h('h2', { text: nomDe(c) }), h('div.sous', { text: [c.Entreprise && c.Entreprise !== nomDe(c) ? c.Entreprise : '', c.Ville, c['Conseiller (dernier)'] ? 'Conseiller : ' + c['Conseiller (dernier)'] : ''].filter(Boolean).join(' · ') }), pucesClient(c), actions(c)]));
+      zone.appendChild(h('div.hk-carte.hk-fiche', [h('h2', { text: nomDe(c) }), h('div.sous', { text: [c.Entreprise && c.Entreprise !== nomDe(c) ? c.Entreprise : '', joli(c.Ville), c['Conseiller (dernier)'] ? 'Conseiller : ' + joli(c['Conseiller (dernier)']) : ''].filter(Boolean).join(' · ') }), pucesClient(c), actions(c)]));
       var montrer = function (i) {
         vide(nav); vide(corps);
         PARTIES.forEach(function (p, j) {
@@ -395,9 +549,11 @@
           nav.appendChild(h('button.hk-section' + (i === j ? '.actif' : ''), { type: 'button', 'aria-pressed': i === j ? 'true' : 'false', onclick: function () { montrer(j); } }, [j ? h('b', { text: p[0] === 'Service' && !self.etat.Service && !n ? '—' : AMX.fmtNombre(n) }) : icone('admin'), h('span', { text: p[0] })]));
         });
         if (!i) {
-          var dernier = s.Contrats && s.Contrats.l.length ? s.Contrats.l.map(function (r) { return [String(r[s.Contrats.e.indexOf('Livraison')] || ''), r]; }).sort(function (a, b) { return a[0] < b[0] ? 1 : -1; })[0][1] : null;
+          var dernier = s.Contrats && s.Contrats.l.length ? s.Contrats.l.map(function (r) { return [(r[s.Contrats.e.indexOf('Statut')] === 'Annulé' ? '0' : '1') + String(r[s.Contrats.e.indexOf('Livraison')] || ''), r]; }).sort(function (a, b) { return a[0] < b[0] ? 1 : -1; })[0][1] : null;
           corps.appendChild(h('div.hk-carte', [faits(c, d.fiche.client.map(function (x) { return x[0]; }).filter(function (k) { return !/^(ID |Prénom$|Nom$|Statut client|Actif \(90|Financière GM|Fin du contrat GM|Ne pas téléphoner|Langue \(code|Fiches réunies|Supprimé)/.test(k); }))]));
-          if (dernier) { corps.appendChild(h('h3', { style: { marginTop: '22px' }, text: 'Dernier contrat' })); corps.appendChild(self.carte('Contrats', s.Contrats.e, dernier, true)); }
+          var ech = s['Véhicules échange'], du = ech ? ech.l.map(function (r) { return objet(ech.e, r); }).filter(function (o) { return nombre(o['Solde dû']); }).sort(function (a, b) { return String(a.Date) < String(b.Date) ? 1 : -1; })[0] : null;
+          if (du) { corps.appendChild(h('h3', 'Dette sur le véhicule d\'échange')); corps.appendChild(self.carte('Véhicules échange', ech.e, ech.l.filter(function (r) { var o = objet(ech.e, r); return o.Date === du.Date && o.NIV === du.NIV && o['Solde dû'] === du['Solde dû']; })[0], true)); }
+          if (dernier) { corps.insertBefore(self.carte('Contrats', s.Contrats.e, dernier, true), corps.firstChild); corps.insertBefore(h('h3', 'Dernier contrat'), corps.firstChild); corps.insertBefore(h('p.hk-note', 'La dette est estimée à partir du contrat (versement, taux, terme), en supposant tous les versements faits. Le solde exact vient du prêteur.'), corps.children[2]); return; }
           return;
         }
         var rien = true;

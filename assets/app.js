@@ -1261,6 +1261,24 @@
     var etape = 'courriel', courrielEnCours = lire(CLE.mail);
     var canal = lire(CLE.canal) === 'texto' ? 'texto' : 'courriel';   // dernier canal utilisé ici
     var envoi = null;   // dernière réponse de demanderCode : { canal, destination, message, textoPossible }
+    /* 21 déc. (Maxime, Safari sur iPhone : « la fenêtre du code ouvre pas, je reçois le code cependant ») : la case du code
+       n'attend plus la réponse du serveur. Après PORTE_ATTENTE_MS, ou si la réponse se perd (passage dans Mail, 404 de Google),
+       on l'ouvre quand même. L'étape survit à un rechargement de la page pendant les 10 minutes du code (jamais le code). */
+    var PORTE_ATTENTE_MS = 6000, CLE_ETAPE = 'amx_porte_etape', demande = 0;
+    var retenir = function () { try { sessionStorage.setItem(CLE_ETAPE, JSON.stringify({ mail: courrielEnCours, canal: canal, quand: Date.now() })); } catch (e) {} };
+    var oublierEtape = function () { try { sessionStorage.removeItem(CLE_ETAPE); } catch (e) {} };
+    var versCode = function (mail, choix, avis) {
+      courrielEnCours = mail;
+      envoi = { canal: choix, destination: '', message: avis, incertain: true };
+      etape = 'code'; dessiner('');
+    };
+    try {
+      var garde = JSON.parse(sessionStorage.getItem(CLE_ETAPE) || 'null');
+      if (garde && garde.mail && Date.now() - garde.quand < 600000) {
+        courrielEnCours = garde.mail; etape = 'code';
+        envoi = { canal: garde.canal, destination: '', message: 'Entrez le dernier code reçu.', incertain: true };
+      }
+    } catch (e) {}
     var dessiner = function (msg) {
       var enCourriel = etape === 'courriel';
       var parTexto = !!(envoi && envoi.canal === 'texto');
@@ -1287,14 +1305,21 @@
           // serveur l'a déjà expliqué dans `message`, inutile de proposer un bouton qui finirait en courriel.
           (autre === 'texto' && envoi && envoi.textoPossible === false) ? null
             : h('button.lien', { type: 'button', id: 'porte-autre-canal', text: 'Recevoir plutôt par ' + autre, onclick: function () { demander(autre, this); } }),
-          h('button.lien', { type: 'button', id: 'porte-changer', text: 'Changer d\'adresse', onclick: function () { etape = 'courriel'; envoi = null; dessiner(''); } })
+          h('button.lien', { type: 'button', id: 'porte-changer', text: 'Changer d\'adresse', onclick: function () { demande++; oublierEtape(); etape = 'courriel'; envoi = null; dessiner(''); } })
         ]);
+      } else {
+        liens = h('div.porte-liens', [h('button.lien', { type: 'button', id: 'porte-deja', text: 'J\'ai déjà reçu un code', onclick: function () {
+          var mail = champ.value.trim().toLowerCase();
+          if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(mail)) { erreur.textContent = 'Entrez d\'abord votre adresse courriel.'; return; }
+          demande++; versCode(mail, canal, 'Entrez le dernier code reçu.'); retenir();
+        } })]);
       }
       var carte = h('div.porte-carte', [
         h('div.porte-logo', [h('img', { src: 'assets/logo.png', alt: 'Groupe Automax' })]),
         h('h1', { text: enCourriel ? 'Inventaire et ventes' : 'Code de vérification' }),
         h('p', enCourriel
           ? 'Entrez votre adresse courriel, puis choisissez où recevoir votre code à six chiffres.'
+          : (envoi && envoi.incertain) ? ['Connexion de ', h('strong', { text: courrielEnCours }), '.']
           : ['Un code vient d\'être envoyé par ', h('strong', { text: parTexto ? 'texto' : 'courriel' }), parTexto ? ' au ' : ' à ', h('strong', { text: (envoi && envoi.destination) || courrielEnCours }), '.']),
         (!enCourriel && envoi && envoi.message) ? h('p.porte-avis', { text: envoi.message }) : null,
         champ, boutons, erreur, liens,
@@ -1314,14 +1339,24 @@
         tous.forEach(function (b) { b.disabled = true; });
         if (declencheur) declencheur.textContent = 'Envoi du code…';
         var retablir = function () { tous.forEach(function (b) { b.disabled = false; }); if (declencheur) declencheur.textContent = texteAvant; };
+        var moi = ++demande, avance = false;
+        courrielEnCours = mail;
+        var avancer = function (avis) { if (moi !== demande || avance) return; avance = true; clearTimeout(minuterie); versCode(mail, choix, avis); retenir(); };
+        var minuterie = setTimeout(function () { avancer('L\'envoi prend plus de temps que d\'habitude. Entrez le code dès que vous le recevez.'); }, PORTE_ATTENTE_MS);
         _fetch(URL_BACKEND + '?demanderCode=' + encodeURIComponent(mail) + '&canal=' + encodeURIComponent(choix) + '&_=' + Date.now()).then(function (r) { return r.json(); }).then(function (d) {
+          if (moi !== demande) return;
+          clearTimeout(minuterie);
+          if (avance) {   // la case est déjà ouverte : ne rien redessiner (un code est peut-être en train d'être tapé)
+            if (!d || !d.ok) { var e = p.querySelector('.erreur'); if (e) e.textContent = (d && d.erreur) || 'Envoi impossible. Réessayez.'; }
+            return;
+          }
           retablir();
+          if (d && !d.ok && /vient déjà d'être envoyé/.test(String(d.erreur || ''))) { avancer('Un code vient déjà d\'être envoyé : entrez-le ici.'); return; }
           if (!d || !d.ok) { erreur.textContent = (d && d.erreur) || 'Envoi impossible. Réessayez.'; return; }
-          courrielEnCours = mail;
           envoi = { canal: d.canal === 'texto' ? 'texto' : 'courriel', destination: d.destination || '', message: d.message || '', textoPossible: d.textoPossible !== false };
           canal = envoi.canal; ecrire(CLE.canal, canal);   // on retient le canal vraiment utilisé, pas celui demandé
-          etape = 'code'; dessiner('');
-        }).catch(function () { retablir(); erreur.textContent = 'Serveur injoignable. Vérifiez votre connexion.'; });
+          etape = 'code'; retenir(); dessiner('');
+        }).catch(function () { avancer('La réponse du serveur s\'est perdue. Si vous avez reçu un code, entrez-le ici ; sinon, demandez-en un autre.'); });
       };
 
       var valider = function () {
@@ -1331,6 +1366,7 @@
         bouton.disabled = true; bouton.textContent = 'Vérification…';
         _fetch(URL_BACKEND + '?courriel=' + encodeURIComponent(courrielEnCours) + '&verifierCode=' + encodeURIComponent(code) + '&_=' + Date.now()).then(function (r) { return r.json(); }).then(function (d) {
           if (!d || !d.ok || !d.jeton) { bouton.disabled = false; bouton.textContent = 'Se connecter'; erreur.textContent = (d && d.erreur) || 'Code refusé.'; return; }
+          oublierEtape();
           ecrire(CLE.jeton, d.jeton); ecrire(CLE.mail, courrielEnCours);
           ecrire(CLE.expire, d.expire ? String(d.expire) : String(Date.now() + 30 * 86400000));
           // 7 oct. : si le navigateur n'a pas gardé le jeton (mémoire pleine, navigation privée),

@@ -98,20 +98,20 @@
   }
 
   function ImportHawks() {
-    this.volet = 'importer'; this.etat = {}; this.enCours = false;
+    this.volet = 'consulter'; this.etat = {}; this.etatConnu = 'attente'; this.enCours = false;   /* 21 déc. : la liste d'abord ; l'état n'est jamais « pas importé » avant la réponse du serveur */
     this.elOnglets = h('div', { style: { display: 'flex', gap: '8px', flexWrap: 'wrap', margin: '0 0 14px' } });
     this.elCorps = h('div');
     this.el = h('div.page', [h('div.entete-page', [h('div', { style: { minWidth: 0 } }, [h('h1', 'Importation Hawks'), h('p', 'Les données d\'EasyDeal de Hawkesbury, gardées avant la fermeture du 5 mars 2027. Propriétaires seulement.')])]), this.elOnglets, this.elCorps]);
     if (!peutVoir()) { this.elCorps.appendChild(h('div.carte', [h('div.carte-corps', { text: 'Cette page est réservée aux propriétaires.' })])); return; }
     this.rendre();
     var self = this;
-    appel({ op: 'etat' }, { rejouer: true }).then(function (d) { self.etat = d.etat || {}; if (!self.enCours && self.volet === 'importer') self.rendre(); }, erreur);
+    appel({ op: 'etat' }, { rejouer: true }).then(function (d) { self.etat = d.etat || {}; self.etatConnu = 'oui'; if (!self.enCours && self.volet === 'importer') self.rendre(); }, function (e) { self.etatConnu = 'echec'; if (!self.enCours && self.volet === 'importer') self.rendre(); erreur(e); });
   }
   ImportHawks.prototype.naviguer = function () {};
   ImportHawks.prototype.demonter = function () { this.arret = true; };
   ImportHawks.prototype.rendre = function () {
     var self = this; vide(this.elOnglets); vide(this.elCorps);
-    [['importer', 'Importer'], ['consulter', 'Consulter'], ['cdk', 'Comparer avec CDK']].forEach(function (v) {
+    [['consulter', 'Clients et données'], ['importer', 'État et importation'], ['cdk', 'Comparer avec CDK']].forEach(function (v) {
       self.elOnglets.appendChild(h('button.btn' + (self.volet === v[0] ? '.primaire' : ''), { type: 'button', text: v[1], onclick: function () { if (self.enCours) { AMX.toast('Un import est en cours : attendez la fin.'); return; } self.volet = v[0]; self.rendre(); } }));
     });
     this['volet_' + this.volet]();
@@ -121,7 +121,7 @@
   ImportHawks.prototype.volet_importer = function () {
     var self = this, fichier = h('input', { type: 'file', accept: '.xlsx', 'aria-label': 'Classeur EasyDeal' }), lignes = {}, btn = h('button.btn.primaire', { type: 'button', text: 'Importer', disabled: true }), wb = null;
     var corps = h('tbody', TABLES.map(function (t) {
-      var e = self.etat[t]; lignes[t] = h('td', { text: e ? AMX.fmtNombre(e.n) + ' lignes · ' + new Date(e.le).toLocaleString('fr-CA') : (t === 'Service' ? 'Attend l\'export de CDK' : 'Pas encore importé') });
+      var e = self.etat[t]; lignes[t] = h('td', { text: e ? AMX.fmtNombre(e.n) + ' lignes · ' + new Date(e.le).toLocaleString('fr-CA') : (self.etatConnu === 'attente' ? 'Vérification…' : self.etatConnu === 'echec' ? 'État inconnu : rechargez la page' : t === 'Service' ? 'Attend l\'export de CDK' : 'Pas encore importé') });
       return h('tr', [h('td', { text: t === 'Fiches' ? 'Fiches client (tout regroupé)' : t }), lignes[t]]);
     }));
     fichier.addEventListener('change', function () {
@@ -171,7 +171,7 @@
     filtres.appendChild(puces); filtres.appendChild(h('label.case', [actifs, h('span', ' Actifs depuis 90 jours')]));
     var STATUTS = ['Acheté à Hawkesbury', 'Acheté ailleurs', 'Actif, sans achat', 'Sans achat connu'];
     var lire = function (page) {
-      var ici = ++tour; vide(zone).appendChild(h('p', 'Lecture…'));
+      var ici = ++tour; vide(zone).appendChild(h('p', 'Lecture des données… (jusqu\'à 20 secondes)'));
       appel({ op: 'lire', table: sel.value, q: q.value, page: page, statut: sel.value === 'Clients' ? statut : '', actifs: sel.value === 'Clients' && actifs.checked }, { rejouer: true }).then(function (d) {
         if (ici !== tour) return; vide(zone); vide(puces);
         filtres.style.display = d.statuts ? 'flex' : 'none';

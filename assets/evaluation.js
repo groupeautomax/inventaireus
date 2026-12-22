@@ -721,7 +721,7 @@
     this.analyses = { ca: null, us: null };   // réponses du serveur par pays
     this.enCours = { ca: false, us: false };
     this.genAnalyse = { ca: 0, us: 0 };       // une analyse plus récente (ou un autre NIV) rend la réponse caduque
-    this.portee = { ca: porteeValide(AMX.memo.lire('eval_portee_ca', 'local'), 'local'), us: porteeValide(AMX.memo.lire('eval_portee_us', 'national'), 'national') };
+    this.portee = { ca: porteeValide(AMX.memo.lire('eval_portee_ca2', 'national'), 'national'), us: porteeValide(AMX.memo.lire('eval_portee_us', 'national'), 'national') };
     this.etats = { ca: ETATS.ca[AMX.memo.lire('eval_etat_ca', 'QC')] ? AMX.memo.lire('eval_etat_ca', 'QC') : 'QC', us: ETATS.us[AMX.memo.lire('eval_etat_us', 'PA')] ? AMX.memo.lire('eval_etat_us', 'PA') : 'PA' };
     this.sauvegarde = null;                   // { statut: 'auto'|'enregistree', dateMaj, enregistreLe, enregistrePar }
     this.tuileOuverte = '';                   // 1er nov. : la tuile dont le panneau est ouvert sous la rangée ('' = tout fermé)
@@ -1208,8 +1208,8 @@
       h('option', { value: 'national', text: 'Tout le pays' })
     ]);
     this.elPortee.addEventListener('change', function () {
-      self.portee[self.pays] = porteeValide(self.elPortee.value, 'local');
-      AMX.memo.ecrire('eval_portee_' + self.pays, self.portee[self.pays]);
+      self.portee[self.pays] = porteeValide(self.elPortee.value, 'national');
+      AMX.memo.ecrire('eval_portee_' + self.pays + (self.pays === 'ca' ? '2' : ''), self.portee[self.pays]); // 22 déc. 2026 : Canada = tout le pays par défaut (nouvelle mémoire ca2)
       self.majSegment();
       self.relancerPortee();
     });

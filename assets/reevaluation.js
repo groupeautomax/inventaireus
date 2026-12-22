@@ -175,7 +175,7 @@
     }
     function lireMarche() {
       if (!d.annee || !d.marque || !d.modele) { etat.marche = { mediane: null, texte: 'année, marque ou modèle manquant' }; rendre(); return; }
-      var p = { marche: 1, pays: 'ca', annee: d.annee, marque: d.marque, modele: d.modele, version: d.version || '', km: kmNouveau() || '', concession: d.concession || '', vin: vin };
+      var p = { marche: 1, pays: 'ca', portee: 'national', annee: d.annee, marque: d.marque, modele: d.modele, version: d.version || '', km: kmNouveau() || '', concession: d.concession || '', vin: vin };
       if (d.carrosserie) p.carrosserie = d.carrosserie;
       if (d.modeleMarche) p.modeleMarche = d.modeleMarche;
       AMX.get(p).then(function (a) {

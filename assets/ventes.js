@@ -1462,13 +1462,14 @@
   };
   VueVentes.prototype.listeVt2 = function (groupes, cfg, parV) {
     var self = this, m = cfg.montants, sansFI = cfg.sansFI, el = this.elListe;
-    var cols = 'cols' + (m ? (cfg.prix ? '-prix' : '') + '-m' + (sansFI ? '' : '-fi') : '');
+    cfg.cout = m && sansFI && groupes.some(function (g) { return g.ventes.some(function (v) { return nombre(v.coutant) !== null || nombre(v.fraisVente) !== null; }); });   /* 21 déc. (SF37A14217A, Louis Prassinos) : prix, coûtant, frais d'encan, profit net */
+    var cols = 'cols' + (m ? (cfg.prix ? '-prix' : '') + '-m' + (sansFI ? '' : '-fi') : '') + (cfg.cout ? '-ws' : '');
     var somme = function (quoi, e, c) {
       if (c !== null && c !== undefined) return h('div.vt2-n.compta', { title: 'Comptable' + (e !== null && e !== undefined ? ' · estimé ' + argent(e) : '') }, [h('small', { text: quoi }), h('b', { text: argent(c) })]);
       return h('div.vt2-n', { title: 'Estimé (la comptabilité n\'a rien inscrit)' }, [h('small', { text: quoi }), h('span', { text: e === null || e === undefined ? '—' : argent(e) })]);
     };
     var entete = h('div.vt2-tetes', [parV ? 'Vente' : 'Livraison', 'Véhicule', 'Client'].map(function (t) { return h('div', { text: t }); })
-      .concat(m ? [cfg.prix ? h('div.vt2-n', { text: 'Prix' }) : null, h('div.vt2-n', { text: sansFI ? 'Profit' : 'Front' }), sansFI ? null : h('div.vt2-n', { text: 'F&I' })].filter(Boolean) : []).concat([h('div', { text: 'État' }), h('div')]));
+      .concat(m ? [cfg.prix ? h('div.vt2-n', { text: 'Prix' }) : null, cfg.cout ? h('div.vt2-n', { text: 'Coûtant' }) : null, cfg.cout ? h('div.vt2-n', { text: 'Frais encan' }) : null, h('div.vt2-n', { text: cfg.cout ? 'Profit net' : sansFI ? 'Profit' : 'Front' }), sansFI ? null : h('div.vt2-n', { text: 'F&I' })].filter(Boolean) : []).concat([h('div', { text: 'État' }), h('div')]));
     groupes.forEach(function (g, i) {
       var actives = g.ventes.filter(function (v) { return v.statut !== 'annulee'; }), resume = pluriel(actives.length, 'vente');
       if (g.ajustements.length) resume += ' · ' + pluriel(g.ajustements.length, 'entrée') + ' hors vente';
@@ -1496,12 +1497,15 @@
       h('div.vt2-date', date),
       h('div.vt2-veh', [h('div.vt2-nom', { text: vehiculeTexte(v) || '—', title: v.vin || '' }), h('div.vt2-sous', [v.stock ? '# ' + v.stock : '', puceDoublon(v), puceCpo(v)].filter(Boolean))]),
       h('div.vt2-cli', [h('div.vt2-nom2', [iconeSource(v), h('span', { text: v.client || v.venduA || '—' })].filter(Boolean)), h('div.vt2-sous', { text: [v.conseiller, !sansFI && v.directeur ? 'F&I ' + v.directeur : ''].filter(Boolean).join(' · ') })])
-    ].concat(m ? [cfg.prix ? h('div.vt2-n.vt2-prix', [h('small', { text: 'Prix' }), h('span', { text: nombre(v.prixVente) === null ? '—' : argent(nombre(v.prixVente)) })]) : null, somme(sansFI ? 'Profit' : 'Front', frontE(v), frontC(v)),
+    ].concat(m ? [cfg.prix ? h('div.vt2-n.vt2-prix', [h('small', { text: 'Prix' }), h('span', { text: nombre(v.prixVente) === null ? '—' : argent(nombre(v.prixVente)) })]) : null, cfg.cout ? caseMontant('Coûtant', v.coutant) : null, cfg.cout ? caseMontant('Frais encan', v.fraisVente) : null, somme(cfg.cout ? 'Profit net' : sansFI ? 'Profit' : 'Front', profitWs(v, cfg), frontC(v)),
       sansFI ? null : (manque ? h('div.vt2-n', [h('small', { text: 'F&I' }), peutFI ? h('button.btn.primaire.ventes-completer', { type: 'button', text: 'Inscrire', onclick: stop(AMX.ventes.fi) }) : h('span', { text: 'à inscrire' })]) : somme('F&I', fiE(v), fiC(v)))].filter(Boolean) : [])
       .concat([h('div.vt2-etat', [etat]), btnActions]));
     if (AMX.ventes.peutRetirer(v)) { var b = boutonRetirer(ligne, v); if (b) { b.classList.add('vt2-ret'); btnActions.appendChild(b); } }
     return ligne;
   };
+  function caseMontant(nom, x) { return h('div.vt2-n', [h('small', { text: nom }), h('span', { text: nombre(x) === null ? '—' : argent(nombre(x)) })]); }
+  /* Wholesale sans profit inscrit : prix − coûtant − frais quand le prix et le coûtant sont là. */
+  function profitWs(v, cfg) { var e = frontE(v), p = nombre(v.prixVente), c = nombre(v.coutant); return e === null && cfg.cout && p !== null && c !== null ? Math.round((p - c - (nombre(v.fraisVente) || 0)) * 100) / 100 : e; }
   function ajustementVt2(a, cfg, somme) {
     var m = cfg.montants, sansFI = cfg.sansFI, genre = GENRES_HV[genreAj(a)] || ['Ajustement', ''], u = unitesAj(a);
     var ouvrir = function () { if (!a.venteId) { ouvrirEntreeHV(a); return; } AMX.ventes.une(a.venteId).then(function (v) { ouvrirFiche(v); }).catch(function (e) { AMX.toast(AMX.erreurTexte(e), 'erreur'); }); };
@@ -1509,7 +1513,7 @@
       h('div.vt2-date', [h('div', { text: AMX.fmtDateCourte(a.date) })]),
       h('div.vt2-veh', [h('div.vt2-nom', { text: a.vehicule || genre[0] }), h('div.vt2-sous', { text: [a.stock ? '# ' + a.stock : '', a.venteId].filter(Boolean).join(' · ') })]),
       h('div.vt2-cli', [h('div.vt2-nom2', [h('span', { text: a.client || a.raison || '—' })]), h('div.vt2-sous', { text: a.par || '' })])
-    ].concat(m ? [cfg.prix ? h('div.vt2-n.vt2-prix', [h('small', { text: 'Prix' }), h('span', { text: '—' })]) : null, h('div.vt2-n', [h('small', { text: sansFI ? 'Profit' : 'Front' }), h('span', { text: ajFront(a) ? signe(ajFront(a)) : '—' })]), sansFI ? null : h('div.vt2-n', [h('small', { text: 'F&I' }), h('span', { text: ajFI(a) ? signe(ajFI(a)) : '—' })])].filter(Boolean) : [])
+    ].concat(m ? [cfg.prix ? h('div.vt2-n.vt2-prix', [h('small', { text: 'Prix' }), h('span', { text: '—' })]) : null, cfg.cout ? caseMontant('Coûtant', null) : null, cfg.cout ? caseMontant('Frais encan', null) : null, h('div.vt2-n', [h('small', { text: cfg.cout ? 'Profit net' : sansFI ? 'Profit' : 'Front' }), h('span', { text: ajFront(a) ? signe(ajFront(a)) : '—' })]), sansFI ? null : h('div.vt2-n', [h('small', { text: 'F&I' }), h('span', { text: ajFI(a) ? signe(ajFI(a)) : '—' })])].filter(Boolean) : [])
       .concat([h('div.vt2-etat', [h('span.puce.info', { text: genre[0] + (u ? ' · ' + (u > 0 ? '+' : '−') + Math.abs(u) : ''), title: a.raison || genre[1] || '' })]),
         h('div.vt2-act', [peutAnnulerAj(a) ? h('button.btn', { type: 'button', text: 'Annuler', onclick: function (e) { e.stopPropagation(); annulerAjustement(a); } }) : null].filter(Boolean))]));
     return ligne;
@@ -1570,6 +1574,8 @@
       ['.vt2-liste.cols-m-fi', '--c:112px minmax(0,1.5fr) minmax(0,1.2fr) 88px 92px 150px 100px'],
       ['.vt2-liste.cols-prix-m', '--c:112px minmax(0,1.5fr) minmax(0,1.2fr) 92px 92px 150px 100px'],
       ['.vt2-liste.cols-prix-m-fi', '--c:112px minmax(0,1.5fr) minmax(0,1.2fr) 88px 84px 92px 150px 100px'],
+      ['.vt2-liste.cols-prix-m-ws,.vt2-liste.cols-m-ws', '--c:104px minmax(0,1.4fr) minmax(0,1.1fr) repeat(4,92px) 140px 100px'],
+      ['.vt2-liste.cols-m-ws', '--c:104px minmax(0,1.4fr) minmax(0,1.1fr) repeat(3,92px) 140px 100px'],
       ['.vt2-ligne,.vt2-tetes', 'display:grid;grid-template-columns:var(--c);gap:0 14px;align-items:center;padding:12px 16px;border-bottom:1px solid #EDF0F3'],
       ['.vt2-tetes', 'font-size:14px;font-weight:600;color:#5F6978;padding-top:10px;padding-bottom:10px'],
       ['.vt2-ligne', 'min-height:74px;cursor:pointer;font-size:15px;position:relative'],
@@ -3294,7 +3300,7 @@
       if (ws && !selPaiement.value) selPaiement.value = 'comptant';
       titreVente.textContent = ws ? 'Vente wholesale' : 'Vente — direction des ventes';
       if (typeof cpPneus !== 'undefined') cpPneus.rendre(selCie.value || cie, type);
-      var lf = champFront.querySelector('label'); if (lf) lf.textContent = ws ? 'Profit prévu' : 'Profit front prévu';
+      var lf = champFront.querySelector('label'); if (lf) lf.textContent = ws ? 'Profit net prévu' : 'Profit front prévu';
       majCalcProfit();
       champAcheteur.style.display = type === 'neuf' || rachat ? 'none' : '';   /* 9 nov. : occasion et wholesale */
       if (type !== 'neuf' && !rachat) acheteurDeFiche(inVin.value);

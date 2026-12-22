@@ -404,7 +404,8 @@
       '.eval-sommaire .item.marche { padding: 4px 12px; border-radius: 8px; background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.14); min-width: 118px; }',
       '.eval-sommaire .item.marche .v { font-size: 20px; letter-spacing: -.01em; }',
       /* 19 déc. (S40A81B82A5) : les notes de l\'évaluation à la vue, sous le bandeau du prix */
-      '.eval-notes-vues { background: #FFF8E6; border: 1px solid #F5D78E; border-radius: var(--rayon); padding: 8px 14px; margin: -4px 0 12px; font-size: 13.5px; line-height: 1.4; } .eval-notes-vues .ligne { white-space: pre-wrap; overflow-wrap: anywhere; } .eval-notes-vues .ligne + .ligne { margin-top: 4px; } .eval-notes-vues .ligne.accident b { color: #B42318; }',
+      '.eval-notes-vues { background: #FFF8E6; border: 1px solid #F5D78E; border-radius: var(--rayon); padding: 8px 14px; margin: -4px 0 12px; font-size: 13.5px; line-height: 1.4; } .eval-notes-vues .ligne { display: block !important; background: none !important; border: 0 !important; padding: 0 !important; min-height: 0 !important; box-shadow: none !important; white-space: pre-wrap; overflow-wrap: anywhere; } .eval-notes-vues .ligne + .ligne { margin-top: 4px; } .eval-notes-vues .ligne.accident b { color: #B42318; }',
+      '.amx-negatif { color: #B42318; font-weight: 800; } .eval-notes-vues .ligne.eval-a-voir, .eval-notes-vues .ligne.accident { color: #B42318; font-weight: 700; font-size: 15px; } select.eval-negatif { border-color: #D92D20 !important; color: #B42318 !important; background-color: #FEF3F2 !important; font-weight: 700; }',
       '.eval-sommaire .item.marche.pos { background: rgba(31,160,90,.22); border-color: rgba(31,160,90,.5); } .eval-sommaire .item.marche.pos .v { color: var(--vert-vif); }',
       '.eval-sommaire .item.marche.moyen { background: rgba(245,158,11,.18); border-color: rgba(245,158,11,.45); } .eval-sommaire .item.marche.moyen .v { color: #FFC66D; }',
       '.eval-sommaire .item.marche.neg { background: rgba(239,68,68,.2); border-color: rgba(239,68,68,.5); } .eval-sommaire .item.marche.neg .v { color: #F97066; }',
@@ -1049,7 +1050,7 @@
       h('div.actions', (AMX.ui2 && AMX.ui2())
         /* v134 (nouvelle interface) ; 12 nov. (« plein d'écrits partout ») : un seul bouton, Enregistrer — l'analyse part
            toute seule ; la relancer, la feuille d'offre et Effacer vont dans « Actions » (les boutons gardent leur code). */
-        ? [AMX.menuActions([{ bouton: this.btnAnalyser, texte: 'Relancer l\'analyse du marché' }, { texte: 'Feuille d\'offre (imprimer / PDF)', icone: I.telecharger, action: function () { self.feuilleOffre(); } }, { texte: 'Déclaration du propriétaire (imprimer / PDF)', icone: I.telecharger, action: function () { self.imprimerDeclaration(); } }, { texte: 'Demander l\'avis d\'un collègue (texto)', action: function () { self.demanderAvis(); } }, { texte: 'Partager aux wholesalers (texto / courriel)', action: function () { self.partagerWholesalers(); } }, { texte: 'Mes valeurs par défaut (recon, marge)', action: function () { self.mesDefauts(); } }, { texte: 'Réévaluation rapide (nouveau km, valeurs du jour)', action: function () { self.reevaluationRapide(); } }, { bouton: this.btnEffacer, texte: 'Effacer l\'évaluation' }]), this.btnEnregistrer, this.btnFaire]
+        ? [AMX.menuActions([{ bouton: this.btnAnalyser, texte: 'Relancer l\'analyse du marché' }, { texte: 'Feuille d\'offre (imprimer / PDF)', icone: I.telecharger, action: function () { self.feuilleOffre(); } }, { texte: 'Déclaration du propriétaire (imprimer / PDF)', icone: I.telecharger, action: function () { self.imprimerDeclaration(); } }, { texte: 'Demander l\'avis d\'un collègue (texto)', action: function () { self.demanderAvis(); } }, { texte: 'Partager aux wholesalers (texto / courriel)', action: function () { self.partagerWholesalers(); } }, { texte: 'Changer de représentant', action: function () { self.changerRepresentant(); } }, { texte: 'Mes valeurs par défaut (recon, marge)', action: function () { self.mesDefauts(); } }, { texte: 'Réévaluation rapide (nouveau km, valeurs du jour)', action: function () { self.reevaluationRapide(); } }, { bouton: this.btnEffacer, texte: 'Effacer l\'évaluation' }]), this.btnEnregistrer, this.btnFaire]
         : [this.btnAnalyser, this.btnOffre, this.btnEnregistrer, this.btnEffacer, this.btnFaire])
     ]);
     this.rendreSauvegarde();
@@ -2048,8 +2049,16 @@
     var v = function (x) { return x && x.value ? String(x.value).trim() : ''; };
     var acc = v(this.elAccident), accM = nombre(v(this.elAccidentMontant)), prixN = v(this.elPrixNote), notes = v(this.elEtatNotes), lignes = [];
     if (acc === 'oui' || accM) lignes.push(h('div.ligne.accident', [h('b', { text: 'Accident déclaré' + (accM ? ' : ' : '') }), accM ? fmt(accM) : '']));
-    if (prixN) lignes.push(h('div.ligne', [h('b', { text: 'Note sur le prix : ' }), prixN]));
-    if (notes) lignes.push(h('div.ligne', [h('b', { text: 'Notes : ' }), notes]));
+    /* 21 déc. (S3BDDD234F3, Eric Morin, VW : « pare-brise à changer, pneus pas bons : en rouge et voyant ») */
+    var aVoir = [], mauvais = function (el2, nom) { var x = v(el2), non = AMX.etatNegatif(x); if (el2) el2.classList.toggle('eval-negatif', non); if (non) aVoir.push(nom + ' : ' + x.toLowerCase()); };
+    mauvais(this.elPareBrise, 'Pare-brise'); mauvais(this.elPneusEte, 'Pneus d\'été'); mauvais(this.elPneusHiver, 'Pneus d\'hiver');
+    if (this.elEtatGeneral) { this.elEtatGeneral.classList.toggle('eval-negatif', v(this.elEtatGeneral) === 'mauvais'); if (v(this.elEtatGeneral) === 'mauvais') aVoir.push('État général : mauvais'); }
+    if (this.elAccident) this.elAccident.classList.toggle('eval-negatif', acc === 'oui');
+    if (this.chipsConstats) this.chipsConstats.get().forEach(function (c) { if (c !== 'vu' && c !== 'americain') aVoir.push((ETAT_CONSTATS.filter(function (o) { return o[0] === c; })[0] || [c, c])[1]); });
+    if (v(this.elVoyants)) aVoir.push('Voyants : ' + v(this.elVoyants));
+    if (aVoir.length) lignes.push(h('div.ligne.eval-a-voir', [h('b', { text: 'À voir : ' }), aVoir.join(' · ')]));
+    if (prixN) lignes.push(h('div.ligne', [h('b', { text: 'Note sur le prix : ' })].concat(AMX.marquerNegatif(prixN))));
+    if (notes) lignes.push(h('div.ligne', [h('b', { text: 'Notes : ' })].concat(AMX.marquerNegatif(notes))));
     AMX.vider(el);
     lignes.forEach(function (l) { el.appendChild(l); });
     el.style.display = lignes.length ? '' : 'none';
@@ -2094,6 +2103,19 @@
   AMX.evalListes = { origines: SUIVI_ORIGINES, transactions: SUIVI_TRANSACTIONS, typesClient: SUIVI_TYPES_CLIENT, langues: SUIVI_LANGUES,
     etatGeneral: ETAT_GENERAL, pneus: ETAT_PNEUS, pareBrise: ETAT_PARE_BRISE, accident: ETAT_ACCIDENT, cles: ETAT_CLES, financement: ETAT_FINANCEMENT,
     constats: ETAT_CONSTATS, garanties: ETAT_GARANTIES, options: ETAT_OPTIONS, pneusPouces: ETAT_PNEUS_POUCES, pneusTypes: ETAT_PNEUS_TYPES, assurances: ETAT_ASSURANCES, statuts: SUIVI_STATUTS };
+  /* 21 déc. (S3BDDD234F3) : ce qui est négatif se voit. etatNegatif : une valeur de nos listes ; marquerNegatif : les mots d'une note
+     libre, en rouge (« pas d'accident », « aucune rouille » restent en noir). */
+  AMX.etatNegatif = function (x) { return /^(à changer|fissuré|éclat|mauvais)$/i.test(String(x || '').trim()); };
+  var NEGATIFS = /(?:pas|sans|aucune?|jamais|ni)\s+(?:de\s+|d['’]\s*)?(?:accidents?|dommages?|rouille|fuites?|bris|bruits?|fissures?|bosses?|égratignures?|témoins?)|(?:pneus?|pare[- ]?brises?|vitres?|freins?|batterie|mags?|jantes?|pads?|disques?|suspension|transmission|moteur)?\s*(?:à|a)\s+(?:changer|remplacer|réparer|refaire|faire)(?![a-zà-ÿ])|(?:pneus?|freins?|pare[- ]?brises?|batterie)?\s*(?:sont\s+|est\s+)?(?:pas|plus)\s+(?:très\s+)?bon(?:ne)?s?(?![a-zà-ÿ])|(?:ne\s+)?(?:fonctionne|marche)(?:nt)?\s+pas|check engine|(?:fissur|craqu|cassé|endommag|accident|rouill|bosse|égratign|défectu|mauvais|dommage|fuite|manquant)[a-zà-ÿ]*|(?:usée?s?|bruits?|finie?s?|brisée?s?|bris)(?![a-zà-ÿ])/gi;
+  AMX.marquerNegatif = function (texte) {
+    var t = String(texte || ''), out = [], i = 0;
+    t.replace(NEGATIFS, function (m, pos) {
+      if (/^(pas|sans|aucune?|jamais|ni)\s/i.test(m) && !/^pas\s+(très\s+)?bon/i.test(m)) return m;
+      if (pos > 0 && /[a-zà-ÿ]/i.test(t.charAt(pos - 1)) && /^[a-zà-ÿ]/i.test(m)) return m;   /* au milieu d'un mot (« définition ») */
+      if (pos > i) out.push(t.slice(i, pos)); out.push(h('span.amx-negatif', { text: m })); i = pos + m.length; return m;
+    });
+    if (i < t.length) out.push(t.slice(i)); return out;
+  };
   function statutSuivi(cle) { return SUIVI_STATUTS.filter(function (s) { return s[0] === cle; })[0] || null; }
   // Une rangée de pastilles à cocher : { el, get() → [codes], set([codes]) } ; un code inconnu (ancienne fiche) est gardé.
   function pastilles(id, libelle, liste, ton, surChange) {
@@ -2324,6 +2346,7 @@
     var self = this;
     if (this.majReplis) this.majReplis(false);
     this.rendreEcartClient();
+    if (this.rendreNotesVues) this.rendreNotesVues();
     this.majTuiles();
     if (!this.vinPourSauvegarde() || !this.parametresPrets()) return;
     clearTimeout(this.minuterieAuto);
@@ -4031,6 +4054,26 @@
     if (vin.length !== 17) { AMX.toast('Entrez d\'abord un NIV complet.', 'attention'); return; }
     AMX.reevaluation.ouvrir(vin, { apres: function () { self.charger(vin); } });
   };
+  /* 21 déc. (S662580C2FC, Eric Morin, VW : « je vais dans Actions et je n'ai pas le changement de vendeur ») : la demande liée à ce NIV
+     change de représentant (même fenêtre que Demandes en cours, il en est avisé) ; sans demande, le conseiller de l'évaluation. */
+  Evaluation.prototype.changerRepresentant = function () {
+    var self = this, vin = this.vinAvis(), E = AMX.evalDemandes;
+    var conseiller = function () {
+      var saisie = h('input.saisie', { type: 'text', value: self.elConseiller.value, placeholder: 'Nom du représentant' });
+      saisie.setAttribute('list', 'e-conseillers');
+      AMX.modale({ titre: 'Changer de représentant', corps: h('div', [h('label.champ', [h('span', 'Représentant de cette évaluation'), saisie])]),
+        boutons: [{ texte: 'Annuler' }, { texte: 'Changer', classe: 'primaire', action: function () {
+          var n = saisie.value.trim(); if (!n) { AMX.toast('Inscrivez le nom du représentant.', 'attention'); return false; }
+          self.elConseiller.value = n; self.suiviModifie(); AMX.toast('Représentant : ' + n, 'ok');
+        } }] });
+    };
+    if (this.lectureSeule) { AMX.toast('Lecture seule : un autre évaluateur fait cette évaluation.', 'attention'); return; }
+    if (!E || !E.changerRepresentant) { conseiller(); return; }
+    E.charger(false).then(function () {
+      var l = ((E.enCache() || {}).demandes || []).filter(function (x) { return self.demandeId ? x.id === self.demandeId : (vin.length === 17 && x.vin === vin); });
+      if (!l.some(function (x) { return E.changerRepresentant(x.id, function (nom) { if (nom) { self.elConseiller.value = nom; self.suiviModifie(); } }); })) conseiller();
+    }, conseiller);
+  };
   Evaluation.prototype.mesDefauts = function () {
     var self = this;
     var inRecon = h('input.saisie', { type: 'number', inputmode: 'numeric', placeholder: 'ex. 2000', value: AMX.memo.lire('eval_recon_defaut', '') });
@@ -4061,7 +4104,7 @@
     if (data.version) this.elVersion.value = data.version;
     if (data.carrosserie !== undefined) { this.elStyle.value = data.carrosserie || ''; this.styleManuel = !!data.carrosserie; }
     if (data.carburant) { this.elCarburant.value = data.carburant; this.vehManuel.carburant = true; this.filtres.carburant = data.carburant; }
-    if (data.motricite) { this.elMotricite.value = data.motricite; this.vehManuel.motricite = true; }
+    if (data.motricite) { this.elMotricite.value = data.motricite; this.vehManuel.motricite = true; this.tractionVehicule = data.motricite; if (!this.tractionManuelle) this.filtres.traction = data.motricite; }   /* 21 déc. (S7664A36656, Louis Prassinos) : une évaluation rouverte gardait les intégrales parmi les comparables d'une propulsion */
     if (data.cabine) { this.elCabine.value = data.cabine; this.vehManuel.cabine = true; this.filtres.cabine = data.cabine; }
     if (data.moteur) { this.elMoteur.value = data.moteur; this.vehManuel.moteur = true; this.filtres.moteur = cylindreeDe(data.moteur); }
     if (data.modeleMarche) this.modeleMarcheChoisi = String(data.modeleMarche);
@@ -4119,6 +4162,7 @@
     ['elMarque', 'elModele', 'elAnnee', 'elVersion', 'elKm', 'elPrix', 'elPaye', 'elRecon', 'elAchat', 'elFrais'].forEach(function (k) { self[k].value = ''; });
     this.elStyle.value = ''; this.styleManuel = false;
     this.elCarburant.value = ''; this.elMotricite.value = ''; this.elCabine.value = ''; this.vehManuel = {}; this.filtresManuels = {};
+    this.filtres.traction = ''; this.tractionVehicule = ''; this.tractionManuelle = false;   /* 21 déc. : le filtre du véhicule d'avant ne reste pas */
     this.elMoteur.value = ''; this.filtres.moteur = ''; this.modeleMarcheChoisi = '';
     this.filtres.carburant = ''; this.filtres.cabine = ''; this.majCabine();
     this.poserReconDetail(null); this.elPrixType.value = ''; this.elPrixNote.value = '';

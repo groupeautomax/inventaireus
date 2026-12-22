@@ -652,7 +652,7 @@
   }
   /* 19 déc. (S9DCA58F87A, Eric Morin, VW ; Maxime : « oui, direction des ventes ») : le nouveau représentant voit la demande
      et reçoit la valeur (tout de suite si elle est déjà donnée) ; l'ancien la garde en lecture. */
-  function changerRep(x) {
+  function changerRep(x, apres) {
     posterPatient({ action: 'evalDemandeAction', id: x.id, op: 'candidatsRep' }, ESSAIS_OCCUPE).then(function (r) {
       if (!r || r.refuse || r.ok === false) throw new Error((r && r.erreur) || 'Refusé');
       if (!Array.isArray(r.candidats)) throw new Error(SCRIPT_PAS_A_JOUR);
@@ -663,7 +663,7 @@
         h('label.champ', [h('span', 'Nouveau représentant'), sel])]),
         boutons: [{ texte: 'Annuler' }, { texte: 'Changer', classe: 'primaire', action: function () {
           if (!sel.value) { AMX.toast('Choisissez le représentant.', 'attention'); return false; }
-          return action(x.id, 'representant', { courriel: sel.value }).then(function (r2) { AMX.toast(r2.message, 'ok', 6000); }).catch(function (e) { erreur(e); return false; });
+          return action(x.id, 'representant', { courriel: sel.value }).then(function (r2) { AMX.toast(r2.message, 'ok', 6000); if (apres) apres((r.candidats.filter(function (c) { return c.courriel === sel.value; })[0] || {}).nom || ''); }).catch(function (e) { erreur(e); return false; });
         } }] });
     }).catch(erreur);
   }
@@ -723,7 +723,7 @@
     AMX.modale({ titre: 'Approuver la demande', corps: h('div', [
       h('p', [h('b', { text: x.vehicule || x.vin }), h('span.mini', { text: (x.vehicule ? ' · ' + x.vin : '') + (x.km ? ' · ' + AMX.fmtNombre(Number(x.km)) + ' km' : '') })]),
       h('p.mini', { text: 'Demandée par ' + (x.demandeParNom || '—') + (x.client ? ' pour ' + x.client : '') + ' · ' + quand(x.creeLe) }),
-      x.note ? h('div.de-note', { text: x.note }) : null,
+      x.note ? h('div.de-note', noter(x.note)) : null,
       h('p.mini', { style: { marginTop: '10px' }, text: 'Vous approuvez sans évaluer. Choisissez un ou plusieurs évaluateurs : chacun reçoit un texto (ou un courriel) ; le premier qui la prend la fait, puis le montant vous revient pour confirmation.' }),
       picker.el]),
       boutons: [{ texte: 'Annuler' }, { texte: 'Approuver et envoyer', classe: 'primaire', action: function () {
@@ -853,10 +853,11 @@
     if (valeur === '' || valeur === null || valeur === undefined) return null;
     return h('div.fe-champ' + (ton ? '.' + ton : ''), [h('span', { text: nom }), h('b', { text: String(valeur) })]);
   }
-  function fichePastilles(titre, codes, liste) {
+  function noter(t) { return AMX.marquerNegatif ? AMX.marquerNegatif(t) : [String(t || '')]; }
+  function fichePastilles(titre, codes, liste, negatif) {
     codes = (codes || []).filter(Boolean);
     if (!codes.length) return null;
-    return h('div.fe-ligne', [h('span.fe-l', { text: titre }), h('div.fe-puces', codes.map(function (c) { return h('span.puce', { text: libListe(liste, c) }); }))]);
+    return h('div.fe-ligne', [h('span.fe-l', { text: titre }), h('div.fe-puces', codes.map(function (c) { return h('span.puce' + (negatif && negatif(c) ? '.alerte' : ''), { text: libListe(liste, c) }); }))]);
   }
   function fichePhotos(el, x) {
     var vin = x.vin, liste = [];
@@ -885,24 +886,24 @@
   }
   function ficheEtat(ev, detail) {
     var e = Object.assign({}, (detail && detail.etatVehicule) || {}, (ev && ev.etatVehicule) || {});
-    var L = AMX.evalListes || {};
+    var L = AMX.evalListes || {}, rouge = function (x) { return AMX.etatNegatif && AMX.etatNegatif(x) ? 'rouge' : ''; };   /* 21 déc. (S3BDDD234F3) */
     var acc = e.accident ? libListe(L.accident, e.accident) + (e.accident === 'oui' && e.accidentMontant ? ' (' + argent(e.accidentMontant) + ')' : '') : '';
     var champs = [
-      ficheChamp('État général', e.general ? libListe(L.etatGeneral, e.general) : (ev && ev.etat) || ''),
-      ficheChamp('Pneus d\'été', e.pneusEte), ficheChamp('Pneus d\'hiver', e.pneusHiver),
-      ficheChamp('Pare-brise', e.pareBrise || (ev && ev.pareBrise) || ''),
+      ficheChamp('État général', e.general ? libListe(L.etatGeneral, e.general) : (ev && ev.etat) || '', rouge(e.general || (ev && ev.etat))),
+      ficheChamp('Pneus d\'été', e.pneusEte, rouge(e.pneusEte)), ficheChamp('Pneus d\'hiver', e.pneusHiver, rouge(e.pneusHiver)),
+      ficheChamp('Pare-brise', e.pareBrise || (ev && ev.pareBrise) || '', rouge(e.pareBrise || (ev && ev.pareBrise))),
       ficheChamp('Accident', acc || (ev && ev.accident) || '', e.accident === 'oui' ? 'rouge' : ''),
       ficheChamp('Clés', e.cles ? libListe(L.cles, e.cles) : ''),
       ficheChamp('Couleur', [e.couleurExt, e.couleurInt].filter(Boolean).join(' / ')),
       ficheChamp('Financement', e.financement ? libListe(L.financement, e.financement) + (e.soldePret ? ' · solde ' + argent(e.soldePret) : '') : '')
     ].filter(Boolean);
     var lignes = [
-      e.carrosserie ? h('div.fe-ligne', [h('span.fe-l', { text: 'Carrosserie' }), h('span', { text: e.carrosserie })]) : null,
-      e.voyants ? h('div.fe-ligne', [h('span.fe-l', { text: 'Voyants' }), h('span', { text: e.voyants })]) : null,
-      fichePastilles('À noter', e.constats, L.constats),
+      e.carrosserie ? h('div.fe-ligne', [h('span.fe-l', { text: 'Carrosserie' }), h('span', noter(e.carrosserie))]) : null,
+      e.voyants ? h('div.fe-ligne', [h('span.fe-l', { text: 'Voyants' }), h('span.amx-negatif', { text: e.voyants })]) : null,
+      fichePastilles('À noter', e.constats, L.constats, function (c) { return c !== 'vu' && c !== 'americain'; }),
       fichePastilles('Options', e.options, L.options),
       fichePastilles('Garanties', e.garanties, L.garanties),
-      e.notes ? h('div.fe-ligne', [h('span.fe-l', { text: 'Notes' }), h('span', { text: e.notes })]) : null
+      e.notes ? h('div.fe-ligne', [h('span.fe-l', { text: 'Notes' }), h('span', noter(e.notes))]) : null
     ].filter(Boolean);
     if (!champs.length && !lignes.length) return h('p.mini', { text: 'Rien d\'inscrit sur l\'état du véhicule.' });
     return h('div', [champs.length ? h('div.fe-champs', champs) : null].concat(lignes));
@@ -1005,7 +1006,7 @@
       if (repere.length) elValeur.appendChild(h('div.fe-reperes', repere));
       if (ev.prixNote) elValeur.appendChild(h('p.fe-note', [h('b', { text: 'Note de l\'évaluateur : ' }), ev.prixNote]));
       var nv = ev.etatVehicule && ev.etatVehicule.notes;
-      if (nv && nv !== x.note) elValeur.appendChild(h('p.fe-note', [h('b', { text: 'Notes sur le véhicule : ' }), nv]));
+      if (nv && nv !== x.note) elValeur.appendChild(h('p.fe-note', [h('b', { text: 'Notes sur le véhicule : ' })].concat(noter(nv))));
     };
     var dessinerClient = function (ev) {
       AMX.vider(elClient);
@@ -1015,7 +1016,7 @@
         ficheChamp('Transaction', s.transaction ? libListe(L.transactions, s.transaction) : ''), ficheChamp('Ce qu\'il cherche', s.cherche)
       ].filter(Boolean);
       if (champs.length) elClient.appendChild(h('div.fe-champs', champs));
-      if (x.note) elClient.appendChild(h('p.fe-note', [h('b', { text: 'Note du représentant : ' }), x.note]));
+      if (x.note) elClient.appendChild(h('p.fe-note', [h('b', { text: 'Note du représentant : ' })].concat(noter(x.note))));
       if (x.renvoiRaison && x.etat !== 'faite') elClient.appendChild(h('p.fe-note', [h('b', { text: 'Renvoyée à l\'évaluateur : ' }), x.renvoiRaison]));
       if (x.refusRaison && x.etat === 'refusee') elClient.appendChild(h('p.fe-note', [h('b', { text: 'Refusée : ' }), x.refusRaison]));
     };
@@ -1643,6 +1644,8 @@
     confirmer: function (id) { var x = AMX.evalDemandes.une(id); if (x) { injecterCss(); confirmerMontant(x); } },
     modifierMontant: function (id) { var x = AMX.evalDemandes.une(id); if (x) { injecterCss(); modifierMontant(x); } },
     approuver: function (id) { var x = AMX.evalDemandes.une(id); if (x) { injecterCss(); approuver(x, cache.rep); } },
+    /* 21 déc. (S662580C2FC) : Actions › Changer de représentant, depuis l'évaluation ; faux si ce compte ne peut pas changer cette demande */
+    changerRepresentant: function (id, apres) { var x = AMX.evalDemandes.une(id); if (!x || !droits(x, cache.rep, false).representant) return false; injecterCss(); changerRep(x, apres); return true; },
     refuser: function (id) { var x = AMX.evalDemandes.une(id); if (x) { injecterCss(); refuser(x); } },
     renvoyer: function (id) { var x = AMX.evalDemandes.une(id); if (x) { injecterCss(); renvoyer(x); } },
     /* 7 nov. : la fiche simple d'une demande (photos, valeur, état, client) */

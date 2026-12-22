@@ -1826,10 +1826,27 @@
         self.ecrire({ action: 'transfer', id: v.id, toSheet: cible }, 'Transféré vers ' + AMX.inventaire.nomFeuille(cible)).then(function () { AMX.inventaire.lire(cible, true).catch(function () {}); self.selectionner(''); });
       });
     });
+    /* 21 déc. (S8B86B24670, Julien Paquette) : envoyer le véhicule dans l'inventaire d'une autre concession (vendu au gros à l'interne).
+       Pour les comptes qui voient plus d'une concession ; POST transferConcession (Api.gs). */
+    var ciesT = Object.keys(AMX.COMPAGNIES).filter(function (c) { return c !== v.compagnie; });
+    var autreConcession = function () {
+      var cie = h('select.saisie', [h('option', { value: '', text: 'Choisir la concession' })].concat(ciesT.map(function (c) { return h('option', { value: c, text: AMX.COMPAGNIES[c] }); })));
+      var reg = h('select.saisie', ['US', 'CAN', 'DETAIL'].map(function (f) { return h('option', { value: f, text: AMX.inventaire.nomFeuille(f), selected: f === cfg.feuille ? true : undefined }); }));
+      AMX.modale({ titre: 'Envoyer à une autre concession', corps: h('div', { style: { display: 'grid', gap: '12px' } }, [
+        h('p', { text: (v.modele || v.vin) + (v.stock ? ', # ' + v.stock : '') + ', présentement chez ' + (AMX.COMPAGNIES_TOUTES[v.compagnie] || v.compagnie || 'aucune concession') + '.' }),
+        h('label.champ', [h('span', 'Concession'), cie]), h('label.champ', [h('span', 'Registre'), reg]),
+        h('p', { text: 'Il quitte l\'inventaire actuel et entre chez l\'autre concession au statut « Acheté », sans # stock ni coût : elle inscrit les siens. L\'ancien # stock et l\'ancien coût restent dans le journal. Les photos et la fiche d\'achat suivent le NIV.' })]),
+        boutons: [{ texte: 'Annuler' }, { texte: 'Envoyer', classe: 'primaire', action: function () {
+          if (!cie.value) { AMX.toast('Choisissez la concession.', 'attention'); return false; }
+          return self.ecrire({ action: 'transferConcession', id: v.id, vers: cie.value, toSheet: reg.value }, 'Envoyé chez ' + AMX.COMPAGNIES[cie.value] + ', registre ' + AMX.inventaire.nomFeuille(reg.value))
+            .then(function () { if (reg.value !== cfg.feuille) AMX.inventaire.lire(reg.value, true).catch(function () {}); self.selectionner(''); }).catch(function () { return false; });
+        } }] });
+    };
     var blocGestion = h('div.bloc', [h('h3', 'Gestion'), h('div.actions-ligne', [
       (peutStock || peutMontants) && !verrouille ? h('button.btn', { html: I.outils + '<span>Modifier (stock, km, coût)…</span>', onclick: modifierInfos }) : null,
       peutPreciser ? h('button.btn', { html: I.voiture + '<span>Modifier le véhicule (année, marque, modèle)…</span>', onclick: preciserVehicule }) : null,
       peutStatut && !verrouille ? selTransfert : null,
+      peutStatut && ciesT.length ? h('button.btn#inv-autre-concession', { type: 'button', text: 'Envoyer à une autre concession…', onclick: autreConcession }) : null,
       peutSupprimer ? h('button.btn.danger', { html: I.corbeille + '<span>Supprimer</span>', onclick: function () {
         AMX.confirmerSaisie('Supprimer définitivement', 'Suppression de ' + v.vin + (v.stock ? ' (stock ' + v.stock + ')' : '') + '. Cette action est irréversible, et la relecture du DMS ou de D2C ne le rajoutera pas (sauf sous un nouveau # stock). Retapez le VIN complet pour confirmer.', v.vin, { ok: 'Supprimer', danger: true }).then(function (ok) {
           if (ok) self.ecrire({ action: 'delete', id: v.id }, 'Véhicule supprimé').then(function () { self.selectionner(''); });

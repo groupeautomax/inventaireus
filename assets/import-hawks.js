@@ -117,7 +117,38 @@
     out.reste = reste; out.restants = Math.ceil(reste * 12 / f[0]); out.dette = reste ? v * (i ? (1 - Math.pow(1 + i, -reste)) / i : reste) + (c.type === 'Location' ? (nombre(c.residuel) || 0) * Math.pow(1 + i, -reste) : 0) : 0;
     return out;
   }
-  if (typeof module !== 'undefined' && module.exports) { module.exports = { familleDe: familleDe, calculer: calculer, regionDe: regionDe, cleVille: cleVille, joli: joli, REGIONS: REGIONS, regrouper: regrouper, comparer: comparer, deviner: deviner, nombre: nombre, norm: norm }; return; }
+  /* Dates (22 déc.) : un même contrat doit être acheté dans la première plage ET finir dans la seconde. */
+  function dansPlage(x, du, au) { x = String(x || '').slice(0, 10); return (!du && !au) || (/^\d{4}-\d\d-\d\d$/.test(x) && (!du || x >= du) && (!au || x <= au)); }
+  function aDates(f) { return !!(f.achDu || f.achAu || f.finDu || f.finAu); }
+  function bonneDate(o, f) { return dansPlage(o.debut, f.achDu, f.achAu) && dansPlage(o.type === 'Comptant' ? '' : o.fin, f.finDu, f.finAu); }
+  function dansDates(c, f) { return !aDates(f) || c.tous.concat(c.autres).some(function (o) { return bonneDate(o, f); }); }
+  /* ------------------------------ Synchroniser avec Relance › Équité (pure, testée) ------------------------------
+     Le dernier contrat de chaque NIV, encore en cours. Jamais un véhicule que la Financière GM suit déjà (son solde est exact), ni un
+     véhicule revenu chez nous après le contrat. Un compte « easydeal » qui n'est plus en cours devient inactif. */
+  function comptesEquite(o) {
+    var jour = function (d) { return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }, auj = jour(o.quand), dernier = {}, garde = {}, out = { lignes: [], fermer: [], financement: 0, location: 0, chezGm: 0, revenus: 0, sansNiv: 0, incomplets: 0 };
+    var gm = {}; (o.equite || []).forEach(function (c) { if (c.actif !== false && c.actif !== 'non' && String(c.source) !== 'easydeal') gm[String(c.vin).toUpperCase()] = 1; });
+    (o.contrats || []).forEach(function (x) {
+      var niv = String(x[13] || '').toUpperCase().trim(), cours = /^(Financement|Location)$/.test(x[6]) && String(x[5]) > auj;
+      if (!/^[A-HJ-NPR-Z0-9]{17}$/.test(niv)) { if (cours) out.sansNiv++; return; }
+      if (!dernier[niv] || String(x[4]) >= String(dernier[niv][4])) dernier[niv] = x;
+    });
+    Object.keys(dernier).forEach(function (niv) {
+      var x = dernier[niv], c = o.clients[x[0]]; if (!/^(Financement|Location)$/.test(x[6]) || !(String(x[5]).slice(0, 10) > auj)) return;
+      if (gm[niv]) { out.chezGm++; return; }
+      if (o.retours[niv] && o.retours[niv] > String(x[4]).slice(0, 10)) { out.revenus++; return; }
+      var k = calculer({ type: x[6], versement: x[7], freq: x[8], terme: x[9], taux: x[10], residuel: x[11], debut: x[4] }, o.quand);
+      if (!c || !k.reste || !(k.mois > 0) || (x[6] === 'Location' && !(nombre(x[11]) > 0))) { out.incomplets++; return; }
+      var fam = familleDe(x[2], x[3]), mots = fam.split(' '), cp = String(c['Code postal'] || '').toUpperCase().replace(/\s/g, ''), compte = 'ED-' + niv;
+      garde[compte] = 1; out[x[6] === 'Location' ? 'location' : 'financement']++;
+      out.lignes.push({ compte: compte, statut: 'Active', nom: c.Nom || c.Entreprise, prenom: c['Prénom'], telephone: c['Téléphone'] || c['Cellulaire / autre'], telephoneTravail: c.Bureau, courriel: c.Courriel, ville: c.Ville, codePostal: cp, province: /^[KLMNP]/.test(cp) ? 'ON' : /^[GHJ]/.test(cp) ? 'QC' : '',
+        vin: niv, annee: x[1], marque: mots[0], modele: mots.slice(1).join(' ') || x[3], version: x[3], vehicule: [x[1], fam].join(' ').trim(), typeContrat: x[6], terme: nombre(x[9]), dateContrat: String(x[4]).slice(0, 10), echeance: String(x[5]).slice(0, 10), taux: nombre(x[10]), paiement: Math.round(k.mois * 100) / 100,
+        residuel: x[6] === 'Location' ? nombre(x[11]) : null, conseiller: joli(c['Conseiller (dernier)']), listes: x[12] ? 'Prêteur : ' + x[12] : '', ndnc: /^oui/i.test(c['Ne pas téléphoner (GM)'] || '') ? 'oui' : '' });
+    });
+    (o.equite || []).forEach(function (c) { if (String(c.source) === 'easydeal' && c.actif !== false && c.actif !== 'non' && !garde[c.compte]) out.fermer.push({ compte: c.compte, statut: 'Inactif', partiel: true }); });
+    return out;
+  }
+  if (typeof module !== 'undefined' && module.exports) { module.exports = { comptesEquite: comptesEquite, dansDates: dansDates, familleDe: familleDe, calculer: calculer, regionDe: regionDe, cleVille: cleVille, joli: joli, REGIONS: REGIONS, regrouper: regrouper, comparer: comparer, deviner: deviner, nombre: nombre, norm: norm }; return; }
 
   var AMX = racine.AMX, h = AMX.h;
   function peutVoir() { var p = AMX.session && AMX.session.perms; return !!(p && p.role === 'proprietaire'); }
@@ -216,7 +247,7 @@
     });
   }
   function trier(l, f, sauf) {   /* sauf = le filtre à ignorer : une liste déroulante montre ce que chaque choix donnerait */
-    return l.filter(function (c) { return (sauf === 'cons' || !f.cons || c.cons === f.cons) && (sauf === 'region' || !f.region || c.region === f.region) && (sauf === 'region' || sauf === 'ville' || !f.ville || c.kv === f.ville) && (sauf === 'a' || !f.a || c.a[f.a]) && (sauf === 'vu' || !f.vu || c.vu[f.vu]); });
+    return l.filter(function (c) { return (sauf === 'cons' || !f.cons || c.cons === f.cons) && (sauf === 'region' || !f.region || c.region === f.region) && (sauf === 'region' || sauf === 'ville' || !f.ville || c.kv === f.ville) && (sauf === 'a' || !f.a || c.a[f.a]) && (sauf === 'vu' || !f.vu || c.vu[f.vu]) && dansDates(c, f); });
   }
   function chercher(l, q) {
     var mots = String(q || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().split(/\s+/).filter(Boolean), num = String(q || '').replace(/[\s().\-+]/g, '');
@@ -245,7 +276,8 @@
       '.hk-cherche { display: flex; gap: 10px; margin: 0 0 18px; } .hk-cherche input { flex: 1 1 auto; min-width: 0; min-height: 56px; padding: 0 20px; font: inherit; font-size: 17px; border: 1px solid var(--ligne-forte); border-radius: 16px; background: var(--carte); color: var(--encre); } .hk-cherche input:focus { outline: none; border-color: var(--vert); box-shadow: 0 0 0 3px rgba(0, 136, 64, .15); }',
       '.hk-cherche button { min-height: 56px; padding: 0 24px; border-radius: 16px; font-size: 16px; }',
       '.hk-boite > summary { display: none; }',
-      '.hk-filtres { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; margin: 0 0 18px; } .hk-filtres label { flex: 1 1 210px; min-width: 0; } .hk-filtres label span { display: block; margin: 0 0 5px 4px; font-size: 14px; font-weight: 700; color: var(--encre-2); } .hk-filtres select { width: 100%; min-height: 52px; padding: 0 14px; font: inherit; font-size: 16px; font-weight: 600; color: var(--encre); background: var(--carte); border: 1px solid var(--ligne-forte); border-radius: 14px; text-overflow: ellipsis; } .hk-filtres select.actif { border: 2px solid var(--vert); background: var(--vert-clair); } .hk-filtres button { min-height: 52px; padding: 0 20px; border-radius: 14px; font-size: 15px; } .hk-lecture { margin: 0 0 18px; font-size: 14px; color: var(--encre-3); }',
+      '.hk-dates { flex: 1 1 330px; display: flex; gap: 8px; align-items: flex-end; min-width: 0; } .hk-dates input { width: 100%; box-sizing: border-box; } @media (max-width: 640px) { .hk-filtres .hk-dates { grid-column: 1 / -1; } }',
+      '.hk-filtres { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; margin: 0 0 18px; } .hk-filtres label { flex: 1 1 210px; min-width: 0; } .hk-filtres label span { display: block; margin: 0 0 5px 4px; font-size: 14px; font-weight: 700; color: var(--encre-2); } .hk-filtres select, .hk-filtres input { width: 100%; min-height: 52px; padding: 0 14px; font: inherit; font-size: 16px; font-weight: 600; color: var(--encre); background: var(--carte); border: 1px solid var(--ligne-forte); border-radius: 14px; text-overflow: ellipsis; } .hk-filtres select.actif, .hk-filtres input.actif { border: 2px solid var(--vert); background: var(--vert-clair); } .hk-filtres button { min-height: 52px; padding: 0 20px; border-radius: 14px; font-size: 15px; } .hk-lecture { margin: 0 0 18px; font-size: 14px; color: var(--encre-3); }',
       '.hk-tuiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }',
       '.hk-tuile { display: flex; flex-direction: column; gap: 4px; min-height: 148px; padding: 18px 20px; background: var(--carte); border: 1px solid var(--ligne); border-radius: 20px; }',
       '.hk-tuile .t { display: flex; align-items: center; gap: 10px; font-size: 16px; font-weight: 700; color: var(--encre-2); } .hk-tuile .t .hk-ic { color: var(--vert-fonce); }',
@@ -271,14 +303,14 @@
       '.hk h3 { margin: 22px 0 10px; font-size: 19px; } .hk h3:first-child { margin-top: 0; } .hk-vide { padding: 34px 20px; text-align: center; font-size: 16px; color: var(--encre-3); background: var(--carte); border: 1px dashed var(--ligne-forte); border-radius: 18px; }',
       '.hk-paire { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; } .hk-paire > div { display: flex; flex-direction: column; gap: 4px; min-width: 0; overflow-wrap: anywhere; font-size: 14px; padding: 12px; border-radius: 12px; background: var(--carte-2); } .hk-paire .nom { font-size: 16px; } .hk-paire .hk-action { margin-top: auto; }',
       '@media (max-width: 1000px) { .hk-tuiles { grid-template-columns: 1fr 1fr; } .hk-sections { grid-template-columns: repeat(3, minmax(0, 1fr)); } }',
-      '@media (max-width: 640px) { .hk-boite { margin: 0 0 16px; } .hk-boite > summary { display: flex; align-items: center; justify-content: center; min-height: 54px; padding: 0 16px; font-size: 16px; font-weight: 700; background: var(--carte); border: 1px solid var(--ligne-forte); border-radius: 16px; cursor: pointer; } .hk-boite.actifs > summary { background: var(--vert-clair); border: 2px solid var(--vert); } .hk-boite[open] > summary { margin-bottom: 12px; } .hk-gros { grid-template-columns: 1fr 1fr; } .hk-gros b { font-size: 18px; } .hk-filtres { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; } .hk-filtres button { grid-column: 1 / -1; } .hk-filtres select { font-size: 16px; padding: 0 10px; } .hk-dedans .entete-page, .hk-dedans .hk-onglets { display: none; } .hk { padding-bottom: 90px; } .hk-onglets { grid-template-columns: 1fr 1fr; gap: 10px; } .hk-onglet { min-height: 60px; font-size: 16px; padding: 8px; } .hk-tuiles { gap: 10px; } .hk-tuile { min-height: 132px; padding: 14px; border-radius: 16px; } .hk-tuile .t { font-size: 15px; line-height: 1.25; } .hk-tuile .v { font-size: 32px; } .hk-tuile .s { font-size: 13px; } .hk-tuile .t .hk-ic { display: none; } .hk-liste { grid-template-columns: 1fr; } .hk-cherche button { padding: 0 16px; } .hk-fiche { padding: 18px; } .hk-fiche h2 { font-size: 24px; } .hk-fiche .hk-action { flex: 1 1 auto; white-space: nowrap; } }'
+      '@media (max-width: 640px) { .hk-boite { margin: 0 0 16px; } .hk-boite > summary { display: flex; align-items: center; justify-content: center; min-height: 54px; padding: 0 16px; font-size: 16px; font-weight: 700; background: var(--carte); border: 1px solid var(--ligne-forte); border-radius: 16px; cursor: pointer; } .hk-boite.actifs > summary { background: var(--vert-clair); border: 2px solid var(--vert); } .hk-boite[open] > summary { margin-bottom: 12px; } .hk-gros { grid-template-columns: 1fr 1fr; } .hk-gros b { font-size: 18px; } .hk-filtres { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; } .hk-filtres button { grid-column: 1 / -1; } .hk-filtres select, .hk-filtres input { font-size: 16px; padding: 0 10px; } .hk-dedans .entete-page, .hk-dedans .hk-onglets { display: none; } .hk { padding-bottom: 90px; } .hk-onglets { grid-template-columns: 1fr 1fr; gap: 10px; } .hk-onglet { min-height: 60px; font-size: 16px; padding: 8px; } .hk-tuiles { gap: 10px; } .hk-tuile { min-height: 132px; padding: 14px; border-radius: 16px; } .hk-tuile .t { font-size: 15px; line-height: 1.25; } .hk-tuile .v { font-size: 32px; } .hk-tuile .s { font-size: 13px; } .hk-tuile .t .hk-ic { display: none; } .hk-liste { grid-template-columns: 1fr; } .hk-cherche button { padding: 0 16px; } .hk-fiche { padding: 18px; } .hk-fiche h2 { font-size: 24px; } .hk-fiche .hk-action { flex: 1 1 auto; white-space: nowrap; } }'
     ].join('\n');
     document.head.appendChild(s);
   }
 
   function ImportHawks(ctx) {
     style();
-    this.etat = {}; this.etatConnu = 'attente'; this.enCours = false; this.q = ''; this.f = { cons: '', region: '', ville: '', a: '', vu: '', tri: 'recent' }; this.pages = {}; this.hauteurs = {}; this.tour = 0;   /* 21 déc. : l'état n'est jamais « pas importé » avant la réponse du serveur */
+    this.etat = {}; this.etatConnu = 'attente'; this.enCours = false; this.q = ''; this.f = { cons: '', region: '', ville: '', a: '', vu: '', achDu: '', achAu: '', finDu: '', finAu: '', tri: 'recent' }; this.pages = {}; this.hauteurs = {}; this.tour = 0;   /* 21 déc. : l'état n'est jamais « pas importé » avant la réponse du serveur */
     this.elOnglets = h('nav.hk-onglets', { 'aria-label': 'Importation Hawks' });
     this.elCorps = h('div');
     this.el = h('div.page.hk', [h('div.entete-page', [h('div', { style: { minWidth: 0 } }, [h('h1', 'Clients de Hawkesbury'), h('p', 'EasyDeal, GM et le Livre des ventes réunis. Propriétaires seulement.')])]), this.elOnglets, this.elCorps]);
@@ -336,10 +368,17 @@
       x.addEventListener('change', function () { f[cle] = x.value; if (cle === 'region') f.ville = ''; dessiner(); change(); });
       return h('label', [h('span', { text: nom }), x]);
     };
+    var plage = function (nom, du, au) {
+      return h('div.hk-dates', { role: 'group', 'aria-label': nom }, [[du, 'du'], [au, 'au']].map(function (z) {
+        var x = h('input', { type: 'date', class: f[z[0]] ? 'actif' : '', value: f[z[0]], 'aria-label': nom + ' ' + z[1] }), poser = function () { if (x.value === f[z[0]] || (x.value && x.value < '1990')) return; f[z[0]] = x.value; dessiner(); change(); };
+        x.addEventListener('blur', poser); x.addEventListener('keydown', function (e) { if (e.key === 'Enter') poser(); }); x.addEventListener('change', function () { if (document.activeElement !== x || !tape) poser(); }); var tape = false; x.addEventListener('keydown', function () { tape = true; }); x.addEventListener('pointerdown', function () { tape = false; });
+        return h('label', [h('span', { text: z[1] === 'du' ? nom + ', du' : 'au' }), x]);
+      }));
+    };
     var compter = function (l, k) { var n = {}; l.forEach(function (c) { if (c[k]) n[c[k]] = (n[c[k]] || 0) + 1; }); return n; };
     var dessiner = function () {
-      vide(el); var actifs = ['cons', 'region', 'ville', 'a', 'vu'].filter(function (k) { return f[k]; }).length;
-      titre.textContent = actifs ? 'Filtres · ' + actifs + ' actif' + (actifs > 1 ? 's' : '') : 'Filtrer : conseiller, région, modèle';
+      vide(el); var actifs = ['cons', 'region', 'ville', 'a', 'vu'].filter(function (k) { return f[k]; }).length + (f.achDu || f.achAu ? 1 : 0) + (f.finDu || f.finAu ? 1 : 0);
+      titre.textContent = actifs ? 'Filtres · ' + actifs + ' actif' + (actifs > 1 ? 's' : '') : 'Filtrer : conseiller, région, modèle, dates';
       boite.classList.toggle('actifs', !!actifs);
       var nc = compter(trier(d.clients, f, 'cons'), 'cons'), nr = compter(trier(d.clients, f, 'region'), 'region'), lv = trier(d.clients, f, 'ville'), nv = compter(lv, 'kv'), nom = {}; lv.forEach(function (c) { if (c.kv) nom[c.kv] = c.ville; });
       if (f.cons && !nc[f.cons]) nc[f.cons] = 0; if (f.region && !nr[f.region]) nr[f.region] = 0; if (f.ville && !nv[f.ville]) { nv[f.ville] = 0; nom[f.ville] = (d.clients.filter(function (c) { return c.kv === f.ville; })[0] || {}).ville || f.ville; }
@@ -351,17 +390,19 @@
         var n = {}; trier(d.clients, f, m[1]).forEach(function (c) { Object.keys(c[m[1]]).forEach(function (k) { n[k] = (n[k] || 0) + 1; }); }); if (f[m[1]] && !n[f[m[1]]]) n[f[m[1]]] = 0;
         el.appendChild(liste(m[0], m[1], m[2], Object.keys(n).sort(function (x, y) { return x.localeCompare(y, 'fr'); }).map(function (k) { return [k, k, n[k]]; })));
       });
+      el.appendChild(plage('Date d\'achat', 'achDu', 'achAu')); el.appendChild(plage('Fin de contrat', 'finDu', 'finAu'));
       if (avecTri) { var t = h('select', { 'aria-label': 'Trier' }, [['recent', 'Plus récents d\'abord'], ['nom', 'Nom, A à Z'], ['fin', 'Fin de contrat proche'], ['dette', 'Plus grosse dette'], ['versement', 'Plus gros versement']].map(function (o) { return h('option', { value: o[0], text: o[1], selected: f.tri === o[0] }); })); t.addEventListener('change', function () { f.tri = t.value; change(); }); el.appendChild(h('label', [h('span', 'Trier'), t])); }
-      if (filtree(f)) el.appendChild(h('button.btn', { type: 'button', text: 'Effacer les filtres', onclick: function () { f.cons = f.region = f.ville = f.a = f.vu = ''; dessiner(); change(); } }));
+      if (filtree(f)) el.appendChild(h('button.btn', { type: 'button', text: 'Effacer les filtres', onclick: function () { f.cons = f.region = f.ville = f.a = f.vu = f.achDu = f.achAu = f.finDu = f.finAu = ''; dessiner(); change(); } }));
     };
     dessiner(); return boite;
   };
   /* Le contrat montré et trié : le plus récent, ou celui du modèle choisi. */
   function viser(c, f) {
     var o = c.auto; if (f.a) c.autres.concat(c.tous).forEach(function (x) { if (x.famille === f.a) o = x; });
+    if (aDates(f)) { var bons = c.autres.concat(c.tous).filter(function (x) { return bonneDate(x, f); }), b2 = bons.filter(function (x) { return !f.a || x.famille === f.a; }); o = b2.pop() || bons.pop() || o; }
     c.montre = o || null; c.dette = o && o.k.dette !== null ? o.k.dette : -1; c.versement = o && o.k.versement !== null ? o.k.mois : -1; c.fin = o && o.k.reste ? o.fin : '9999'; return c;
   }
-  function filtree(f) { return !!(f.cons || f.region || f.ville || f.a || f.vu); }
+  function filtree(f) { return !!(f.cons || f.region || f.ville || f.a || f.vu || aDates(f)); }
   function duStatut(l, x) { return l.filter(function (c) { return x.recent ? c.recent : !x.v || c.statut === x.v; }); }
   ImportHawks.prototype.ecran_clients = function () {
     var self = this, ici = this.tour, g = h('div.hk-tuiles'), barre = h('div'); this.q = '';   /* une tuile montre toujours toute sa liste */
@@ -420,7 +461,48 @@
   };
   ImportHawks.prototype.ecran_dossiers = function () { this.tuilesDe(DOSSIERS); };
   ImportHawks.prototype.ecran_verifier = function () { this.tuilesDe(['Doublons à vérifier', 'Écarts GM et Livre']); };
-  ImportHawks.prototype.ecran_import = function () { this.volet_importer(); this.elCorps.appendChild(h('h3', 'Comparer avec CDK')); this.volet_cdk(); };
+  ImportHawks.prototype.ecran_import = function () { this.volet_importer(); this.elCorps.appendChild(h('h3', 'Synchroniser avec Équité')); this.volet_equite(); this.elCorps.appendChild(h('h3', 'Comparer avec CDK')); this.volet_cdk(); };
+
+  /* ------------------------------ Synchroniser avec Équité ------------------------------ */
+  function echanges(avance) {   /* date de la dernière reprise de chaque NIV (table « Véhicules échange », 50 par page, 4 pages à la fois) */
+    var dates = {}, lire = function (p) { return appel({ op: 'lire', table: 'Véhicules échange', page: p, q: '', statut: '', actifs: false }, { rejouer: true }).then(function (d) { var iN = d.entetes.indexOf('NIV'), iD = d.entetes.indexOf('Date'); if (iN < 0 || iD < 0) throw new Error('Table des échanges illisible.'); d.lignes.forEach(function (r) { var v = String(r[iN] || '').toUpperCase(), j = String(r[iD] || '').slice(0, 10); if (v.length === 17 && j > (dates[v] || '')) dates[v] = j; }); return d; }); };
+    return lire(1).then(function (d) {
+      var n = Math.ceil(d.total / (d.parPage || d.lignes.length || 1)) || 1, p = 1, faites = 1, suite = function () { if (p >= n) return Promise.resolve(); p++; return lire(p).then(function () { faites++; avance(faites, n); return suite(); }); };
+      return Promise.all([suite(), suite(), suite(), suite()]).then(function () { return dates; });
+    });
+  }
+  ImportHawks.prototype.volet_equite = function () {
+    var self = this, ici = this.tour, zone = h('div'), btn = h('button.btn.primaire', { type: 'button', text: 'Préparer' }), envoi = null, dire = function (t) { vide(zone).appendChild(h('p', { text: t })); };
+    btn.addEventListener('click', function () { btn.disabled = true; self.enCours = true; (envoi ? envoyer : preparer)().catch(function (e) { dire(AMX.erreurTexte(e)); envoi = null; btn.textContent = 'Préparer'; }).then(function () { self.enCours = false; btn.disabled = false; }); });
+    function preparer() {
+      dire('Lecture des contrats, d\'Équité, de l\'inventaire et des échanges…');
+      return Promise.all([indexClients(), AMX.get({ equite: 1, compagnie: 'HAWKS' }), echanges(function (a, n) { dire('Lecture des échanges : ' + a + ' / ' + n); })].concat(['US', 'CAN', 'DETAIL'].map(function (x) { return AMX.inventaire.lire(x); }))).then(function (z) {
+        AMX.verifier(z[1]); if (!Array.isArray(z[1].comptes)) throw new Error('Équité n\'a pas répondu. Réessayez.');
+        var retours = z[2], cl = {}, ent = z[0].entetes; [z[3], z[4], z[5]].forEach(function (l) { (l || []).forEach(function (v) { var n = String(v.vin || '').toUpperCase(), j = String(v.dateAjout || '').slice(0, 10); if (n.length === 17 && j > (retours[n] || '')) retours[n] = j; }); });
+        z[0].lignes.forEach(function (r) { var c = {}; ent.forEach(function (e, i) { c[e] = r[i]; }); cl[r[0]] = c; });
+        envoi = comptesEquite({ contrats: z[0].contrats, clients: cl, equite: z[1].comptes, retours: retours, quand: new Date() });
+        var ligne = function (n, t) { return n ? h('li', { text: AMX.fmtNombre(n) + ' ' + t }) : null; };
+        vide(zone).appendChild(h('p', [h('b', { text: AMX.fmtNombre(envoi.lignes.length) + ' clients à mettre dans Équité' }), ' : ' + AMX.fmtNombre(envoi.financement) + ' financements et ' + AMX.fmtNombre(envoi.location) + ' locations encore en cours.']));
+        zone.appendChild(h('ul', [ligne(envoi.chezGm, 'laissés de côté : la Financière GM les a déjà dans Équité'), ligne(envoi.revenus, 'laissés de côté : le véhicule est revenu chez nous'), ligne(envoi.sansNiv, 'sans NIV'), ligne(envoi.incomplets, 'incomplets (versement, terme ou résiduel absent)'), ligne(envoi.fermer.length, 'à retirer d\'Équité : contrat terminé ou remplacé')]));
+        btn.textContent = 'Synchroniser'; if (!envoi.lignes.length && !envoi.fermer.length) { envoi = null; btn.textContent = 'Préparer'; }
+      });
+    }
+    function envoyer() {
+      var tout = envoi.lignes.concat(envoi.fermer), n = tout.length, nb = envoi.lignes.length, passage = new Date().toISOString(), i = 0, lot = function (essai) {
+        if (i >= n) return Promise.resolve();
+        dire('Envoi à Équité : ' + AMX.fmtNombre(i) + ' / ' + AMX.fmtNombre(n) + ' · ne fermez pas la page');
+        /* dernier: false — un envoi d'EasyDeal ne rend jamais inactif un compte de la Financière GM. */
+        return AMX.post({ action: 'constructeurImporter', source: 'easydeal', dealer: 'easydeal-HAWKS', nomConcession: 'Hawkesbury', compagnie: 'HAWKS', phase: 'portefeuille', lignes: tout.slice(i, i + 250), dernier: false, passage: passage }, { delai: 180000 }).then(function (d) {
+          if (d && d.reessayer) throw new Error(d.erreur || 'Le serveur est occupé.'); AMX.verifier(d); i += 250; return lot(0);
+        }).catch(function (e) { if (essai >= 3 || self.arret) throw e; return new Promise(function (ok) { setTimeout(ok, 5000); }).then(function () { return lot(essai + 1); }); });
+      };
+      return lot(0).then(function () {
+        envoi = null; btn.textContent = 'Préparer'; if (AMX.equite && AMX.equite.vider) AMX.equite.vider(); if (ici !== self.tour) { AMX.toast('Équité est à jour : ' + nb + ' clients.'); return; }
+        vide(zone).appendChild(h('p', [h('b', { text: 'Équité est à jour : ' + AMX.fmtNombre(nb) + ' clients. ' }), h('a', { href: AMX.lien('relance', 'equite', { cie: 'HAWKS' }), text: 'Ouvrir Équité ›' })]));
+      });
+    }
+    this.elCorps.appendChild(h('div.carte', [h('div.carte-corps', [h('p', { text: 'Met dans Relance › Équité les financements et les locations encore en cours. La dette est estimée d\'après le contrat : tous les versements faits, sans paiement anticipé. Les vendeurs y verront leurs propres clients. À refaire après chaque import.' }), btn, zone])]));
+  };
 
   /* ------------------------------ Importer ------------------------------ */
   ImportHawks.prototype.volet_importer = function () {

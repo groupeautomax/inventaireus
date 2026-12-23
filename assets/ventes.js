@@ -1735,7 +1735,12 @@
     var cle = cie + '|' + m;
     if (!force && cacheRdrP.cle === cle && (cacheRdrP.rep || cacheRdrP.promesse || cacheRdrP.erreur) && Date.now() - cacheRdrP.quand < AMX.dureeCopie(5 * 60000)) return;
     cacheRdrP.cle = cle; cacheRdrP.rep = null; cacheRdrP.erreur = ''; cacheRdrP.quand = Date.now();
-    cacheRdrP.promesse = apresListe().then(function () { return cacheRdrP.cle === cle ? AMX.get({ venteRdrComparer: 1, compagnie: cie, mois: m }, { delai: 90000 }) : null; }).then(function (r) {
+    /* 23 déc. (vitesse) : les derniers RDR lus s'affichent tout de suite ; la réponse du serveur les remplace. */
+    var copieRdr = cleCopie('ventes_rdr_', cle);
+    AMX.cacheLocal.lireGz(copieRdr, 2 * 86400000).then(function (o) {
+      if (o && o.donnees && o.donnees.cies && cacheRdrP.cle === cle && !cacheRdrP.rep) { cacheRdrP.rep = o.donnees; if (!self.detruit) self.rendreKpis(); }
+    }).catch(function () {});
+    cacheRdrP.promesse = apresListe().then(function () { return cacheRdrP.cle === cle ? AMX.get({ venteRdrComparer: 1, compagnie: cie, mois: m }, { delai: 90000, copie: copieRdr }) : null; }).then(function (r) {
       if (cacheRdrP.cle !== cle) return;
       cacheRdrP.promesse = null;
       if (!r || r.refuse || r.ok === false) throw new Error((r && r.erreur) || 'Comparaison refusée.');

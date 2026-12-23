@@ -72,25 +72,37 @@
       return d;
     });
   }
+  function age(d) { var j = Math.round((Date.now() - new Date(String(d).slice(0, 10) + 'T12:00:00').getTime()) / 864e5); return isNaN(j) ? '' : (j <= 0 ? ' (aujourd\'hui)' : ' (il y a ' + j + ' jour' + (j > 1 ? 's' : '') + ')'); }
+  /* 23 déc. : les types qu'un rapport existant remplace (même règle que CFX_REMPLACE_ du script). */
+  var REMPLACE = { 4: [2, 3, 4, 9], 2: [2, 3, 4, 9], 3: [3, 9], 9: [3, 9], 5: [] };
+  function typesPermis(d) {
+    var la = (d.rapports || []).filter(function (r) { return r.lienFr || r.lien; }).map(function (r) { return Number(r.type); }); if (d.meilleur) la.push(Number(d.meilleur.type));
+    return ((etatCache && etatCache.types) || []).filter(function (t) { return !(REMPLACE[t.type] || [2, 3, 4, 9]).some(function (x) { return la.indexOf(x) >= 0; }); }).sort(function (a, b) { return (b.type === 5) - (a.type === 5); });
+  }
   function ligneRapport(m) {
     return h('div.cfx-rapport', [
       h('span.tete', { text: (m.typeLibelle || 'Rapport') + (m.statut ? ' — ' + (/complet/i.test(m.statut) ? 'complet' : (/pending|attente/i.test(m.statut) ? 'en préparation' : m.statut)) : '') }),
-      h('span.doux', { text: ['acheté par ' + (m.nomConcession || nomCie(m.compagnie)), m.date ? 'le ' + AMX.fmtDateCourte(m.date) : '', m.numero ? 'no ' + m.numero : '', m.expire ? 'valide jusqu\'au ' + AMX.fmtDateCourte(m.expire) : ''].filter(Boolean).join(' · ') })
+      h('span.doux', { text: [m.date ? 'commandé le ' + AMX.fmtDateCourte(m.date) + age(m.date) : '', m.numero ? 'no ' + m.numero : '', m.expire ? 'valide jusqu\'au ' + AMX.fmtDateCourte(m.expire) : ''].filter(Boolean).join(' · ') })
     ]);
   }
-  /** Le rapport déjà acheté : on le montre ; « Commander quand même » seulement avec le droit, et à part. */
+  /** Le rapport existe déjà (acheté par nous ou un autre marchand) : on le montre, et on n'en achète pas d'autre (23 déc., Maxime).
+      Reste possible : un rapport de liens seulement, un rapport de C.-B., et l'exception du propriétaire (raison au journal). */
   function montrerTrouve(vin, d, opts) {
     var m = d.meilleur, lien = m ? (m.lienFr || m.lien) : '';
     var corps = h('div.cfx-fenetre', [
-      h('p', { style: { margin: 0 }, text: 'Un rapport CARFAX existe déjà pour ce NIV : pas besoin d\'en acheter un autre.' }),
+      h('p', { style: { margin: 0 }, text: 'Un rapport CARFAX valide existe déjà pour ce NIV. L\'achat d\'un autre est bloqué : ouvrez celui-ci.' }),
       m ? ligneRapport(m) : null,
       d.enregistre ? h('p.doux.petit', { style: { margin: 0 }, text: 'Le lien est maintenant posé sur le véhicule.' })
         : (d.lien && d.lien !== lien ? h('p.doux.petit', { style: { margin: 0 }, text: 'Le véhicule a déjà un autre lien CARFAX (collé ou importé) : il est gardé.' }) : null)
     ]);
     var boutons = [{ texte: 'Fermer' }];
-    if (etatCache && etatCache.peutCommander) boutons.push({ texte: 'Commander quand même (facturé)…', classe: 'danger', action: function (f) { f(); confirmer(vin, Object.assign({}, opts, { malgreExistant: true })); return false; } });
+    if (AMX.dossier && AMX.dossier.ouvrir) corps.appendChild(h('p.doux.petit', { style: { margin: 0 }, text: 'Besoin de vérifier les dettes ? Au Québec, le RDPRM les donne : bouton « Dettes (RDPRM) ».' }));
+    if (AMX.dossier && AMX.dossier.ouvrir) boutons.push({ texte: 'Dettes (RDPRM)', action: function () { AMX.dossier.ouvrir(vin, {}); } });
+    var autres = typesPermis(d), fen = null, fermer = function () { if (fen && fen.fermer) fen.fermer(); };
+    if (etatCache && etatCache.peutCommander && autres.length) corps.appendChild(h('button.btn.petit.fantome', { type: 'button', text: 'Rapport de liens seulement ou de C.-B. (facturé)…', onclick: function () { fermer(); confirmer(vin, Object.assign({}, opts, { types: autres })); } }));
+    if (etatCache && etatCache.peutRegler) corps.appendChild(h('button.btn.petit.fantome', { type: 'button', text: 'Exception du propriétaire…', onclick: function () { fermer(); confirmer(vin, Object.assign({}, opts, { malgreExistant: true })); } }));
     if (lien) boutons.push({ texte: 'Ouvrir le rapport', classe: 'primaire', action: function () { window.open(lien, '_blank', 'noopener'); } });
-    AMX.modale({ titre: 'Rapport CARFAX trouvé', corps: corps, boutons: boutons, proteger: false });
+    fen = AMX.modale({ titre: 'Rapport CARFAX déjà disponible', corps: corps, boutons: boutons, proteger: false });
   }
 
   /* ----------------------------- Commander ----------------------------- */
@@ -101,16 +113,17 @@
     if (!comptes.length) { AMX.toast('L\'API CARFAX n\'est pas branchée (Admin › CARFAX).', 'attention'); return; }
     var cieDefaut = comptes.some(function (c) { return c.compagnie === opts.compagnie; }) ? opts.compagnie : comptes[0].compagnie;
     var selCie = h('select.saisie', comptes.map(function (c) { return h('option', { value: c.compagnie, text: nomCie(c.compagnie) + ' — compte ' + c.compte, selected: c.compagnie === cieDefaut }); }));
-    var types = (etatCache && etatCache.types) || [{ type: 4, libelle: 'Historique du véhicule' }];
+    var types = opts.types || (etatCache && etatCache.types) || [{ type: 4, libelle: 'Historique du véhicule' }];
     var selType = h('select.saisie', types.map(function (t) { return h('option', { value: String(t.type), text: t.libelle + (t.type === 4 ? ' (habituel)' : ''), selected: t.type === ((etatCache && etatCache.typeDefaut) || 4) }); }));
     var champRef = h('input.saisie', { type: 'text', maxlength: '20', value: opts.reference || '', placeholder: '# stock ou référence' });
     var caseOk = h('input', { type: 'checkbox' });
+    var champRaison = opts.malgreExistant ? h('input.saisie', { type: 'text', maxlength: '150', placeholder: 'Pourquoi un deuxième rapport ?' }) : null;
     var avis = h('div.cfx-facture');
     var majAvis = function () {
       var c = comptes.filter(function (x) { return x.compagnie === selCie.value; })[0] || {};
       avis.innerHTML = '';
       avis.appendChild(h('div', [h('b', { text: 'Commande facturée. ' }), h('span', { text: 'CARFAX facture ce rapport au compte de ' + nomCie(selCie.value) + ' (no ' + (c.compte || '?') + '). Une commande ne s\'annule pas.' })]));
-      avis.appendChild(h('div.doux.petit', { style: { marginTop: '4px' }, text: opts.malgreExistant ? 'Un rapport existe déjà pour ce NIV : vous en achetez un nouveau.' : 'ScanAutomax vient de vérifier : aucun rapport n\'a déjà été acheté pour ce NIV dans les comptes branchés.' }));
+      avis.appendChild(h('div.doux.petit', { style: { marginTop: '4px' }, text: opts.malgreExistant ? 'Un rapport valide existe déjà pour ce NIV : vous en achetez un deuxième. La raison est gardée au journal.' : (opts.types ? 'Un rapport d\'historique existe déjà : seuls les types qu\'il ne remplace pas sont offerts.' : 'ScanAutomax vient de vérifier : aucun rapport valide n\'existe pour ce NIV.') }));
     };
     selCie.addEventListener('change', majAvis); majAvis();
     var corps = h('div.cfx-fenetre', [
@@ -118,6 +131,7 @@
       h('div.champ', [h('label', { text: 'Compte CARFAX facturé' }), selCie]),
       h('div.champ', [h('label', { text: 'Type de rapport' }), selType]),
       h('div.champ', [h('label', { text: 'Référence (sur le rapport)' }), champRef]),
+      champRaison ? h('div.champ', [h('label', { text: 'Raison (obligatoire)' }), champRaison]) : null,
       avis,
       h('label.cfx-case', [caseOk, h('span', { text: 'Je confirme la commande de ce rapport, facturée par CARFAX.' })])
     ]);
@@ -125,7 +139,8 @@
       titre: 'Commander le rapport CARFAX', corps: corps, proteger: false,
       boutons: [{ texte: 'Annuler' }, { texte: 'Commander (facturé)', classe: 'danger', action: function () {
         if (!caseOk.checked) { AMX.toast('Cochez la case pour confirmer la commande facturée.', 'attention'); caseOk.focus(); return false; }
-        return envoyer(vin, { compagnie: selCie.value, type: Number(selType.value) || 4, reference: champRef.value, vehicule: opts.vehicule, source: opts.source, malgreExistant: !!opts.malgreExistant, malgreRecente: !!opts.malgreRecente }, opts);
+        if (champRaison && champRaison.value.trim().length < 5) { AMX.toast('Écrivez la raison de l\'exception.', 'attention'); champRaison.focus(); return false; }
+        return envoyer(vin, { compagnie: selCie.value, type: Number(selType.value) || 4, reference: champRef.value, vehicule: opts.vehicule, source: opts.source, malgreExistant: !!opts.malgreExistant, raisonException: champRaison ? champRaison.value.trim() : '', malgreRecente: !!opts.malgreRecente }, opts);
       } }]
     });
     return m;
@@ -148,7 +163,7 @@
         var c = d.commande || {};
         setTimeout(function () {
           AMX.confirmer('Déjà commandé', 'Ce NIV a été commandé le ' + quand(c.le) + ' par ' + (c.par || '?') + ' (' + (c.etat === 'incertain' ? 'réponse de CARFAX incertaine' : 'compte ' + (c.nomConcession || '')) + '). Une nouvelle commande sera facturée de nouveau.', { ok: 'Commander quand même (facturé)', danger: true })
-            .then(function (oui) { if (oui) confirmer(vin, Object.assign({}, opts, { malgreRecente: true, malgreExistant: true })); });
+            .then(function (oui) { if (oui) confirmer(vin, Object.assign({}, opts, { malgreRecente: true })); });
         }, 0);
         return true;
       }

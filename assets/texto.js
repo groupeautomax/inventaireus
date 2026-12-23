@@ -275,11 +275,14 @@
   };
 
   /* ------------------------------------------------------------------ vue */
+  /* 23 déc. : estimés, paiements et travaux refusés cachés des menus (presque jamais utilisés). Rien n'est effacé : une fiche s'ouvre encore par son adresse (?estime=, ?paiement=) ou depuis un rendez-vous. Pour les remettre : vider cette liste. */
+  var VUES_CACHEES = ['estimes', 'paiements', 'refuses'];
+  function vueMontree(x) { return VUES_CACHEES.indexOf(x[0]) < 0; }
   function VueTexto(conteneur, ctx) {
     var self = this;
     this.conteneur = conteneur;
     this.compagnie = AMX.compagnieChoisie('service') || (AMX.codesPour('service').length === 1 ? AMX.codesPour('service')[0] : '');
-    this.vue = AMX.memo.lire('txt_vue', 'conversations'); if (['estimes', 'conversations', 'paiements', 'refuses', 'clients', 'campagnes', 'autos', 'stats'].indexOf(this.vue) < 0) this.vue = 'conversations';
+    this.vue = AMX.memo.lire('txt_vue', 'conversations'); if (['conversations', 'clients', 'campagnes', 'autos', 'stats'].indexOf(this.vue) < 0) this.vue = 'conversations';
     this.filtre = ''; this.recherche = ''; this.convId = ''; this.messages = null;
     this.donnees = null; this.erreur = ''; this.generation = 0; this.detruit = false;
     this.construire();
@@ -316,11 +319,11 @@
     this.elCies = h('div.barre-cies');
     this.elKpis = h('div.kpis');
     var choisir = function (v) { self.vue = v; AMX.memo.ecrire('txt_vue', v); self.filtre = ''; self.rendre(); };
-    this.elSegAncien = h('div.segment', [['estimes', 'Estimés'], ['conversations', 'Conversations'], ['paiements', 'Paiements'], ['refuses', 'Travaux refusés'], ['clients', 'Clients'], ['campagnes', 'Campagnes'], ['autos', 'Automatisations'], ['stats', 'Statistiques']].map(function (s) { return h('button', { type: 'button', text: s[1], 'data-vue': s[0], onclick: function () { choisir(s[0]); } }); }));
+    this.elSegAncien = h('div.segment', [['estimes', 'Estimés'], ['conversations', 'Conversations'], ['paiements', 'Paiements'], ['refuses', 'Travaux refusés'], ['clients', 'Clients'], ['campagnes', 'Campagnes'], ['autos', 'Automatisations'], ['stats', 'Statistiques']].filter(vueMontree).map(function (s) { return h('button', { type: 'button', text: s[1], 'data-vue': s[0], onclick: function () { choisir(s[0]); } }); }));
     /* 28 oct. — menu à gauche, à la Kimoby : une ligne par vue, avec son compteur (non lus en rouge, à approuver en ambre). */
     this.elSeg = h('nav.txt-nav', { 'aria-label': 'Texto' });
     var entreeNav = function (v, titre) { return h('button', { type: 'button', 'data-vue': v, onclick: function () { choisir(v); } }, [h('span', { html: ICO_NAV[v] || '' }), h('span', { text: titre }), h('span.n', { 'data-n': v })]); };
-    [['conversations', 'Conversations'], ['estimes', 'Estimés'], ['paiements', 'Paiements'], ['refuses', 'Travaux refusés'], ['clients', 'Clients'], ['campagnes', 'Campagnes'], ['autos', 'Automatisations'], ['stats', 'Statistiques']].forEach(function (x) { self.elSeg.appendChild(entreeNav(x[0], x[1])); });
+    [['conversations', 'Conversations'], ['estimes', 'Estimés'], ['paiements', 'Paiements'], ['refuses', 'Travaux refusés'], ['clients', 'Clients'], ['campagnes', 'Campagnes'], ['autos', 'Automatisations'], ['stats', 'Statistiques']].filter(vueMontree).forEach(function (x) { self.elSeg.appendChild(entreeNav(x[0], x[1])); });
     this.elSeg.appendChild(h('div.sep'));
     this.elNavReglages = h('button', { type: 'button', onclick: function () { self.ouvrirReglages(); } }, [h('span', { html: ICO_NAV.reglages }), h('span', 'Réglages')]);
     this.elSeg.appendChild(this.elNavReglages);
@@ -332,7 +335,7 @@
     this.elCorps = h('div');
     var entete = h('div.entete-page', [
       h('div', { style: { minWidth: 0 } }, [h('h1', 'Texto'), this.elEtat]),
-      h('div.actions', AMX.actionsEntete([this.btnRafraichir, this.btnTexto, this.btnPaiement, this.btnNouveau], [this.btnTexto, this.btnNouveau]))
+      h('div.actions', AMX.actionsEntete([this.btnRafraichir, this.btnTexto], [this.btnTexto]))
     ]);
     this.conteneur.appendChild(h('div.page.txt-page.txt-app', [entete, this.elCies, h('div.txt-cadre', [this.elSeg, h('div.txt-zone', [this.elKpis, this.elOutils, this.elCorps])])]));
   };
@@ -390,7 +393,7 @@
     [].forEach.call(this.elSeg.querySelectorAll('button[data-vue]'), function (b) { b.classList.toggle('actif', b.dataset.vue === self.vue); });
     this.elNavReglages.classList.toggle('cache', !d.peutConfigurer);
     this.majNav();
-    this.elKpis.classList.toggle('cache', ['estimes', 'stats'].indexOf(this.vue) < 0);
+    this.elKpis.classList.toggle('cache', ['estimes'].indexOf(this.vue) < 0);
     this.elOutils.classList.toggle('cache', ['clients', 'campagnes', 'autos'].indexOf(this.vue) >= 0);   /* ces vues ont leur propre barre */
     this.rendreKpis();
     this.rendreCorps();

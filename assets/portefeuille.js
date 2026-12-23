@@ -645,7 +645,7 @@
     this.btnReglages = h('button.btn', { type: 'button', text: 'Réglages', onclick: function () { self.reglages(); } });
     this.btnExport = h('button.btn', { type: 'button', text: 'Exporter (Excel)', onclick: function () { self.exporter(); } });
     this.btnProgrammes = h('button.btn', { type: 'button', text: 'Programmes du mois', title: 'Taux, termes, résiduels et rabais du mois, par concession : ils font les offres', onclick: function () { self.programmes(); } });
-    this.btnCampagne = h('button.btn', { type: 'button', text: 'Campagne avec cette liste', title: 'Prépare une campagne de textos avec la liste affichée (consentement vérifié, groupe témoin mis de côté) ; rien ne part sans « Envoyer »', onclick: function () { self.creerCampagne(); } });
+    this.btnCampagne = h('button.btn', { type: 'button', style: { display: 'none' } /* 23 déc. : campagnes de relance cachées (jamais utilisées) */, text: 'Campagne avec cette liste', title: 'Prépare une campagne de textos avec la liste affichée (consentement vérifié, groupe témoin mis de côté) ; rien ne part sans « Envoyer »', onclick: function () { self.creerCampagne(); } });
     this.elSous = h('p', { text: 'Chargement du portefeuille…' });
     conteneur.appendChild(h('div.entete-page', [
       h('div', { style: { minWidth: 0 } }, [h('h1', 'Portefeuille clients'), this.elSous]),

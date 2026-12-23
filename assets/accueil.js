@@ -650,6 +650,7 @@
       h('h1', { text: salutation() + (prenom() ? ', ' + prenom() : '') }),
       h('p', { text: [ou, dateLongue(), roleTexte()].filter(Boolean).join(' · ') })
     ]));
+    var pages = rangeePages(); if (pages) this.el.appendChild(pages);
     var r = aFaire();
     var liste = h('div.acc2-liste', { role: 'list' });
     r.items.forEach(function (it) {
@@ -688,6 +689,51 @@
     this.el.appendChild(this.tableauDeBord(cie));
     this.el.appendChild(h('div.acc2-plein', [carteAFaire]));
   };
+
+  /* ------------------ 23 déc. (S8924A275D0) : « Vos pages » — les pages que la personne ouvre le plus ------------------
+     Compté sur l'appareil (AMX.memo 'accueil_pages' : { 'section/onglet': { n, le } }), rien n'est envoyé. Les pages de choix,
+     l'Accueil et l'Aide ne comptent pas. Une page pas ouverte depuis 60 jours disparaît ; tout est divisé par deux quand un
+     compteur atteint 200, pour que les habitudes récentes l'emportent. */
+  var CLE_PAGES = 'accueil_pages', PAGES_MAX = 6, PAGES_MIN = 3, derniereCle = '';
+  function pagesLues() { var p = AMX.memo.lire(CLE_PAGES, null); return p && typeof p === 'object' && !Array.isArray(p) ? p : {}; }
+  function noterPage() {
+    var c = AMX.courante; if (!c || !c.section || !AMX.session.courriel) return;
+    var sec = c.section, ong = c.onglet, cle = sec.id + '/' + (ong ? ong.id : '');
+    if (cle === derniereCle) return;
+    derniereCle = cle;
+    if (sec.id === 'accueil' || sec.id === 'aide' || (ong && ong.hub)) return;
+    var p = pagesLues(), auj = Date.now();
+    Object.keys(p).forEach(function (k) { if (!p[k] || auj - (p[k].le || 0) > 60 * 86400000) delete p[k]; });
+    p[cle] = { n: ((p[cle] && p[cle].n) || 0) + 1, le: auj };
+    if (p[cle].n >= 200) Object.keys(p).forEach(function (k) { p[k].n = Math.ceil(p[k].n / 2); });
+    AMX.memo.ecrire(CLE_PAGES, p);
+  }
+  function pagesPreferees() {
+    var p = pagesLues(), out = [];
+    Object.keys(p).filter(function (k) { return p[k] && p[k].n >= 2; }).sort(function (a, b) { return (p[b].n - p[a].n) || (p[b].le - p[a].le); }).forEach(function (k) {
+      if (out.length >= PAGES_MAX) return;
+      var i = k.indexOf('/'), sec = AMX.sections[k.slice(0, i)], id = k.slice(i + 1);
+      if (!sec || sec.absorbee || (sec.visible && !sec.visible())) return;
+      var o = null;
+      if (id) { o = (sec.onglets || []).filter(function (x) { return x.id === id; })[0]; if (!o || o.hub || (o.visible && !o.visible())) return; }
+      out.push({ href: '#/' + sec.id + (id ? '/' + id : ''), titre: (o && o.titre) || sec.titre, icone: (o && o.icone) || sec.icone });
+    });
+    return out;
+  }
+  function rangeePages() {
+    var l = pagesPreferees(); if (l.length < PAGES_MIN) return null;
+    if (!document.getElementById('css-acc-pages')) {
+      var s = document.createElement('style'); s.id = 'css-acc-pages';
+      s.textContent = '.acc-pages{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 16px}.acc-pages .l{font-size:14px;color:var(--encre-3);margin-right:4px}' +
+        '.acc-pages a{display:inline-flex;align-items:center;gap:8px;min-height:40px;padding:0 14px;border-radius:12px;background:#fff;border:1px solid var(--bordure);color:inherit;text-decoration:none;font-size:15px;font-weight:600}' +
+        '.acc-pages a:hover{border-color:var(--vert);color:var(--vert-fonce)}.acc-pages .ic{display:inline-flex;width:18px;height:18px}.acc-pages .ic svg{width:18px;height:18px}';
+      document.head.appendChild(s);
+    }
+    return h('nav.acc-pages', { 'aria-label': 'Vos pages les plus ouvertes' }, [h('span.l', 'Vos pages')].concat(l.map(function (x) {
+      return h('a', { href: x.href }, [h('span.ic', { html: I[x.icone] || '' }), h('span', { text: x.titre })]);
+    })));
+  }
+  window.addEventListener('hashchange', function () { setTimeout(noterPage, 0); });
 
   /* ------------------ 14 déc. : tableau de bord (grosses tuiles) ------------------ */
   var TDB = { ventes: {}, olQuand: 0, avisQuand: 0, evals: null, evalsQuand: 0, trx: null, trxQuand: 0, csi: null, csiQuand: 0, enVol: {} };

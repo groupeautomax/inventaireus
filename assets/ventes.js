@@ -3015,7 +3015,11 @@
     var estVin = /^[A-HJ-NPR-Z0-9]{17}$/.test(q);
     var neufs = AMX.neufs && AMX.neufs.enCache ? AMX.neufs.enCache() : null;
     if (neufs && neufs.vehicules) {
-      var n = neufs.vehicules.filter(function (v) { return (!cie || String(v.compagnie).toUpperCase() === cie) && ((estVin && String(v.vin).toUpperCase() === q) || (!estVin && String(v.stock || '').toUpperCase() === q)); })[0];
+      var deCie = neufs.vehicules.filter(function (v) { return !cie || String(v.compagnie).toUpperCase() === cie; });
+      var n = deCie.filter(function (v) { return estVin ? String(v.vin).toUpperCase() === q : String(v.stock || '').toUpperCase() === q; })[0];
+      /* 23 déc. (S05654D6AFD, Hawkesbury) : « 260808 » trouve le neuf « 260808-NEUF ». L'égalité exacte passe toujours avant. */
+      var cq = estVin ? '' : cleStock(q);
+      if (!n && cq) n = deCie.filter(function (v) { return cleStock(v.stock) === cq; })[0];
       if (n) return { type: 'neuf', compagnie: String(n.compagnie).toUpperCase(), vin: n.vin, stock: n.stock || '', annee: n.annee || '', marque: n.marque || '', modele: n.modele || '', version: n.version || '', coutant: n.coutFacture || '', source: 'Inventaire › Neufs' };
     }
     if (AMX.inventaire && AMX.inventaire.enCache) {

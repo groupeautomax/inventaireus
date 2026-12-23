@@ -34,7 +34,9 @@
 <!-- SheetJS : export Excel (inventaire) et lecture des fichiers (vérification). -->
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js" integrity="sha384-vtjasyidUo0kW94K5MXDXntzOJpQgBKXmE7e2Ga4LG0skTTLeBi97eFAXsqewJjw" crossorigin="anonymous" defer></script>
 
-<script src="assets/app.js?v=689"></script>
+<script src="assets/app.js?v=707"></script>
+<!-- 23 déc. : data-page = chargé seulement quand on ouvre la page (voir pages-legeres.js) -->
+<script src="assets/pages-legeres.js?v=707"></script>
 <script src="assets/pwa.js?v=328"></script>
 <script src="assets/provenance.js?v=287"></script>
 <script src="assets/couts-dms.js?v=400"></script>
@@ -42,19 +44,18 @@
 <script src="assets/inventaire.js?v=696"></script>
 <script src="assets/mmr.js?v=650"></script>
 <script src="assets/neufs.js?v=682"></script>
-<script src="assets/soumission.js?v=242"></script>
 <script src="assets/ventes.js?v=706"></script>
-<script src="assets/board.js?v=685"></script>
+<script type="text/plain" data-page="board" src="assets/board.js?v=685"></script>
 <script src="assets/recherche-vehicule.js?v=525"></script>
 <script src="assets/service.js?v=681"></script>
 <script src="assets/rdv.js?v=242"></script>
-<script src="assets/texto.js?v=242"></script>
+<script src="assets/texto.js?v=707"></script>
 <script src="assets/texto-plus.js?v=194"></script>
 <script src="assets/offres.js?v=537"></script>
 <script src="assets/leads.js?v=574"></script>
 <script src="assets/crm.js?v=485"></script>
 <script src="assets/crm-echange.js?v=622"></script>
-<script src="assets/achat.js?v=638"></script>
+<script type="text/plain" data-page="achat" src="assets/achat.js?v=638"></script>
 <script src="assets/evaluation.js?v=703"></script>
 <script src="assets/demandes-eval.js?v=696"></script>
 <script src="assets/evaluations-liste.js?v=686"></script>
@@ -68,63 +69,61 @@
 <script src="assets/offres-gmf.js?v=372"></script>
 <script src="assets/occ-marche.js?v=242"></script>
 <script src="assets/manheim.js?v=333"></script>
-<script src="assets/analyse-usage.js?v=684"></script>
+<script type="text/plain" data-page="analyse-usage" src="assets/analyse-usage.js?v=684"></script>
 <script src="assets/marche-region.js?v=590"></script>
-<script src="assets/top-vendeurs.js?v=418"></script>
+<script type="text/plain" data-page="top-vendeurs" src="assets/top-vendeurs.js?v=418"></script>
 <script src="assets/exportation-us.js?v=670"></script>
-<script src="assets/location-bmw.js?v=621"></script>
-<script src="assets/flux-google.js?v=396"></script>
-  <script src="assets/annonces-script-ads.js?v=478"></script>
-<script src="assets/annonces-analyse.js?v=477"></script>
-<script src="assets/contenu.js?v=647"></script>
-<script src="assets/pages-vehicules.js?v=675"></script>
-  <script src="assets/videos.js?v=475"></script>
-  <script src="assets/reseaux.js?v=557"></script>
-<script src="assets/rapports-occasion.js?v=546"></script>
+<script type="text/plain" data-page="location-bmw" src="assets/location-bmw.js?v=621"></script>
+<script type="text/plain" data-page="flux-google" src="assets/flux-google.js?v=396"></script>
+  <script type="text/plain" data-page="annonces-script-ads" src="assets/annonces-script-ads.js?v=478"></script>
+<script type="text/plain" data-page="annonces-analyse" src="assets/annonces-analyse.js?v=477"></script>
+<script type="text/plain" data-page="contenu" src="assets/contenu.js?v=647"></script>
+<script type="text/plain" data-page="pages-vehicules" src="assets/pages-vehicules.js?v=675"></script>
+  <script type="text/plain" data-page="reseaux" src="assets/reseaux.js?v=557"></script>
+<script type="text/plain" data-page="rapports-occasion" src="assets/rapports-occasion.js?v=546"></script>
 <script src="assets/prix-detail.js?v=242"></script>
-<script src="assets/offre-doc.js?v=662"></script>
-<script src="assets/desking.js?v=668"></script>
-<script src="assets/equite.js?v=651"></script>
-<script src="assets/renouvellement.js?v=565"></script>
-<script src="assets/relance.js?v=560"></script>
-<script src="assets/portefeuille.js?v=583"></script>
-<script src="assets/campagnes-relance.js?v=265"></script>
+<script type="text/plain" data-page="offre-doc" src="assets/offre-doc.js?v=662"></script>
+<script type="text/plain" data-page="desking" src="assets/desking.js?v=668"></script>
+<script type="text/plain" data-page="equite" src="assets/equite.js?v=651"></script>
+<script type="text/plain" data-page="relance" src="assets/relance.js?v=560"></script>
+<script type="text/plain" data-page="portefeuille" src="assets/portefeuille.js?v=707"></script>
+<script type="text/plain" data-page="campagnes-relance" src="assets/campagnes-relance.js?v=265"></script>
 <script src="assets/outils.js?v=687"></script>
 <script src="assets/d2c.js?v=178"></script>
 <script src="assets/imports.js?v=417"></script>
-<script src="assets/import-hawks.js?v=697"></script>
-<script src="assets/graphiques.js?v=165"></script>
-<script src="assets/resultat.js?v=521"></script>
-<script src="assets/kpi.js?v=242"></script>
-<script src="assets/taux.js?v=583"></script>
-<script src="assets/lmb.js?v=657"></script>
-<script src="assets/lmb-dossiers.js?v=635"></script>
-<script src="assets/rh.js?v=674"></script>
-<script src="assets/embauches.js?v=378"></script>
-<script src="assets/employes.js?v=378"></script>
-<script src="assets/departs.js?v=378"></script>
-<script src="assets/reference.js?v=378"></script>
-<script src="assets/rh-acces.js?v=378"></script>
-<script src="assets/comptabilite.js?v=653"></script>
-<script src="assets/sst.js?v=378"></script>
-<script src="assets/courtoisie.js?v=323"></script>
+<script type="text/plain" data-page="import-hawks" src="assets/import-hawks.js?v=697"></script>
+<script type="text/plain" data-page="graphiques" src="assets/graphiques.js?v=165"></script>
+<script type="text/plain" data-page="resultat" src="assets/resultat.js?v=521"></script>
+<script type="text/plain" data-page="kpi" src="assets/kpi.js?v=242"></script>
+<script type="text/plain" data-page="taux" src="assets/taux.js?v=583"></script>
+<script type="text/plain" data-page="lmb" src="assets/lmb.js?v=657"></script>
+<script type="text/plain" data-page="lmb-dossiers" src="assets/lmb-dossiers.js?v=635"></script>
+<script type="text/plain" data-page="rh" src="assets/rh.js?v=674"></script>
+<script type="text/plain" data-page="embauches" src="assets/embauches.js?v=378"></script>
+<script type="text/plain" data-page="employes" src="assets/employes.js?v=378"></script>
+<script type="text/plain" data-page="departs" src="assets/departs.js?v=378"></script>
+<script type="text/plain" data-page="reference" src="assets/reference.js?v=378"></script>
+<script type="text/plain" data-page="rh-acces" src="assets/rh-acces.js?v=378"></script>
+<script type="text/plain" data-page="comptabilite" src="assets/comptabilite.js?v=653"></script>
+<script type="text/plain" data-page="sst" src="assets/sst.js?v=378"></script>
+<script type="text/plain" data-page="courtoisie" src="assets/courtoisie.js?v=323"></script>
 <script src="assets/avis.js?v=623"></script>
 <script src="assets/avis-relances.js?v=420"></script>
 <script src="assets/csi.js?v=335"></script>
 <script src="assets/suggestions.js?v=377"></script>
-<script src="assets/admin.js?v=617"></script>
-<script src="assets/aide-contenu.js?v=676"></script>
+<script type="text/plain" data-page="admin" src="assets/admin.js?v=617"></script>
+<script type="text/plain" data-page="aide-contenu" src="assets/aide-contenu.js?v=676"></script>
 <script src="assets/aide.js?v=291"></script>
 <script src="assets/maxai.js?v=647"></script>
 <script src="assets/recherche.js?v=508"></script>
 <script src="assets/historique.js?v=698"></script>
 <script src="assets/dossier-historique.js?v=699"></script>
-<script src="assets/listes.js?v=674"></script>
+<script type="text/plain" data-page="listes" src="assets/listes.js?v=674"></script>
 <script src="assets/transport.js?v=242"></script>
 <script src="assets/release.js?v=674"></script>
 <script src="assets/achats-auto.js?v=701"></script>
 <script src="assets/carfax-api.js?v=700"></script>
-<script src="assets/traction.js?v=208"></script>
+<script type="text/plain" data-page="traction" src="assets/traction.js?v=208"></script>
 </body>
 </html>
 

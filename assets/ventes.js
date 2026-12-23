@@ -483,7 +483,7 @@
     produitsListe: produitsListe,
     poser: function (v) {
       if (!cache.rep || !v) return;
-      if (v.type === 'neuf' && AMX.neufs && AMX.neufs.charger && AMX.neufs.enCache()) setTimeout(function () { AMX.neufs.charger(true).catch(function () {}); }, 150);   /* le serveur a marqué le neuf « Vendu » (ou l'a démarqué) */
+      if (v.type === 'neuf' && AMX.neufs && AMX.neufs.charger && AMX.neufs.enCache()) { clearTimeout(AMX.ventes._neufs); AMX.ventes._neufs = setTimeout(function () { AMX.neufs.charger(true).catch(function () {}); }, v.livre === 'attente' ? 75000 : 5000); }   /* 23 déc. : une seule relecture des neufs, après le passage de l'horloge (avant : tout de suite, à chaque vente) */   /* le serveur a marqué le neuf « Vendu » (ou l'a démarqué) */
       /* 9 nov. : un rachat de bail (hors vente) va dans horsVentes, pas dans les ventes */
       var ou = v.horsVente ? 'horsVentes' : 'ventes', autre = v.horsVente ? 'ventes' : 'horsVentes';
       if (!Array.isArray(cache.rep[ou])) cache.rep[ou] = [];
@@ -814,7 +814,7 @@
     if (this[cle] && Date.now() - this[cle] < 60000) return;
     this[cle] = Date.now();
     var q = { ventes: 1, mois: 'avenir', sansRelire: 1 }; if (cie) q.compagnie = cie;
-    AMX.get(q, { secours: false, gz: true, discret: true }).then(function (d) {   // compteur « À livrer plus tard » : lecture de fond
+    apresListe().then(function () { return AMX.get(q, { secours: false, gz: true, discret: true }); }).then(function (d) {   // compteur « À livrer plus tard » : lecture de fond
       if (!d || !Array.isArray(d.ventes)) return;
       var n = d.ventes.filter(function (v) { return v.statut !== 'annulee'; }).length;
       if (self.avenir[cie] !== n) { self.avenir[cie] = n; if (self.vue !== 'recap') self.rendreCies(); }
@@ -833,7 +833,9 @@
       if (!cache.autres[cle]) this.attente();   /* 1er nov. : plus la liste du mois quitté sous l'étiquette du nouveau mois */
       AMX.ventes.copie(cie, mois).then(function (o) { if (o && o.donnees && cache.vue === cle && (!cache.rep || cache.cle !== cle)) { try { verifier(o.donnees); cache.rep = o.donnees; cache.cle = cle; cache.quand = 0; cache.copieLe = o.quand; self.rendre(); } catch (e) {} } }).catch(function () {});
     }
-    AMX.ventes.charger(cie, mois, force).then(function () { if (cache.vue !== cle) return; self.rendre(); preparerRecap(cie, self.annee, [['neuf', 'wholesale'].indexOf(self.filtres.type) >= 0 ? self.filtres.type : 'usage'], self.filtres.flotte); if (force === true) AMX.toast('Livre des ventes mis à jour', 'ok'); }, function (e) {
+    var enVol = listeEnVol = AMX.ventes.charger(cie, mois, force);
+    var libre = function () { if (listeEnVol === enVol) listeEnVol = null; }; enVol.then(libre, libre);
+    enVol.then(function () { if (cache.vue !== cle) return; self.rendre(); preparerRecap(cie, self.annee, [['neuf', 'wholesale'].indexOf(self.filtres.type) >= 0 ? self.filtres.type : 'usage'], self.filtres.flotte); if (force === true) AMX.toast('Livre des ventes mis à jour', 'ok'); }, function (e) {
       if (cache.vue !== cle) return;
       var msg = AMX.erreurTexte(e);
       self.elSous.textContent = /route|absent|inconnue|pas à jour/i.test(msg) ? 'Route absente — redéployez le script (Vente.gs).' : msg;
@@ -1733,7 +1735,7 @@
     var cle = cie + '|' + m;
     if (!force && cacheRdrP.cle === cle && (cacheRdrP.rep || cacheRdrP.promesse || cacheRdrP.erreur) && Date.now() - cacheRdrP.quand < AMX.dureeCopie(5 * 60000)) return;
     cacheRdrP.cle = cle; cacheRdrP.rep = null; cacheRdrP.erreur = ''; cacheRdrP.quand = Date.now();
-    cacheRdrP.promesse = AMX.get({ venteRdrComparer: 1, compagnie: cie, mois: m }, { delai: 90000 }).then(function (r) {
+    cacheRdrP.promesse = apresListe().then(function () { return cacheRdrP.cle === cle ? AMX.get({ venteRdrComparer: 1, compagnie: cie, mois: m }, { delai: 90000 }) : null; }).then(function (r) {
       if (cacheRdrP.cle !== cle) return;
       cacheRdrP.promesse = null;
       if (!r || r.refuse || r.ok === false) throw new Error((r && r.erreur) || 'Comparaison refusée.');
@@ -1937,10 +1939,19 @@
   /* 8 déc. (Maxime : « identifier chaque vente à sa provenance par Traction — un téléphone pour un appel… ») : la source vient de
      ?ventesSources=1 (VentesSources.gs : vente → type d'entrée du lead Traction, source, no du lead ; jamais le client). */
   var SRC = { rep: null, quand: 0, enVol: null };
+  /* 23 déc. (vitesse — Maxime : « lenteur quand on log ») : la liste des ventes passe d'abord ; les lectures d'appoint (sources,
+     « À livrer plus tard », RDR du constructeur) partent quand elle est arrivée, 20 s au plus tard. */
+  var listeEnVol = null;
+  function apresListe() {
+    return new Promise(function (ok) { setTimeout(function () {
+      if (!listeEnVol) return ok();
+      listeEnVol.then(ok, ok); setTimeout(ok, 20000);
+    }, 0); });
+  }
   function chargerSources(force) {
     if (!force && SRC.rep && Date.now() - SRC.quand < 10 * 60000) return Promise.resolve(SRC.rep);
     if (SRC.enVol) return SRC.enVol;
-    SRC.enVol = AMX.get({ ventesSources: 1 }, { discret: true }).then(function (d) {
+    SRC.enVol = apresListe().then(function () { return AMX.get({ ventesSources: 1 }, { discret: true }); }).then(function (d) {
       SRC.enVol = null;
       if (!d || !d.ventesSources) return null;   /* script d'avant : pas d'icône */
       SRC.rep = d; SRC.quand = Date.now();

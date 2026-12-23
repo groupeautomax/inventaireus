@@ -3049,7 +3049,7 @@
       this.boutonAnnees(a, pays, act.n || 0)
     ]);
     var statVen = h('div.eval-stat', [
-      h('h3', [h('span.n', { text: String(ven.n90 || 0) }), 'ventes déduites en 90 jours', h('span.mini.doux', { text: ven.parMois !== undefined && ven.parMois !== null ? ' · ≈ ' + ven.parMois + ' par mois' : '' })]),
+      h('h3', [h('span.n', { text: a.relais ? '—' : String(ven.n90 || 0) }), a.relais ? 'ventes en 90 jours : pas disponibles en ce moment' : 'ventes déduites en 90 jours', h('span.mini.doux', { text: ven.parMois !== undefined && ven.parMois !== null ? ' · ≈ ' + ven.parMois + ' par mois' : '' })]),
       h('div.grille-mini', [
         mini('Prix moyen vendu', fmt(ven.prix && ven.prix.moyenne), ven.prix ? 'médiane ' + fmt(ven.prix.mediane) : ''),
         mini('KM moyen vendu', fmtKm(ven.km && ven.km.moyenne), ven.km ? fmtKm(ven.km.min) + ' – ' + fmtKm(ven.km.max) : ''),
@@ -3179,7 +3179,7 @@
       h('tbody', lignes.length ? lignes : [h('tr', [h('td', { colspan: 11, text: 'Aucune annonce ne correspond aux filtres.' })])])
     ])]));
 
-    var pied = [h('span', { text: 'Source : MarketCheck · ' + (a.lieu || (pays === 'us' ? 'États-Unis' : 'Canada')) + ', prix en ' + devise }), h('span', { text: 'Reçu ' + AMX.fmtDate(a.genereLe || new Date().toISOString(), true) })];
+    var pied = [h('span', { text: 'Source : ' + (a.relais ? 'notre lecture du marché' : 'MarketCheck') + ' · ' + (a.lieu || (pays === 'us' ? 'États-Unis' : 'Canada')) + ', prix en ' + devise }), h('span', { text: 'Reçu ' + AMX.fmtDate(a.genereLe || new Date().toISOString(), true) })];
     (a.avertissements || []).forEach(function (t) { pied.push(h('span.puce.attention', { text: t })); });
     if (a.appels && typeof a.appels.n === 'number' && AMX.estAdmin()) {
       var q = a.appels.quota || 500, pctQ = Math.round(a.appels.n / q * 100);

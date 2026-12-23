@@ -2562,6 +2562,8 @@
     else if (vinOk && AMX.carfaxApi) this.elLiens.appendChild(AMX.carfaxApi.bouton(vin, { classe: '.petit', source: 'evaluation',
       compagnie: function () { return AMX.CONCESSION_COMPAGNIE[self.elConcession ? self.elConcession.value : ''] || ''; },
       vehicule: function () { return [self.elAnnee.value, self.elMarque.value, self.elModele.value].filter(Boolean).join(' '); } }));
+    /* 23 déc. 2026 : dossier historique d'un NIV (dossier-historique.js). */
+    if (vinOk && AMX.dossier) this.elLiens.appendChild(h('button.btn.petit', { type: 'button', text: 'Dossier historique', onclick: function () { AMX.dossier.ouvrir(vin, { annee: self.elAnnee.value, marque: self.elMarque.value, modele: self.elModele.value, km: self.elKm.value }); } }));
     // 16 nov. (Maxime : « le window sticker doit être automatique pour tous les produits GM et Chrysler / RAM ») — AMX.sticker (app.js).
     var stk = (vinOk && AMX.sticker) ? AMX.sticker(vin, [this.elMarque.value, this.elModele.value].join(' ')) : null;
     if (stk) this.elLiens.appendChild(h('a.btn.petit', { href: stk.url, target: '_blank', rel: 'noopener', title: 'Étiquette d\'origine du constructeur (' + stk.source + '), en PDF', html: I.externe + '<span>Window sticker</span>' }));

@@ -96,6 +96,8 @@
     if (actif && AMX.inventaire && AMX.inventaire.lien && (!AMX.voitOnglet || AMX.voitOnglet('inventaire', 'usage'))) {
       boutons.push(h('a.btn', { href: AMX.inventaire.lien(actif.registre, { vin: v.vin }), text: 'Ouvrir dans Occasion', onclick: function () { setTimeout(fermer, 0); } }));
     }
+    /* 23 déc. 2026 : dossier historique (dossier-historique.js). */
+    if (AMX.dossier && /^[A-HJ-NPR-Z0-9]{17}$/.test(v.vin || '')) boutons.push(h('button.btn', { type: 'button', text: 'Dossier historique', onclick: function () { AMX.dossier.ouvrir(v.vin); } }));
     if (v.vin) boutons.push(h('button.btn.fantome', { type: 'button', text: 'Copier le NIV', onclick: function () { AMX.copier ? AMX.copier(v.vin) : navigator.clipboard.writeText(v.vin); } }));
     return h('section.hst-veh', [
       h('h3', { text: v.titre || 'Véhicule' }),

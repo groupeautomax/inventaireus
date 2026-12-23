@@ -55,6 +55,7 @@
     CONTROLES.forEach(function (c) { var x = d[c.k]; if (x && x.resultat === 'probleme') points.push(c.t + ' : ' + x.note); });
     if (points.length) return { niveau: 'rouge', titre: 'Problème à régler avant d\'acheter', points: points };
     if (!origine) reste.push('Provenance du véhicule');
+    if (e.kmAttente) reste.push('Kilométrage (lecture en cours)');
     if (e.kmEchec) reste.push('Kilométrage (pas lu : rouvrez le dossier)');
     controles(origine).forEach(function (c) { var x = d[c.k]; if (!x) reste.push(c.t); else if (vieux(c, x, maintenant)) reste.push(c.t + ' (à refaire)'); });
     if (reste.length) return { niveau: 'ambre', titre: 'Il reste ' + reste.length + ' vérification' + (reste.length > 1 ? 's' : ''), points: reste };
@@ -67,7 +68,7 @@
     vin = norm(vin); o = o || {};
     if (!vin) { AMX.toast('Il faut un NIV complet (17 caractères).', 'attention'); return; }
     css();
-    var e = { verifs: [], kmRecul: false, kmEchec: false }, peut = false, lu = false, occupe = false;
+    var e = { verifs: [], kmRecul: false, kmEchec: false, kmAttente: true }, peut = false, lu = false, occupe = false;
     var elV = h('div'), elK = h('div.dos-bloc', [h('p.dos-note', { text: 'Kilométrage : lecture…' })]), elR = h('div.dos-bloc', [h('p.dos-note', { text: 'Registres : lecture…' })]), elN = h('div.dos-bloc'), elC = h('div', [h('p.dos-note', { text: 'Lecture des vérifications…' })]);
     var elX = AMX.cfxPastilles && AMX.cfxPastilles.bloc ? h('div.dos-bloc', [h('b', { text: 'CARFAX déjà existant (lecture gratuite)' }), AMX.cfxPastilles.bloc(vin), h('p.dos-note', { text: 'Fonctionne tant qu\'un compte CARFAX est actif. Rien n\'est commandé.' })]) : null;
 
@@ -118,10 +119,10 @@
 
     peindreVerdict(); charger();
     AMX.kmHistorique.charger(vin, o.km).then(function (d) {
-      e.kmRecul = !!(d.recul || (d.kmTape && d.kmTape.sous)); AMX.vider(elK);
+      e.kmAttente = false; e.kmRecul = !!(d.recul || (d.kmTape && d.kmTape.sous)); AMX.vider(elK);
       var a = AMX.kmHistorique.alerte(d); if (a) elK.appendChild(a);
       elK.appendChild(AMX.kmHistorique.bloc(d)); if (lu) peindreVerdict();
-    }).catch(function (err) { e.kmEchec = true; AMX.vider(elK); elK.appendChild(h('p.dos-note', { text: 'Kilométrage pas lu : ' + AMX.erreurTexte(err) })); if (lu) peindreVerdict(); });
+    }).catch(function (err) { e.kmAttente = false; e.kmEchec = true; AMX.vider(elK); elK.appendChild(h('p.dos-note', { text: 'Kilométrage pas lu : ' + AMX.erreurTexte(err) })); if (lu) peindreVerdict(); });
     AMX.historique.lire(vin).then(function (d) {
       var v = (d.vehicules || [])[0]; AMX.vider(elR);
       elR.appendChild(h('b', { text: 'Passé chez nous' }));

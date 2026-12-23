@@ -3512,7 +3512,18 @@
            perdue ou très lente — on regarde si la vente est déjà enregistrée avant de dire « erreur » (sinon on la réinscrit). */
         var debutEnvoi = Date.now();
         var dejaLa = function () {
-          if (edition || (!vin && !stock)) return Promise.resolve(null);
+          /* 23 déc. (S0BEE9E90A3, Pierre Sérino, Hawkesbury : « impossible de changer le # stock ou la date de livraison après
+             l'inscription — serveur trop lent, la vente n'est pas enregistrée ») : en modification aussi, on relit la vente
+             (même id, modifiée par moi depuis l'envoi) avant de dire « pas enregistrée ». */
+          if (edition) {
+            var vinV = vin || (v && v.vin) || '', stockV = stock || (v && v.stock) || '';   /* le # stock tout juste changé, sinon l'ancien */
+            if ((!vinV && !stockV) || !v || !v.id) return Promise.resolve(null);
+            return AMX.get({ venteVin: vinV || stockV, stock: stockV }, { essais: 2, delai: 60000 }).then(function (d) {
+              var moi = String((AMX.session && AMX.session.courriel) || '').toLowerCase();
+              return ((d && d.ventes) || []).filter(function (x) { return x.id === v.id && String(x.majPar || '').toLowerCase() === moi && x.maj && new Date(x.maj).getTime() > debutEnvoi - 120000; })[0] || null;
+            }, function () { return null; });
+          }
+          if (!vin && !stock) return Promise.resolve(null);
           return AMX.get({ venteVin: vin || stock, stock: stock || '' }, { essais: 2, delai: 60000 }).then(function (d) {
             var moi = String((AMX.session && AMX.session.courriel) || '').toLowerCase();
             return ((d && d.ventes) || []).filter(function (x) { return x.statut !== 'annulee' && String(x.declarePar || '').toLowerCase() === moi && x.declareLe && new Date(x.declareLe).getTime() > debutEnvoi - 120000; })[0] || null;
@@ -3539,7 +3550,7 @@
             return true;
           }
           if (r && r.ok === false && !r.refuse && /délai|timed? ?out|too many|verrou|lock|occup|réessay|serveur|exceeded|illisible/i.test(String(r.erreur || ''))) {
-            return dejaLa().then(function (v2) { if (v2) return reussie(v2, 'La vente était bien enregistrée (' + v2.id + ').'); verifierPost(r); return true; });
+            return dejaLa().then(function (v2) { if (v2) return reussie(v2, edition ? 'La modification était bien enregistrée (' + v2.id + ').' : 'La vente était bien enregistrée (' + v2.id + ').'); verifierPost(r); return true; });
           }
           verifierPost(r);
           AMX.ventes.poser(r.vente);
@@ -3553,8 +3564,8 @@
         }, function (e) {
           AMX.toast('Vérification : la vente est-elle déjà enregistrée…', 'info', 6000);
           return dejaLa().then(function (v2) {
-            if (v2) return reussie(v2, 'La réponse a tardé, mais la vente est bien enregistrée (' + v2.id + ').');
-            AMX.toast(AMX.erreurTexte(e) + ' — la vente n\'est pas enregistrée : réessayez.', 'erreur', 9000); return false;
+            if (v2) return reussie(v2, edition ? 'La réponse a tardé, mais la modification est bien enregistrée (' + v2.id + ').' : 'La réponse a tardé, mais la vente est bien enregistrée (' + v2.id + ').');
+            AMX.toast(AMX.erreurTexte(e) + (edition ? ' — la modification n\'est pas enregistrée : réessayez dans une minute.' : ' — la vente n\'est pas enregistrée : réessayez.'), 'erreur', 9000); return false;
           });
         });
       } }]

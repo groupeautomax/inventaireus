@@ -72,6 +72,31 @@
         return r;
       });
     },
+    /** Une démo achetée : du registre d'occasion à Neufs (demoVin : un script d'avant répond « NIV manquant », rien n'est fait). */
+    versNeufs: function (vin) {
+      return AMX.post({ action: 'achatAutoConfirmer', demoVin: vinDe(vin) }, { delai: 90000 }).then(function (r) {
+        if (r && r.ok === false && /NIV manquant/.test(r.erreur || '')) throw new Error('Le script n\'est pas à jour (AchatsAuto.gs) : il faut le déployer.');
+        AMX.verifier(r, 'Changement refusé');
+        if (!r.demo) throw new Error('Le script n\'est pas à jour (AchatsAuto.gs) : il faut le déployer.');
+        var a = cache.index[vinDe(vin)]; if (a) a.confirme = true;
+        if (cache.d) cache.d.aConfirmer = A.compte('');
+        if (AMX.inventaire && AMX.inventaire.retirer) AMX.inventaire.retirer(r.registre, [vinDe(vin)]);
+        annoncer();
+        return r;
+      });
+    },
+    boutonDemo: function (vin, etat) {
+      if (!(cache.d && cache.d.peutConfirmer)) return null;
+      var btn = h('button.btn', { type: 'button', html: '<span>C\'est une démo → Neufs</span>', title: 'Le véhicule quitte les occasions et passe dans Neufs, au statut Démo', onclick: function () {
+        AMX.confirmer('Mettre dans Neufs ?', 'Ce véhicule quittera les occasions et passera dans Neufs, au statut Démo. La fiche d\'achat reste.', { ok: 'Mettre dans Neufs' }).then(function (oui) {
+          if (!oui) return;
+          btn.disabled = true; etat.textContent = 'Changement…';
+          A.versNeufs(vin).then(function () { AMX.toast('Le véhicule est maintenant dans Neufs (démo)', 'ok'); })
+            .catch(function (e) { btn.disabled = false; etat.textContent = ''; AMX.toast(e.message || String(e), 'erreur'); });
+        });
+      } });
+      return btn;
+    },
     /** Ceux qui peuvent entrer des achats (mêmes droits que le serveur). */
     peutLire: function () { return !!(AMX.perm('ficheAchat') || AMX.perm('changerStatut') || AMX.perm('ajouterVehicule') || AMX.estAdmin()); },
     /** « Lire les achats OPENLANE » : le serveur lit OPENLANE tout de suite et entre les achats récents. */
@@ -89,7 +114,12 @@
     },
     /** Bloc violet du panneau Occasion : d'où vient l'entrée, le prix, et « Confirmer ». */
     bloc: function (vin) {
-      var a = A.entree(vin); if (!a) return null;
+      var a = A.entree(vin);
+      if (!a) {   // déjà confirmé : il reste le geste « démo »
+        var c = A.achat(vin); if (!c || c.source !== 'manheim') return null;
+        var etatC = h('span.doux.petit'), btnC = A.boutonDemo(vin, etatC);
+        return btnC ? h('div.bloc', [h('h3', 'Achat Manheim'), h('div.actions-ligne', [btnC, etatC])]) : null;
+      }
       var details = [
         a.acheteLe ? 'acheté le ' + jour(a.acheteLe) : '',
         a.prix ? argent(a.prix) + (a.frais ? ' + ' + argent(a.frais) + ' de frais' : '') : '',
@@ -108,6 +138,7 @@
             A.confirmer([vin]).then(function () { AMX.toast('Achat confirmé', 'ok'); }).catch(function (e) { etat.textContent = ''; AMX.toast(e.message || String(e), 'erreur'); });
           } }) : null,
           h('a.btn', { href: AMX.lien('achat', '', { vin: vin }), html: (I.achat || '') + '<span>Fiche d\'achat</span>' }),
+          a.source === 'manheim' ? A.boutonDemo(vin, etat) : null,
           (a.source === 'courriel' && /^AC-\d+$/.test(a.ref || '')) ? h('button.btn', { type: 'button', html: (I.externe || '') + '<span>Voir le contrat</span>', onclick: function () { C.document(a.ref); } }) : null,
           etat
         ])

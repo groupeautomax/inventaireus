@@ -2574,7 +2574,19 @@
     // évaluation (l'analyse en cours est conservée d'abord).
     AMX.vider(this.elFiche);
     var veh = vinOk ? AMX.inventaire.parVin(vin) : null, ficheExiste = !!(veh && veh.ficheExiste);
-    if (vinOk) this.elFiche.appendChild(h('button.btn.petit.primaire', { type: 'button', title: ficheExiste ? 'Ouvrir la fiche d\'achat de ce véhicule (elle proposera d\'importer cette évaluation)' : 'Créer la fiche d\'achat de ce véhicule, préremplie avec cette évaluation, pour l\'envoyer à l\'inventaire', html: I.achat + '<span>' + (ficheExiste ? 'Fiche d\'achat' : 'Créer la fiche d\'achat') + '</span>', onclick: function () { self.versFicheAchat(vin); } }));
+    /* 24 déc. (S08EDB10E6A, Louis Prassinos : « à partir de l'évaluation : 1- mettre en inventaire, 2- ouvrir un BT ; trop de chemin ») :
+       le bouton dit « Mettre en inventaire » (la fiche d'achat préremplie, puis Enregistrer) ; « Ouvrir un BT » envoie la demande de
+       travaux au service (même fenêtre que le suivi service), dès que le véhicule est au registre Détail. */
+    if (vinOk) this.elFiche.appendChild(h('button.btn.petit.primaire', { type: 'button', title: ficheExiste ? 'Ouvrir la fiche d\'achat de ce véhicule (elle proposera d\'importer cette évaluation)' : 'Créer la fiche d\'achat de ce véhicule, préremplie avec cette évaluation : à l\'enregistrement, le véhicule entre à l\'inventaire', html: I.achat + '<span>' + (ficheExiste ? 'Fiche d\'achat' : 'Mettre en inventaire') + '</span>', onclick: function () { self.versFicheAchat(vin); } }));
+    if (vinOk && AMX.demandes && AMX.demandes.demander && AMX.perm && AMX.perm('changerStatut')) {
+      var auDetail = !!(veh && String(veh._feuille || '').toUpperCase() === 'DETAIL');
+      var dem = null; try { dem = AMX.demandes.parVin ? AMX.demandes.parVin(vin) : null; } catch (eD) { dem = null; }
+      var vivante = !!(dem && (dem.etat === 'envoyee' || dem.etat === 'retournee'));
+      this.elFiche.appendChild(h('button.btn.petit' + (auDetail ? '' : '.desactive'), { type: 'button',
+        title: auDetail ? (vivante ? 'Une demande de travaux est déjà ' + (dem.etat === 'envoyee' ? 'chez le service' : 'retournée par le service') + ' : la corriger et la renvoyer' : 'Demande de travaux au service (bon de travail) : lavage, inspection, mécanique…') : 'Mettez d\'abord le véhicule en inventaire (registre Détail)',
+        html: (I.ok || '') + '<span>' + (vivante ? 'BT demandé' : 'Ouvrir un BT') + '</span>',
+        onclick: function () { if (!auDetail) { AMX.toast('Mettez d\'abord le véhicule en inventaire (registre Détail), puis ouvrez le BT.', 'attention', 6000); return; } AMX.demandes.demander(veh); } }));
+    }
     // Historique Torque : une requête par NIV, seulement quand il change.
     if (vinOk && this.torqueVin !== vin && typeof AMX.torqueHistorique === 'function') {
       this.torqueVin = vin; this.nTorque = null;

@@ -1177,6 +1177,7 @@
     this.etat('Vérification du registre…');
 
     this.transferer = null;
+    this.offrirBt = null;
     this.registreExistant(vin).then(function (etat) {
       if (etat.incertain) {
         self.etat('Registre injoignable — la fiche sera enregistrée, mais le véhicule n\'a pas été ajouté au registre (pour éviter un doublon). Réessayez plus tard.');
@@ -1202,6 +1203,7 @@
           return;
         }
         AMX.toast('Véhicule ajouté au registre ' + AMX.inventaire.nomFeuille(dest), 'ok');
+        if (dest === 'DETAIL') self.offrirBt = { vin: vin, modele: modele, compagnie: compagnie };   /* 24 déc. (S08EDB10E6A) */
         AMX.inventaire.lire(dest, true).catch(function () {});
         self.etat('Véhicule ajouté à ' + AMX.inventaire.nomFeuille(dest) + ' — enregistrement de la fiche…');
       });
@@ -1225,6 +1227,14 @@
         else if (self.contexte && self.contexte._feuille) AMX.inventaire.lire(self.contexte._feuille, true).catch(function () {});
         if (!self.contexteVerifie) self.verifierVerrouillage(vin, false);
         if (self.transferer) { var tr = self.transferer; self.transferer = null; self.offrirTransfert(tr); }
+        /* 24 déc. (S08EDB10E6A, Louis Prassinos : « mettre en inventaire puis ouvrir un BT : trop de chemin ») : un véhicule qui vient
+           d'entrer au registre Détail propose tout de suite la demande de travaux au service (même fenêtre que le suivi service). */
+        else if (self.offrirBt && AMX.demandes && AMX.demandes.demander && AMX.perm('changerStatut')) {
+          var bt = self.offrirBt; self.offrirBt = null;
+          bt.stock = valeur('f-stock').trim();
+          AMX.modale({ titre: 'Véhicule en inventaire', corps: h('p', { text: 'Le véhicule est au registre Détail. Ouvrir tout de suite le bon de travail (demande de travaux au service) ?' }),
+            boutons: [{ texte: 'Plus tard' }, { texte: 'Ouvrir un BT', classe: 'primaire', action: function () { setTimeout(function () { AMX.demandes.demander(bt); }, 0); return true; } }] });
+        }
       });
     }).catch(function (e) {
       if (e && e.doux) { self.etat(e.message); AMX.toast(e.message, 'attention', 7000); }

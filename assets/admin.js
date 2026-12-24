@@ -547,6 +547,7 @@
     this.elCf = (AMX.transport && AMX.transport.carteAdmin && (AMX.estProprietaire ? AMX.estProprietaire() : AMX.estAdmin())) ? AMX.transport.carteAdmin() : null;   /* 23 oct. : jetons Central Fleet (transport.js) */
     this.elRevue = (AMX.estProprietaire ? AMX.estProprietaire() : false) ? this.construireRevue() : null;
     this.elCfxResume = (AMX.carfaxApi && AMX.carfaxApi.carteResume && AMX.estAdmin && AMX.estAdmin()) ? AMX.carfaxApi.carteResume() : null;   /* 15 déc. : rapports CARFAX commandés par mois (S2F0EAAD005) */
+    this.elCfxAna = (AMX.carfaxAnalyse && (AMX.estProprietaire ? AMX.estProprietaire() : false)) ? AMX.carfaxAnalyse.carteAdmin() : null;   /* 23 déc. : CARFAX en double et volume, par mois et par concession (carfax-analyse.js) */
     this.elCfx2 = (AMX.carfaxApi && AMX.carfaxApi.carteAdmin && (AMX.estProprietaire ? AMX.estProprietaire() : false)) ? AMX.carfaxApi.carteAdmin() : null;
     this.elTrx = (AMX.traction && AMX.traction.carteAdmin && (AMX.estProprietaire ? AMX.estProprietaire() : false)) ? AMX.traction.carteAdmin() : null;   /* 1er nov. : CRM Traction — évaluations (traction.js, Traction.gs) */   /* 27 oct. : clés de l'API CARFAX (carfax-api.js) */   /* 26 oct. : compte de révision pour l'App Store (RevueApple.gs) */
     /* 26 nov. — Maxime : « un tableau de bord beaucoup plus simple qui regroupe les mêmes éléments ; ça n'a pas de sens d'aller
@@ -559,13 +560,14 @@
       { id: 'service', titre: 'Service et transport', icone: 'service', couleur: 'sarcelle', desc: 'Demandes de travaux, Central Fleet.', els: [this.elDemandes, this.elCf] },
       { id: 'avis', titre: 'Avis et textos', icone: 'texto', couleur: 'ambre', desc: 'Avis Google, sondages, alertes par texto, réponses des échanges.', els: [this.elReglagesAvis, this.elAlertes, this.elEchanges] },
       { id: 'marche', titre: 'Données du marché', icone: 'resultat', couleur: 'bleu', desc: 'OpenLane, MarketCheck, CARFAX.', els: [this.elOpenlane, this.elParametres, this.elCfxResume, this.elCfx2] },
+      { id: 'carfax', titre: 'Analyse CARFAX', icone: 'resultat', couleur: 'sarcelle', desc: 'Doubles et volume, par mois et par concession.', els: [this.elCfxAna] },
       { id: 'ia', titre: 'Einstein AI et vidéos', icone: 'marketing', couleur: 'prune', desc: 'Intelligence artificielle, Creatomate.', els: [this.elIa, this.elVid] },
       { id: 'apple', titre: 'Révision Apple', icone: 'cadenas', couleur: 'gris', desc: 'Compte de révision de l\'App Store.', els: [this.elRevue] }
     ].filter(function (x) { x.els = x.els.filter(Boolean); return x.els.length; });
     this.elTableau = h('div.admin-tableau');
     this.elRetour = h('div.admin-retour');
     this.voir = '';
-    this.elAgencement = h('div.agencement.sans-rail', [h('div.admin-principal', [this.elTableau, this.elRetour, filtre, this.elListe, this.elNote, this.elRoles, this.elReglagesAvis, this.elJournal, this.elAlertes, this.elEchanges, this.elOpenlane, this.elExport, this.elDemandes, this.elEvalRegl, this.elCf, this.elCfxResume, this.elCfx2, this.elTrx, this.elRevue, this.elIa, this.elVid, this.elParametres]), this.elPanneau]);
+    this.elAgencement = h('div.agencement.sans-rail', [h('div.admin-principal', [this.elTableau, this.elRetour, filtre, this.elListe, this.elNote, this.elRoles, this.elReglagesAvis, this.elJournal, this.elAlertes, this.elEchanges, this.elOpenlane, this.elExport, this.elDemandes, this.elEvalRegl, this.elCf, this.elCfxResume, this.elCfxAna, this.elCfx2, this.elTrx, this.elRevue, this.elIa, this.elVid, this.elParametres]), this.elPanneau]);
     this.montrer(this.selection ? 'comptes' : '');
 
     this.elPage = h('div.page.etroite.admin-page', [entete, this.elVide, this.elAgencement]);
@@ -1533,6 +1535,7 @@
     this.voir = id;
     this.sections.forEach(function (x) { x.els.forEach(function (el) { el.style.display = x.id === id ? '' : 'none'; }); });
     this.elTableau.style.display = id ? 'none' : '';
+    if (id === 'carfax' && this.elCfxAna) this.elCfxAna.charger();   /* lue seulement quand on l'ouvre */
     AMX.vider(this.elRetour);
     if (id) {
       var x = this.sections.filter(function (y) { return y.id === id; })[0];

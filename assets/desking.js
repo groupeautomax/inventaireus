@@ -504,9 +504,10 @@
   /* Résiduels : les locations du mois lues sur le site de la concession (?programmesMois). */
   function jetons(t) {
     t = norm(String(t || '').replace(/SIERRA\s*:\s*([^\/]+?)\s*\/\s*(?:YKN|YUKON)\s*\/\s*YKNXL\s*:\s*(.+)$/i, function (m, a, b, pos, tout) { return /YUKON|YKN/i.test(tout.slice(0, pos)) ? b : a; }));
-    t = t.replace(/PRIVILEGIE|\bPREF\b/g, 'PREFERRED').replace(/SPORT DE TOURISME?|SPORT TOURING/g, 'ST').replace(/WORK TRUCK/g, 'WT').replace(/PACKAGE (LT|LS|RS) OPTION (\d)/g, '$2$1').replace(/\bAU ULTIMATE\b/g, 'DENALI ULTIMATE').replace(/CUSTOM TRAIL BOSS/g, 'CUSTOM TRAILBOSS').replace(/LT TRAIL BOSS/g, 'LT TRAILBOSS').replace(/TRAIL BOSS/g, 'TRAILBOSS').replace(/HIGH COUNTRY/g, 'HIGHCOUNTRY').replace(/\bLT TRAILBOSS\b/g, 'TRAILBOSS').replace(/PERSONNALISEE?/g, 'CUSTOM').replace(/SIGNSPORT/g, 'SIGNATURE SPORT').replace(/LUXE HAUT DE GAMME/g, 'PREMIUM LUXURY').replace(/\bLUXE\b/g, 'LUXURY').replace(/V SERIES|SERIE V|(OPTIQ|LYRIQ) V\b/g, 'VSERIES').replace(/\bSIERRA PRO\b/g, 'PRO').replace(/CABRIOLET|CONVERTIBLE/g, 'CABRIO');
+    t = t.replace(/PRIVILEGIE|\bPREF\b/g, 'PREFERRED').replace(/SPORT DE TOURISME?|SPORT TOURING/g, 'ST').replace(/WORK TRUCK/g, 'WT').replace(/PACKAGE WT OPTION \d/g, 'WT').replace(/PACKAGE (LT|LS|RS) OPTION (\d)/g, '$2$1').replace(/\bHI?CTRY\b|\bHICNTY\b/g, 'HIGHCOUNTRY').replace(/\bAU ULTIMATE\b/g, 'DENALI ULTIMATE').replace(/CUSTOM TRAIL BOSS/g, 'CUSTOM TRAILBOSS').replace(/LT TRAIL BOSS/g, 'LT TRAILBOSS').replace(/TRAIL BOSS/g, 'TRAILBOSS').replace(/HIGH COUNTRY/g, 'HIGHCOUNTRY').replace(/\bLT TRAILBOSS\b/g, 'TRAILBOSS').replace(/PERSONNALISEE?/g, 'CUSTOM').replace(/SIGNSPORT/g, 'SIGNATURE SPORT').replace(/LUXE HAUT DE GAMME/g, 'PREMIUM LUXURY').replace(/\bLUXE\b/g, 'LUXURY').replace(/V SERIES|SERIE V|(OPTIQ|LYRIQ) V\b/g, 'VSERIES').replace(/\bSIERRA PRO\b/g, 'PRO').replace(/CABRIOLET|CONVERTIBLE/g, 'CABRIO');
     return t.split(' ').filter(function (x) { return /^([123]?LT|[12]?LS|[12]?RS|[123]LZ|LTZ|PREMIER|RST|Z71|ZR2|WT|CUSTOM|TRAILBOSS|HIGHCOUNTRY|PRO|SLE|SLT\d?|ELEVATION|AT4X?|DENALI|ULTIMATE|PREFERRED|ST|AVENIR|ACTIV|SS|2X|3X|CABRIO|HYBRID|PASSENGER|CARGO|ESV|IQL|LUXURY|SPORT|PLATINUM|PREMIUM|SIGNATURE|VSERIES)$/.test(x); }).map(function (x) { return x === 'LTZ' ? 'PREMIER' : x.replace(/^[12](RS|LT|LS)$/, '$1').replace(/^SLT\d$/, 'SLT'); });
   }
+  function autonomie(t) { t = norm(String(t || '')); return /MAX(IMUM)? RANGE|AUTONOMIE MAX/.test(t) ? 'max' : (/EXTENDED RANGE|AUTONOMIE (PROLONGEE|ETENDUE)/.test(t) ? 'ext' : (/STANDARD RANGE|AUTONOMIE STANDARD/.test(t) ? 'std' : '')); }
   function residuels(progs, v, t) {
     var num = (/(2500|3500)/.exec(norm(v.modele)) || [])[1] || '', pk = /PICKUP|SUT|CAMION/.test(norm(v.modele)), a = jetons([v.modele, v.version].join(' '));
     var l = (progs || []).filter(function (p) {
@@ -521,7 +522,10 @@
     var vus = {}; l = l.filter(function (x) { if (vus[x.nom]) return false; vus[x.nom] = 1; return true; });
     /* Sûr : même version, ou tous les choix donnent le même résiduel. */
     var memes = l.length > 0 && l.every(function (x) { return JSON.stringify(x.g) === JSON.stringify(l[0].g); });
-    var ex = l.filter(function (x) { return x.exact; }), un = ex.length > 0 && ex.every(function (x) { return JSON.stringify(x.g) === JSON.stringify(ex[0].g); });
+    var ex = l.filter(function (x) { return x.exact; });
+    /* Silverado EV / Sierra EV : la même version existe en plusieurs autonomies. */
+    var auto = autonomie([v.modele, v.version].join(' ')), exa = auto ? ex.filter(function (x) { return autonomie(x.nom) === auto; }) : []; if (exa.length) ex = exa;
+    var un = ex.length > 0 && ex.every(function (x) { return JSON.stringify(x.g) === JSON.stringify(ex[0].g); });
     return { liste: l, choix: memes ? l[0] : (un ? ex[0] : null) };
   }
 
@@ -607,6 +611,8 @@
       /* Un total plus bas que le modèle de base, ou plus haut que le prix, est une saisie incomplète : on ne s'en sert pas. */
       if ((base && fac < base * 0.97) || (px && (fac > px * 1.02 || fac < px * 0.7))) { v.coutDouteux = ct; return; } v.coutTotal = ct; v.fraisAj = fj; v.coutDe = 'systeme';
     });
+    /* Version absente, ou coupée par le système de la concession (« SILVERADO 1500 CREW CUSTO ») : celle du portail GM pour le même NIV. */
+    if (!jetons([v.modele, v.version].join(' ')).length) l.forEach(function (x) { if (x.source === 'portail-gm' && x.version && jetons(x.version).length && !jetons([v.modele, v.version].join(' ')).length) v.version = x.version; });
     if (!v.version && /GMC/i.test(v.marque || '') && /SIERRA|YUKON/i.test(v.modele || '')) v.version = GROUPES_GMC[String((v.extra && v.extra.options) || '').split(' ')[0]] || '';
     return v;
   }

@@ -1638,6 +1638,9 @@
 
   AMX.evalDemandes = {
     charger: charger, enCache: function () { return cache.rep; }, demander: demander, poser: poser,
+    /* 24 déc. (v709) : le geste et l'ouverture d'une demande, pour le bloc « À vous » de « Toutes les évaluations » */
+    gesteDe: function (x) { injecterCss(); return monAction(x, cache.rep, false); }, etapeDe: function (x) { return libellePhase(x, false); },
+    ouvrir: function (x) { injecterCss(); var f = ouvrirComplete(x, false); if (f) f(); else ficheDemande(x, {}); },
     aFairePourMoi: aFairePourMoi, aVous: aVous, pretesPourMoi: pretesPourMoi, questionsPourMoi: questionsPourMoi, aApprouver: aApprouver, aConfirmer: aConfirmer,
     tractionsATraiter: tractionsATraiter, tractionATraiter: tractionATraiter,
     /* 2 nov. : la page d'évaluation propose « Confirmer le montant » au directeur, juste après l'enregistrement. */

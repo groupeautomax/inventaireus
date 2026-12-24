@@ -350,6 +350,23 @@
     this.rafraichir();
   };
 
+  var A_VOUS_MAX = 4;
+  function blocAVous(l) {
+    var D = AMX.evalDemandes;
+    var lignes = l.slice(0, A_VOUS_MAX).map(function (x) {
+      var g = D.gesteDe ? D.gesteDe(x) : null, ouvrir = function () { D.ouvrir ? D.ouvrir(x) : AMX.aller('inventaire', 'evaluations', { vue: 'demandes', id: x.id }); };
+      var titre = x.vehicule || [x.annee, x.marque, x.modele].filter(Boolean).join(' ') || x.vin || 'Véhicule';
+      var sous = [D.etapeDe ? D.etapeDe(x) : '', kmTexte(x.km), x.vin ? String(x.vin).slice(-8) : '', x.client || x.demandeParNom || ''].filter(Boolean).join(' · ');
+      return h('div.evl2-av-l', { role: 'button', tabindex: '0', title: 'Ouvrir', onclick: ouvrir, onkeydown: function (e) { if (e.key === 'Enter' && e.target === this) ouvrir(); } }, [
+        zonePhoto({ vin: x.vin, marque: x.marque || String(x.vehicule || '').replace(/^\s*(19|20)\d\d\s+/, '').split(/\s+/)[0], annee: x.annee, modele: x.modele || x.vehicule }, false),
+        h('div', [h('div.evl2-nom', { text: titre }), h('div.evl2-sous', { text: sous })]),
+        h('button.btn' + (g ? '.primaire' : ''), { type: 'button', text: g ? g.texte : 'Ouvrir', onclick: function (e) { e.stopPropagation(); g ? g.faire() : ouvrir(); } })
+      ]);
+    });
+    return h('section.evl2-avous', [h('div.evl2-av-tete', [h('h2', { text: 'À vous (' + l.length + ')' }),
+      l.length > A_VOUS_MAX ? h('a', { href: AMX.lien('inventaire', 'evaluations', { vue: 'demandes' }), text: 'Voir les ' + l.length + ' ›' }) : null])].concat(lignes));
+  }
+
   /** « À vous » : les demandes qui attendent mon geste (demandes-eval.js), en une bande cliquable. */
   Vue.prototype.rendreBande = function () {
     var el = this.elBande; AMX.vider(el);
@@ -358,8 +375,8 @@
     var l = [];
     try { l = (D.aVous || D.aFairePourMoi)(cie) || []; } catch (e) { l = []; }
     if (this.n2) {
-      if (l.length) el.appendChild(h('div.evl2-regler', [h('span', { text: 'À vous :' }),
-        h('a', { href: AMX.lien('inventaire', 'evaluations', { vue: 'demandes' }), text: l.length + ' demande' + (l.length > 1 ? 's' : '') + ' d\'évaluation ' + (l.length > 1 ? 'attendent' : 'attend') + ' votre geste' })]));
+      /* 24 déc. (Maxime : « plus facile d'accéder à une évaluation quand on la voit ») : les demandes qui m'attendent sont ICI, avec leur bouton */
+      if (l.length) el.appendChild(blocAVous(l));
       return;
     }
     if (!l.length) return;
@@ -538,7 +555,7 @@
     this.elFiltres.className = 'evl-panneau evl2-pan';
     var rech = h('div.evl2-rech', [h('span', { html: I.recherche }), this.elRecherche]);
     AMX.vider(this.el);
-    [entete, this.elCies, this.elTuiles2, this.elBande, h('div.evl2-rang', [rech, this.elStatut2, this.elTri, this.btnFiltres]), this.elFiltres,
+    [entete, this.elCies, this.elBande, this.elTuiles2, h('div.evl2-rang', [rech, this.elStatut2, this.elTri, this.btnFiltres]), this.elFiltres,
       h('div.evl2-sous-rang', [this.elPortee, this.elVues]), this.elCorps, this.elPlus].forEach(function (x) { self.el.appendChild(x); });
   };
   Vue.prototype.rendreTuiles2 = function (base) {
@@ -559,7 +576,7 @@
   };
   Vue.prototype.rendreListe2 = function (lignes) {
     var self = this, couts = AMX.voitCouts ? AMX.voitCouts() : true;
-    var el = h('div.evl2-liste' + (couts ? '' : '.sans-valeur'), [h('div.evl2-tetes', { 'aria-hidden': 'true' }, [h('span'), h('span', { text: 'Véhicule' }), h('span', { text: 'Client' }), h('span', { text: 'Évaluée' }), couts ? h('span.evl2-n', { text: 'Valeur' }) : null, h('span', { text: 'Suivi' })])]);
+    var el = h('div.evl2-liste' + (couts ? '' : '.sans-valeur'), [h('div.evl2-tetes', { 'aria-hidden': 'true' }, [h('span'), h('span', { text: 'Véhicule' }), h('span', { text: 'Client' }), h('span', { text: 'Évaluée' }), couts ? h('span.evl2-n', { text: 'Valeur' }) : null, h('span', { text: 'Suivi' }), h('span')])]);
     lignes.forEach(function (r) {
       var su = r.suivi || {}, v = validite(r), vin = String(r.vin || '').toUpperCase(), vc = valeurClient(r), vi = nombre(r.prixPaye);
       var nb = (self.doubles || {})[vin] || 0;
@@ -571,7 +588,8 @@
         h('div.evl2-cli', [h('div.evl2-nom2', { text: su.client || 'Sans client' , class: su.client ? '' : 'vide2' }), su.conseiller ? h('div.evl2-sous', { text: su.conseiller }) : null]),
         h('div.evl2-date', [h('div.evl2-nom2', { text: r.dateMaj ? AMX.fmtDate(r.dateMaj) : '—' }), h('div.evl2-sous', { text: [evaluateur(r), self.concession ? '' : (AMX.CONCESSIONS_TOUTES[concessionDe(r)] || '')].filter(Boolean).join(' · ') })]),
         couts ? h('div.evl2-n', [h('b', { text: vc !== null ? argent(vc) : argent(vi) }), vc !== null && vi !== null ? h('div.evl2-sous', { text: 'interne ' + argent(vi) }) : null]) : null,
-        h('div.evl2-etat', [pastilleStatut(r), v ? h('div.evl2-sous' + (v.echue ? '.rouge' : (v.reste <= 2 ? '.ambre' : '')), { text: texteValidite(v) }) : null,
+        h('div.evl2-etat', [pastilleStatut(r), v ? h('div.evl2-sous' + (v.echue ? '.rouge' : (v.reste <= 2 ? '.ambre' : '')), { text: texteValidite(v) }) : null]),
+        h('div.evl2-ouvre', [h('span.evl2-go', { text: 'Ouvrir ›' }),
           peutReeval() && vin.length === 17 ? h('span.evl2-reeval' + (v && v.echue ? '.rouge' : ''), { role: 'button', tabindex: '0', title: 'Réévaluation rapide', text: 'Réévaluer',
             onclick: function (e) { e.preventDefault(); e.stopPropagation(); reevaluer(self, vin); },
             onkeydown: function (e) { if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); reevaluer(self, vin); } } }) : null])
@@ -589,9 +607,20 @@
       ['.evl2-tuiles', 'display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin:8px 0 14px'],
       ['.evl2-tuile', 'background:#fff;border:2px solid transparent;border-radius:16px;padding:16px 20px;text-align:left;min-width:0;cursor:pointer;font:inherit;color:#141A1F'],
       ['.evl2-tuile:hover', 'border-color:#D5DBE1'],
-      ['.evl2-reeval', 'display:inline-block;margin-top:6px;padding:4px 10px;border-radius:999px;border:1px solid #D5DBE1;background:#fff;font-size:13px;font-weight:600;color:#141A1F;cursor:pointer'],
-      ['.evl2-reeval.rouge', 'border-color:#E9B7B1;color:#B3261E;background:#FDF1F0'],
-      ['.evl2-reeval:hover', 'background:#F4F6F8'],
+      ['.evl2-ouvre', 'text-align:center'],
+      ['.evl2-go', 'display:block;padding:9px 8px;border-radius:10px;border:1px solid #BFE0CD;background:#fff;color:#00652F;font-size:15px;font-weight:700;white-space:nowrap'],
+      ['.evl2-ligne:hover .evl2-go', 'background:#008840;border-color:#008840;color:#fff'],
+      ['.evl2-reeval', 'display:inline-block;margin-top:6px;font-size:14px;color:#4B5563;text-decoration:underline;text-underline-offset:3px;cursor:pointer'],
+      ['.evl2-reeval.rouge', 'color:#B3261E;font-weight:600'],
+      ['.evl2-avous', 'background:#fff;border-radius:16px;padding:6px 0;margin:0 0 14px;overflow:hidden'],
+      ['.evl2-av-tete', 'display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:10px 16px 6px'],
+      ['.evl2-av-tete h2', 'font-size:18px;margin:0;color:#141A1F'],
+      ['.evl2-av-tete a', 'font-size:15px;font-weight:600;color:#00652F'],
+      ['.evl2-av-l', 'display:grid;grid-template-columns:84px minmax(0,1fr) auto;gap:8px 16px;align-items:center;padding:10px 16px;border-top:1px solid #EDF0F3;cursor:pointer'],
+      ['.evl2-av-l:hover', 'background:#F7F9FA'],
+      ['.evl2-av-l > div', 'min-width:0'],
+      ['.evl2-av-l .evl-photo.mini', 'width:84px;height:62px;border-radius:10px'],
+      ['.evl2-av-l .btn', 'height:44px;font-size:15px;border-radius:12px'],
       ['.evl2-tuile.choisie', 'border-color:#008840'],
       ['.evl2-tuile b', 'display:block;font-size:34px;line-height:1.1;font-weight:700'],
       ['.evl2-tuile.ambre b', 'color:#955F10'],
@@ -623,8 +652,8 @@
       ['.evl2-vues button', 'background:none;border:0;padding:4px 0;font:inherit;font-size:15px;font-weight:600;color:#5F6978;cursor:pointer;border-bottom:2px solid transparent'],
       ['.evl2-vues button.actif', 'color:#141A1F;border-bottom-color:#008840'],
       ['.evl2-vues .evl-ic', 'display:none'],
-      ['.evl2-liste', 'background:#fff;border-radius:16px;overflow:hidden;--c:84px minmax(0,1.6fr) minmax(0,1fr) minmax(0,1.15fr) 112px 168px'],
-      ['.evl2-liste.sans-valeur', '--c:84px minmax(0,1.6fr) minmax(0,1fr) minmax(0,1.15fr) 168px'],
+      ['.evl2-liste', 'background:#fff;border-radius:16px;overflow:hidden;--c:84px minmax(0,1.6fr) minmax(0,1fr) minmax(0,1.15fr) 128px 160px 104px'],
+      ['.evl2-liste.sans-valeur', '--c:84px minmax(0,1.6fr) minmax(0,1fr) minmax(0,1.15fr) 168px 104px'],
       ['.evl2-ligne,.evl2-tetes', 'display:grid;grid-template-columns:var(--c);gap:0 16px;align-items:center;padding:12px 16px;border-bottom:1px solid #EDF0F3'],
       ['.evl2-tetes', 'font-size:14px;font-weight:600;color:#5F6978;padding-top:10px;padding-bottom:10px'],
       ['.evl2-ligne', 'min-height:84px;color:#141A1F;text-decoration:none;font-size:15px'],
@@ -646,7 +675,7 @@
     var ecrire = function (l) { return l.map(function (x) { return x[0].split(',').map(function (y) { return P + y; }).join(',') + '{' + x[1] + '}'; }).join('\n'); };
     var css = ecrire(regles);
     css += '\n@media (max-width:1250px){' + ecrire([
-      ['.evl2-liste', '--c:84px minmax(0,1.5fr) minmax(0,1fr) 104px 160px'], ['.evl2-liste.sans-valeur', '--c:84px minmax(0,1.5fr) minmax(0,1fr) 160px'],
+      ['.evl2-liste', '--c:84px minmax(0,1.5fr) minmax(0,1fr) 126px 150px 104px'], ['.evl2-liste.sans-valeur', '--c:84px minmax(0,1.5fr) minmax(0,1fr) 160px 104px'],
       ['.evl2-date,.evl2-tetes > span:nth-child(4)', 'display:none']]) + '}';
     css += '\n@media (max-width:760px){' + ecrire([
       ['.entete-page h1', 'font-size:26px'],
@@ -657,6 +686,8 @@
       ['.evl2-rang > .btn', 'padding:0 14px'],
       ['.evl2-sous-rang .portee-chiffres', 'flex:1 1 100%'],
       ['.evl2-tetes', 'display:none'],
+      ['.evl2-av-l', 'grid-template-columns:84px minmax(0,1fr)'], ['.evl2-av-l .btn', 'grid-column:1/-1;width:100%'],
+      ['.evl2-ligne .evl2-ouvre', 'grid-column:1/-1;display:flex;gap:14px;align-items:center'], ['.evl2-ligne .evl2-go', 'flex:1'], ['.evl2-ligne .evl2-reeval', 'margin:0;padding:10px 4px'],
       ['.evl2-liste,.evl2-liste.sans-valeur', 'background:none;border-radius:0;display:grid;gap:10px;overflow:visible'],
       ['.evl2-ligne', 'grid-template-columns:84px minmax(0,1fr) auto;gap:8px 12px;background:#fff;border:0;border-radius:16px;padding:14px'],
       ['.evl2-ligne .evl2-veh', 'grid-column:2/-1'],

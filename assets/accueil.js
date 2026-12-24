@@ -640,18 +640,30 @@
   }
 
   Accueil.prototype.rendreUi2 = function () {
+    var self = this;
     var p = AMX.session.perms || {};
     this.chargerAFaire();
     var cie = AMX.compagnieChoisie('inventaire');
     var ou = cie ? (AMX.COMPAGNIES_TOUTES[cie] || cie) : (AMX.estGroupePour && !AMX.estGroupePour('inventaire') && p.nomConcession ? p.nomConcession : 'Tout le groupe');
     AMX.vider(this.el);
     this.el.classList.add('acc2');
-    this.el.appendChild(h('div.acc2-tete', [
-      h('h1', { text: salutation() + (prenom() ? ', ' + prenom() : '') }),
-      h('p', { text: [ou, dateLongue(), roleTexte()].filter(Boolean).join(' · ') })
-    ]));
-    var pages = rangeePages(); if (pages) this.el.appendChild(pages);
+    injecterCssPerso();
     var r = aFaire();
+    var ouvert = !!AMX.memo.lire('accueil_afaire_ouvert', false), aFaireN = r.items.length;
+    var presse = r.items.some(function (it) { return it.ton === 'rouge'; });
+    /* v709 : « À faire » tient dans un bouton ; un clic l'agrandit, le choix est retenu sur l'appareil */
+    var btnAF = h('button.acc2-btn.af' + (presse ? '.presse' : '') + (ouvert ? '.ouvert' : ''), {
+      type: 'button', 'aria-expanded': ouvert ? 'true' : 'false', 'data-sans-cycle': '1',
+      title: ouvert ? 'Réduire la liste' : 'Voir ce que vous avez à faire aujourd\'hui',
+      onclick: function () { AMX.memo.ecrire('accueil_afaire_ouvert', !ouvert); self.rendre(); }
+    }, [h('span.ic', { html: ICO_AFAIRE }), h('span', { text: 'À faire' }), h('span.nb', { text: aFaireN ? String(aFaireN) : (r.attente.length ? '…' : '✓') })]);
+    this.el.appendChild(h('div.acc2-tete.avec-btn', [
+      h('div', [
+        h('h1', { text: salutation() + (prenom() ? ', ' + prenom() : '') }),
+        h('p', { text: [ou, dateLongue(), roleTexte()].filter(Boolean).join(' · ') })
+      ]),
+      h('div.acc2-btns', [btnAF, h('button.acc2-btn', { type: 'button', title: 'Choisir ce qui s\'affiche sur votre accueil', onclick: function () { self.personnaliser(); } }, [h('span.ic', { html: ICO_PERSO }), h('span', { text: 'Personnaliser' })])])
+    ]));
     var liste = h('div.acc2-liste', { role: 'list' });
     r.items.forEach(function (it) {
       liste.appendChild(h('a.acc2-item.' + it.ton, { href: it.href, role: 'listitem', onclick: it.clic ? function (e) { e.preventDefault(); it.clic(); } : null }, [
@@ -686,8 +698,9 @@
        le tableau de bord en haut, « À faire » pleine largeur ; Raccourcis, En bref, Nouveauté et la carte Imports sont retirés
        (les imports deviennent une tuile verte ou rouge ; le reste est dans le menu et la recherche du haut). */
     void carteRac; void carteBref; void carteNouv;
+    if (ouvert) this.el.appendChild(h('div.acc2-plein.haut', [carteAFaire]));
+    var pages = rangeePages(); if (pages) this.el.appendChild(pages);
     this.el.appendChild(this.tableauDeBord(cie));
-    this.el.appendChild(h('div.acc2-plein', [carteAFaire]));
   };
 
   /* ------------------ 23 déc. (S8924A275D0) : « Vos pages » — les pages que la personne ouvre le plus ------------------
@@ -806,23 +819,24 @@
   };
   function pctTxt(x, dec) { if (x === null || x === undefined || isNaN(x)) return '—'; var f = Math.pow(10, dec || 0); return (Math.round(x * f) / f).toLocaleString('fr-CA') + ' %'; }
   Accueil.prototype.chargerTdb = function (cie) {
+    var aff = this.affiche || {};   /* v709 : seulement ce que la personne a sur son accueil */
     var self = this, sur = function () { self.sur(); }, m = moisTdb();
-    if (voit('ventes') && AMX.ventes && AMX.ventes.charger) ciesTdb().forEach(function (c) {   /* 14 déc. (v609) : les 5 concessions, toujours */
+    if (aff.ventes_ && voit('ventes') && AMX.ventes && AMX.ventes.charger) ciesTdb().forEach(function (c) {   /* 14 déc. (v609) : les 5 concessions, toujours */
       var cv = c + '|' + m, gv = TDB.ventes[cv];
       if (!gv || Date.now() - gv.quand > 120000) vol('v' + cv, function () { return AMX.ventes.charger(c, m).then(function (d) { TDB.ventes[cv] = { rep: d, quand: Date.now() }; sur(); }); });
     });
-    if ((voit('evalListe') || (AMX.voitEvaluations && AMX.voitEvaluations())) && Date.now() - TDB.evalsQuand > 180000) vol('ev', function () {
+    if ((aff.lookbook || aff.openlane) && (voit('evalListe') || (AMX.voitEvaluations && AMX.voitEvaluations())) && Date.now() - TDB.evalsQuand > 180000) vol('ev', function () {
       return AMX.get({ evaluations: 1 }, { copie: 'evaluations', secours: false, discret: true }).then(function (d) { if (d && d.ok) { TDB.evals = d.evaluations || []; TDB.evalsQuand = Date.now(); sur(); } });
     });
     /* 15 déc. (SA94AFA82B3, « système gelé ») : OpenLane et les avis se relançaient à CHAQUE rendu ; déjà en mémoire, ils répondaient
        tout de suite → nouveau rendu 60 ms plus tard → nouvelle relance… La page se redessinait sans fin et les clics sur « À faire »
        se perdaient (le lien était remplacé entre l'appui et le relâchement). Maintenant : au plus une lecture aux 10 min (2 min pour les avis). */
-    if (voit('evalOpenlane') && AMX.openlane && AMX.openlane.charger && Date.now() - (TDB.olQuand || 0) > 600000) vol('ol', function () { TDB.olQuand = Date.now(); return AMX.openlane.charger().then(sur); });
-    if (voit('board') && Date.now() - TDB.trxQuand > 600000) vol('trx', function () {
+    if (aff.openlane && voit('evalOpenlane') && AMX.openlane && AMX.openlane.charger && Date.now() - (TDB.olQuand || 0) > 600000) vol('ol', function () { TDB.olQuand = Date.now(); return AMX.openlane.charger().then(sur); });
+    if (aff.closing && voit('board') && Date.now() - TDB.trxQuand > 600000) vol('trx', function () {
       return AMX.get({ tractionKpi: 1 }, { secours: false, discret: true, delai: 60000 }).then(function (d) { TDB.trx = (d && d.tractionKpi) ? (d.kpi || {}) : {}; TDB.trxQuand = Date.now(); sur(); });
     });
-    if (voit('avis') && AMX.avis && AMX.avis.charger && Date.now() - (TDB.avisQuand || 0) > 120000) vol('avis', function () { TDB.avisQuand = Date.now(); return AMX.avis.charger().then(sur); });
-    if (voit('csi') && Date.now() - TDB.csiQuand > 600000) vol('csi', function () {
+    if (aff.avis && voit('avis') && AMX.avis && AMX.avis.charger && Date.now() - (TDB.avisQuand || 0) > 120000) vol('avis', function () { TDB.avisQuand = Date.now(); return AMX.avis.charger().then(sur); });
+    if (aff.csi && voit('csi') && Date.now() - TDB.csiQuand > 600000) vol('csi', function () {
       return AMX.get({ csi: 1 }, { copie: 'csi', secours: false, discret: true }).then(function (d) { if (d && d.ok !== false && !d.refuse) { TDB.csi = d; TDB.csiQuand = Date.now(); sur(); } });
     });
     if (voitImports() && !importsCache.promesse && Date.now() - importsCache.quand > 120000) chargerImports().then(sur, sur);
@@ -838,12 +852,12 @@
         return le >= dep && (!cie || cieEval(r) === cie) && (r.statut !== 'auto' || (r.suivi && r.suivi.client));
       }) : null;
       var nRep = evs ? evs.filter(function (r) { return r.suivi && REPRIS_TDB[r.suivi.statut]; }).length : 0;
-      out.push({ titre: 'Look to book', valeur: evs ? (evs.length ? pctTxt(nRep / evs.length * 100) : '—') : null, sous: evs ? nRep + ' reprise' + (nRep > 1 ? 's' : '') + ' sur ' + evs.length + ' évaluations (30 j)' : 'évaluations des 30 derniers jours', lien: AMX.lien('evalListe', '') });
+      out.push({ cle: 'lookbook', titre: 'Look to book', valeur: evs ? (evs.length ? pctTxt(nRep / evs.length * 100) : '—') : null, sous: evs ? nRep + ' reprise' + (nRep > 1 ? 's' : '') + ' sur ' + evs.length + ' évaluations (30 j)' : 'évaluations des 30 derniers jours', lien: AMX.lien('evalListe', '') });
       if (voit('evalOpenlane') && AMX.evalOpenlane && AMX.evalOpenlane.calcul) {
         var pcts = [];
         if (evs && AMX.openlane && AMX.openlane.enCache && AMX.openlane.enCache()) evs.forEach(function (r) { try { var x = AMX.evalOpenlane.calcul(r, 'interne'); if (x && x.pct !== null && isFinite(x.pct)) pcts.push(x.pct); } catch (e) {} });
         var moy = pcts.length ? pcts.reduce(function (a, b) { return a + b; }, 0) / pcts.length : null;
-        out.push({ titre: 'Évaluations vs OpenLane', valeur: evs && AMX.openlane.enCache && AMX.openlane.enCache() ? (moy === null ? '—' : (moy > 0 ? '+' : '') + pctTxt(moy, 1)) : null,
+        out.push({ cle: 'openlane', titre: 'Évaluations vs OpenLane', valeur: evs && AMX.openlane.enCache && AMX.openlane.enCache() ? (moy === null ? '—' : (moy > 0 ? '+' : '') + pctTxt(moy, 1)) : null,
           sous: pcts.length ? (moy > 0 ? 'au-dessus' : 'sous') + ' d\'OpenLane · ' + pcts.length + ' comparées (30 j)' : 'aucune comparaison (30 j)', ton: moy === null ? '' : (moy > 5 ? 'rouge' : (moy < -5 ? 'vert' : '')), lien: AMX.lien('evalOpenlane', '') });
       }
     }
@@ -851,43 +865,269 @@
     if (voit('board')) {
       var k = TDB.trx, ret = 0, vend = 0;
       if (k) Object.keys(k).forEach(function (c) { if (!cie || c === cie) { ret += Number(k[c].retenus) || 0; vend += Number(k[c].vendus) || 0; } });
-      out.push({ titre: 'Closing Traction', valeur: k ? (ret ? pctTxt(vend / ret * 100) : '—') : null, sous: k ? vend + ' vendus sur ' + ret + ' leads (30 j)' : 'leads des 30 derniers jours', lien: AMX.lien('board', '') });
+      out.push({ cle: 'closing', titre: 'Closing Traction', valeur: k ? (ret ? pctTxt(vend / ret * 100) : '—') : null, sous: k ? vend + ' vendus sur ' + ret + ' leads (30 j)' : 'leads des 30 derniers jours', lien: AMX.lien('board', '') });
     }
     /* Avis Google des 7 derniers jours (moyenne des étoiles) */
     if (voit('avis') && AMX.avis) {
       var da = AMX.avis.enCache ? AMX.avis.enCache() : null, d7 = ilYaJours(7);
       var av = da ? (da.avis || []).filter(function (a) { return a.enLigne !== false && a.etoiles > 0 && String(a.creeLe || '').slice(0, 10) >= d7 && (!cie || cieAvis(a) === cie); }) : null;
       var moyA = av && av.length ? av.reduce(function (t, a) { return t + Number(a.etoiles); }, 0) / av.length : null;
-      out.push({ titre: 'Avis Google (7 j)', valeur: av ? (moyA === null ? '—' : moyA.toLocaleString('fr-CA', { maximumFractionDigits: 1 }) + ' ★') : null, sous: av ? av.length + ' avis cette semaine' : 'moyenne des 7 derniers jours', ton: moyA === null ? '' : (moyA < 4.5 ? 'ambre' : 'vert'), lien: AMX.lien('avis', 'apercu') });
+      out.push({ cle: 'avis', titre: 'Avis Google (7 j)', valeur: av ? (moyA === null ? '—' : moyA.toLocaleString('fr-CA', { maximumFractionDigits: 1 }) + ' ★') : null, sous: av ? av.length + ' avis cette semaine' : 'moyenne des 7 derniers jours', ton: moyA === null ? '' : (moyA < 4.5 ? 'ambre' : 'vert'), lien: AMX.lien('avis', 'apercu') });
     }
     /* CSI des 7 derniers jours (NPS des sondages reçus : % 9-10 moins % 0-6) */
     if (voit('csi')) {
       var dc = TDB.csi, d7c = ilYaJours(7);
       var so = dc ? (dc.sondages || []).filter(function (x) { var n = Number(x.nps); return x.nps !== null && x.nps !== '' && !isNaN(n) && n >= 0 && n <= 10 && String(x.completeLe || '').slice(0, 10) >= d7c && (!cie || x.compagnie === cie); }) : null;
       var nps = so && so.length ? Math.round((so.filter(function (x) { return Number(x.nps) >= 9; }).length - so.filter(function (x) { return Number(x.nps) <= 6; }).length) / so.length * 100) : null;
-      out.push({ titre: 'CSI (7 j)', valeur: so ? (nps === null ? '—' : 'NPS ' + nps) : null, sous: so ? so.length + ' sondage' + (so.length > 1 ? 's' : '') + ' cette semaine' : 'sondages des 7 derniers jours', ton: nps === null ? '' : (nps < 70 ? 'ambre' : 'vert'), lien: AMX.lien('csi', '') });
+      out.push({ cle: 'csi', titre: 'CSI (7 j)', valeur: so ? (nps === null ? '—' : 'NPS ' + nps) : null, sous: so ? so.length + ' sondage' + (so.length > 1 ? 's' : '') + ' cette semaine' : 'sondages des 7 derniers jours', ton: nps === null ? '' : (nps < 70 ? 'ambre' : 'vert'), lien: AMX.lien('csi', '') });
     }
     /* Imports à faire : vert = tout est fait, rouge = au moins un à faire */
     if (voitImports()) {
       var li = importsCache.d ? lignesImports(cie) : null, nR = li ? nRougesImports(li) : 0;
-      out.push({ titre: 'Imports', valeur: li ? (nR ? nR + ' à faire' : 'À jour') : null, sous: li ? (nR ? 'cliquez pour les faire' : 'tous les imports sont faits') : 'lecture de l\'état…', ton: li ? (nR ? 'rouge' : 'vert') : '', fort: true, lien: AMX.lien('outils', 'imports') });
+      out.push({ cle: 'imports', titre: 'Imports', valeur: li ? (nR ? nR + ' à faire' : 'À jour') : null, sous: li ? (nR ? 'cliquez pour les faire' : 'tous les imports sont faits') : 'lecture de l\'état…', ton: li ? (nR ? 'rouge' : 'vert') : '', fort: true, lien: AMX.lien('outils', 'imports') });
     }
     return out;
   };
+  /* ===== v709 (24 déc.) : chaque métier a son accueil, chaque personne choisit ses indicateurs ===== */
+  var ICO_AFAIRE = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5H6a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V6a1 1 0 0 0-1-1h-3"/><path d="M9 3h6v4H9z"/><path d="m9 14 2 2 4-4"/></svg>';
+  var ICO_PERSO = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>';
+  var KPI_MAX = 12;
+
+  function leRole() { return String((AMX.session && (AMX.session.role || (AMX.session.perms || {}).role)) || 'utilisateur'); }
+  function siVentes() { return !!(voit('ventes') && AMX.ventes && AMX.ventes.charger); }
+  function siMontants() { var x = leRole(); return siVentes() && x !== 'vendeur' && x !== 'bdc' && !(AMX.voitCouts && !AMX.voitCouts()); }
+  function siEvals() { return !!(voit('evalListe') || (AMX.voitEvaluations && AMX.voitEvaluations())); }
+  function siDemEval() { return !!(AMX.evalDemandes && (voit('demandesEval') || voit('evalPortail'))); }
+  function siPage(src, id) { return function () { return !!(voit(src) && (!id || ongletVoit(src, id))); }; }
+  function lienDemEval() { return AMX.representantEval && AMX.representantEval() ? AMX.lien('evalPortail', '') : AMX.lien('demandesEval', ''); }
+  function s1(n) { return n > 1 ? 's' : ''; }
+  function moy$(p, cle) { return p && p[cle] !== null && p[cle] !== undefined && !isNaN(p[cle]) ? AMX.fmtArgent(p[cle], 0) : '—'; }
+  function raccourciRh(cle, titre, src, sous) {
+    return { cle: cle, groupe: 'Ressources humaines', titre: titre, aide: sous, si: siPage(src), fait: function () { return { valeur: 'Ouvrir', sous: sous, lien: AMX.lien(src, '') }; } };
+  }
+
+  /* Un indicateur = une fiche ici. si() : la personne a-t-elle la page ? fait(cie, x) : la tuile. x = chiffres des ventes du mois. */
+  var KPI = [
+    { cle: 'ventes', groupe: 'Ventes', titre: 'Ventes du mois', aide: 'Neuf, occasion et wholesale, avec les barres par concession', si: siVentes, v: 1 },
+    { cle: 'tableauVentes', groupe: 'Ventes', titre: 'Tableau des ventes par concession', aide: 'Le tableau complet, au bas de l\'accueil', si: siVentes, v: 1 },
+    { cle: 'mesVentes', groupe: 'Ventes', titre: 'Mes ventes du mois', aide: 'Seulement les vôtres', si: function () { return siVentes() && leRole() === 'vendeur'; }, v: 1, fait: function (cie, x) {
+      var m = mesVentes(); return { valeur: m ? fmtN(m.v) : null, sous: m ? 'vendues ce mois-ci' : '', fort: true, lien: AMX.lien('ventes', 'liste') };
+    } },
+    { cle: 'mesLivraisons', groupe: 'Ventes', titre: 'Mes livraisons du mois', aide: 'Seulement les vôtres', si: function () { return siVentes() && leRole() === 'vendeur'; }, v: 1, fait: function () {
+      var m = mesVentes(); return { valeur: m ? fmtN(m.l) : null, sous: m ? 'livrées ce mois-ci' : '', lien: AMX.lien('ventes', 'liste') };
+    } },
+    { cle: 'livraisons', groupe: 'Ventes', titre: 'Livraisons du mois', aide: 'Neuf et occasion livrés', si: siVentes, v: 1, fait: function (cie, x) {
+      return { valeur: x ? fmtN(x.neuf.livrees + x.usage.livrees) : null, sous: x ? fmtN(x.neuf.livrees) + ' neuf · ' + fmtN(x.usage.livrees) + ' occasion' : '', lien: AMX.lien('ventes', 'liste') };
+    } },
+    { cle: 'rdr', groupe: 'Ventes', titre: 'RDR du mois', aide: 'Ventes déclarées au manufacturier', si: siVentes, v: 1, fait: function (cie, x) {
+      return { valeur: x ? (x.rdr === null ? '—' : fmtN(x.rdr)) : null, sous: 'déclarées au manufacturier', lien: AMX.lien('ventes', 'liste') };
+    } },
+    { cle: 'wholesale', groupe: 'Ventes', titre: 'Wholesale du mois', aide: 'Vendues au gros', si: siVentes, v: 1, fait: function (cie, x) {
+      return { valeur: x ? fmtN(x.wholesale.vendues) : null, sous: 'vendues au gros ce mois-ci', lien: AMX.lien('ventes', 'liste') };
+    } },
+    { cle: 'profitAuto', groupe: 'Ventes', titre: 'Profit moyen par auto', aide: 'Estimé des ventes du mois', si: siMontants, v: 1, fait: function (cie, x) {
+      return { valeur: x ? '' : null, double: x ? [{ l: 'Neuf', v: moy$(x.neuf.pv, 'moyen') }, { l: 'Occasion', v: moy$(x.usage.pv, 'moyen') }] : null, lien: AMX.lien('ventes', 'liste') };
+    } },
+    { cle: 'fiMoyen', groupe: 'Ventes', titre: 'F&I moyen par auto', aide: 'Estimé des ventes du mois', si: siMontants, v: 1, fait: function (cie, x) {
+      return { valeur: x ? '' : null, double: x ? [{ l: 'Neuf', v: moy$(x.neuf.pv, 'fi') }, { l: 'Occasion', v: moy$(x.usage.pv, 'fi') }] : null, lien: AMX.lien('ventes', 'liste') };
+    } },
+    { cle: 'fiAInscrire', groupe: 'Ventes', titre: 'F&I à inscrire', aide: 'Ventes du mois sans profit F&I', si: siMontants, v: 1, fait: function (cie) {
+      var reps = repsVentes(cie); if (!reps) return { valeur: null, lien: AMX.lien('ventes', 'liste') };
+      var n = 0; reps.forEach(function (d) { (d.ventes || []).forEach(function (v) { if (v.fiAInscrire && v.statut !== 'annulee') n++; }); });
+      return { valeur: fmtN(n), sous: n ? 'vente' + s1(n) + ' du mois' : 'tout est inscrit', ton: n ? 'ambre' : 'vert', lien: AMX.lien('ventes', 'liste') };
+    } },
+    { cle: 'closing', groupe: 'Ventes', titre: 'Closing Traction', aide: 'Leads vendus sur leads reçus, 30 jours', si: siPage('board') },
+    { cle: 'evalAVous', groupe: 'Évaluations', titre: 'Évaluations à vous', aide: 'Celles qui attendent votre geste', si: siDemEval, fait: function (cie) {
+      var c = AMX.evalDemandes.enCache && AMX.evalDemandes.enCache(), l = AMX.evalDemandes.aVous ? AMX.evalDemandes.aVous(cie) : [];
+      var n = Array.isArray(l) ? l.length : Number(l) || 0;
+      return { valeur: c || n ? fmtN(n) : null, sous: n ? 'en attente de votre geste' : 'rien ne vous attend', ton: n ? 'ambre' : (c ? 'vert' : ''), fort: true, lien: lienDemEval() };
+    } },
+    { cle: 'lookbook', groupe: 'Évaluations', titre: 'Look to book', aide: 'Reprises sur évaluations, 30 jours', si: siEvals },
+    { cle: 'openlane', groupe: 'Évaluations', titre: 'Évaluations vs OpenLane', aide: 'Écart moyen avec les encans', si: function () { return siEvals() && !!voit('evalOpenlane'); } },
+    { cle: 'stock', groupe: 'Inventaire', titre: 'Occasions en inventaire', aide: 'Véhicules actifs des registres', si: siPage('inventaire'), fait: function (cie) {
+      var l = AMX.inventaire.valeurRegistres(cie) || [], charge = l.some(function (g) { return g.charge; }), n = l.reduce(function (a, g) { return a + (Number(g.n) || 0); }, 0);
+      return { valeur: charge ? fmtN(n) : null, sous: l.map(function (g) { return fmtN(g.n) + ' ' + g.titre; }).join(' · '), lien: AMX.lien('inventaire', 'us') };
+    } },
+    { cle: 'valeurStock', groupe: 'Inventaire', titre: 'Valeur des occasions', aide: 'Au coût, tous les registres', si: function () { return !!voit('inventaire') && !(AMX.voitCouts && !AMX.voitCouts()); }, fait: function (cie) {
+      var l = AMX.inventaire.valeurRegistres(cie) || [], charge = l.some(function (g) { return g.charge; }), n = l.reduce(function (a, g) { return a + (Number(g.total) || 0); }, 0);
+      return { valeur: charge ? AMX.fmtArgent(n, 0) : null, sous: 'au coût', lien: AMX.lien('inventaire', 'us') };
+    } },
+    { cle: 'registres', groupe: 'Inventaire', titre: 'Registres en retard', aide: 'Immatriculations pas reçues', si: function () { return !!(voit('inventaire') && AMX.inventaire.alertes); }, fait: function (cie) {
+      var l = AMX.inventaire.alertes(cie) || [], charge = l.some(function (g) { return g.charge; }), n = l.reduce(function (a, g) { return a + (Number(g.retard) || 0); }, 0);
+      var pire = l.slice().sort(function (a, b) { return (b.retard || 0) - (a.retard || 0); })[0];
+      return { valeur: charge ? fmtN(n) : null, sous: 'pas reçus après 10 jours', ton: charge ? (n ? 'ambre' : 'vert') : '', lien: pire && n ? AMX.inventaire.lien(pire.id, { alerte: 'retard' }) : AMX.lien('inventaire', 'us') };
+    } },
+    { cle: 'rdrAFaire', groupe: 'Inventaire', titre: 'RDR BMW à compléter', aide: 'Lus au portail du manufacturier', si: function () { return !!(voit('neufs') || voit('inventaire')) && !!(AMX.neufs && AMX.neufs.aFaireConstructeur); }, fait: function (cie) {
+      var l = (AMX.neufs.aFaireConstructeur() || []).filter(function (g) { return !cie || g.compagnie === cie; }), n = l.reduce(function (a, g) { return a + (Number(g.ligne && g.ligne.n) || 0); }, 0);
+      return { valeur: fmtN(n), sous: n ? 'au portail du manufacturier' : 'rien à compléter', ton: n ? 'ambre' : '', lien: AMX.lien('inventaire', 'neufs', { onglet: 'ventes' }) };
+    } },
+    { cle: 'service', groupe: 'Service', titre: 'Véhicules au service', aide: 'En préparation pour la vente', si: siPage('service'), fait: function () {
+      var c = AMX.compagnieChoisie('service'), l = AMX.service.enCache && AMX.service.enCache();
+      if (!l) return { valeur: null, lien: AMX.lien('service', 'encours') };
+      l = l.filter(function (v) { return v.statut === 'encours' && deCie(v.compagnie, c); });
+      var d = l.filter(function (v) { return v.etapeCourante === 'verification' || v.etapeCourante === 'autorisation'; }).length;
+      return { valeur: fmtN(l.length), sous: d ? d + ' à la direction' : 'en préparation', lien: AMX.lien('service', 'encours') };
+    } },
+    { cle: 'demandesTravaux', groupe: 'Service', titre: 'Demandes de travaux', aide: 'En attente d\'une réponse du service', si: siPage('service'), fait: function () {
+      var c = AMX.compagnieChoisie('service'), l = AMX.demandes && AMX.demandes.enCache && AMX.demandes.enCache();
+      if (!l) return { valeur: null, lien: AMX.lien('service', 'encours') };
+      var n = l.filter(function (d) { return d.etat === 'envoyee' && deCie(d.compagnie, c); }).length;
+      return { valeur: fmtN(n), sous: n ? 'en attente d\'un bon de travail' : 'rien en attente', ton: n ? 'ambre' : 'vert', lien: AMX.lien('service', 'encours') };
+    } },
+    { cle: 'rdv', groupe: 'Service', titre: 'Rendez-vous aujourd\'hui', aide: 'Au carnet du service', si: function () { return !!(AMX.rdv && AMX.rdv.compteur) && siPage('service', 'rendezvous')(); }, fait: function () {
+      return { valeur: AMX.rdv.enCache && !AMX.rdv.enCache() ? null : fmtN(Number(AMX.rdv.compteur()) || 0), sous: 'au carnet', lien: AMX.lien('service', 'rendezvous') };
+    } },
+    { cle: 'textos', groupe: 'Service', titre: 'Textos sans réponse', aide: 'Clients qui attendent', si: function () { return !!(AMX.texto && AMX.texto.sansReponse) && siPage('service', 'texto')(); }, fait: function () {
+      var c = AMX.compagnieChoisie('service'), l = AMX.texto.sansReponse() || [];
+      var n = l.filter(function (x) { return deCie(x.compagnie, c); }).length;
+      return { valeur: AMX.texto.enCache && !AMX.texto.enCache() ? null : fmtN(n), sous: n ? 'client' + s1(n) + ' en attente' : 'tout est répondu', ton: n ? 'rouge' : '', lien: AMX.lien('service', 'texto') };
+    } },
+    { cle: 'avis', groupe: 'Clients', titre: 'Avis Google (7 j)', aide: 'Moyenne de la semaine', si: siPage('avis') },
+    { cle: 'csi', groupe: 'Clients', titre: 'CSI (7 j)', aide: 'Satisfaction des clients', si: siPage('csi') },
+    { cle: 'imports', groupe: 'Système', titre: 'Imports', aide: 'Ce qui reste à importer', si: voitImports },
+    raccourciRh('embauches', 'Embauches', 'embauches', 'Commencer ou suivre une embauche'),
+    raccourciRh('departs', 'Départs', 'departs', 'Commencer ou suivre un départ'),
+    raccourciRh('employes', 'Dossiers des employés', 'employes', 'Ouvrir un dossier'),
+    raccourciRh('documents', 'Documents à signer', 'rh', 'Envoyer et suivre')
+  ];
+  function kpiDe(cle) { return KPI.filter(function (k) { return k.cle === cle; })[0] || null; }
+  function kpiVisible(k) { try { return !!k.si(); } catch (e) { return false; } }
+
+  /* L'accueil de départ de chaque métier (la personne peut tout changer) */
+  var ACCUEILS = {
+    proprietaire: ['ventes', 'lookbook', 'openlane', 'closing', 'avis', 'csi', 'imports', 'tableauVentes'],
+    admin: ['ventes', 'rdr', 'profitAuto', 'fiMoyen', 'lookbook', 'avis', 'csi', 'imports', 'tableauVentes'],
+    direction_ventes: ['ventes', 'livraisons', 'evalAVous', 'closing', 'lookbook', 'stock', 'profitAuto'],
+    gestionnaire: ['ventes', 'livraisons', 'profitAuto', 'evalAVous', 'stock', 'closing'],
+    directeur_commercial: ['ventes', 'fiMoyen', 'fiAInscrire', 'livraisons', 'profitAuto', 'rdr'],
+    vendeur: ['mesVentes', 'mesLivraisons', 'evalAVous', 'closing', 'avis', 'ventes'],
+    bdc: ['closing', 'rdv', 'evalAVous', 'textos', 'avis', 'ventes'],
+    direction_service: ['service', 'demandesTravaux', 'rdv', 'textos', 'csi', 'avis'],
+    service: ['service', 'demandesTravaux', 'rdv', 'textos'],
+    marketing: ['avis', 'csi', 'closing', 'stock', 'ventes'],
+    evaluateur: ['evalAVous', 'lookbook', 'openlane', 'stock', 'registres'],
+    rh: ['embauches', 'departs', 'employes', 'documents'],
+    utilisateur: ['stock', 'service', 'ventes', 'avis']
+  };
+  function cleChoix() { return 'accueil_kpi|' + String((AMX.session && AMX.session.courriel) || '').toLowerCase(); }
+  function kpiDepart(role) { return (ACCUEILS[role] || ACCUEILS.utilisateur).filter(function (c) { var k = kpiDe(c); return k && kpiVisible(k); }); }
+  function kpiChoisis() {
+    var l = AMX.memo.lire(cleChoix(), null);
+    if (!Array.isArray(l)) return kpiDepart(leRole());
+    return l.filter(function (c, i) { var k = kpiDe(c); return k && l.indexOf(c) === i && kpiVisible(k); });
+  }
+
+  /* Les réponses du Livre des ventes déjà lues ; null tant qu'il en manque une */
+  function repsVentes(cie) {
+    var m = moisTdb(), l = ciesVues(cie).map(function (c) { var g = TDB.ventes[c + '|' + m]; return g ? g.rep : null; });
+    return l.length && l.every(Boolean) ? l : null;
+  }
+  function mesVentes() {
+    var reps = repsVentes(''); if (!reps) return null;
+    var m = moisTdb(), auj = jourLocal(), v = 0, l = 0;
+    reps.forEach(function (d) {
+      if (!d.montantsMiens) return;   /* sans cette clé, on ne sait pas lesquelles sont les siennes */
+      (d.ventes || []).concat(d.venduesAutres || []).forEach(function (x) { if (!x.montantsMasques && x.statut !== 'annulee' && String(x.dateVente || '').slice(0, 7) === m) v++; });
+      (d.ventes || []).forEach(function (x) { var j = String(x.dateLivraison || '').slice(0, 10); if (!x.montantsMasques && x.statut !== 'annulee' && j.slice(0, 7) === m && j <= auj) l++; });
+    });
+    return { v: v, l: l };
+  }
+
+  function dessinerTuile(t) {
+    return h('a.acc-tdb-tuile' + (t.ton ? '.' + t.ton : '') + (t.fort ? '.fort' : ''), { href: t.lien }, [
+      h('span.t', { text: t.titre }),
+      t.double ? h('span.dbl', t.double.map(function (x) { return h('span.dbl-c', [h('span.dl', { text: x.l }), h('span.dv', { text: x.v }), x.s ? h('span.s', { text: x.s }) : null]); }))
+        : h('span.v' + (t.valeur === null ? '.attente' : ''), { text: t.valeur === null ? '…' : t.valeur }),
+      !t.double && t.sous ? h('span.s', { text: t.sous }) : null
+    ]);
+  }
   Accueil.prototype.tableauDeBord = function (cie) {
     injecterCssTdb();
+    var self = this, choix = kpiChoisis(), aff = this.affiche = {};
+    choix.forEach(function (c) { aff[c] = 1; if (kpiDe(c).v) aff.ventes_ = 1; });
     this.chargerTdb(cie);
-    var tuiles = this.tuilesTdb(cie);
-    var aVentes = voit('ventes') && AMX.ventes;   /* v610 (14 déc., option D) : grande tuile Ventes du mois à gauche, tableau détaillé dessous */
-    return h('section.acc-tdb', [h('div.acc-tdb-grille', (aVentes ? [this.tuileVentes(cie)] : []).concat(tuiles.map(function (t) {
-      return h('a.acc-tdb-tuile' + (t.ton ? '.' + t.ton : '') + (t.fort ? '.fort' : ''), { href: t.lien }, [
-        h('span.t', { text: t.titre }),
-        t.double ? h('span.dbl', t.double.map(function (x) { return h('span.dbl-c', [h('span.dl', { text: x.l }), h('span.dv', { text: x.v }), x.s ? h('span.s', { text: x.s }) : null]); }))
-          : h('span.v' + (t.valeur === null ? '.attente' : ''), { text: t.valeur === null ? '…' : t.valeur }),
-        !t.double && t.sous ? h('span.s', { text: t.sous }) : null
-      ]);
-    }))), aVentes ? this.tableauVentes(cie) : null]);
+    var lues = {}; this.tuilesTdb(cie).forEach(function (t) { lues[t.cle] = t; });
+    var reps = aff.ventes_ ? repsVentes(cie) : null, x = null;
+    if (reps) try { x = chiffresVentes(reps, moisTdb(), jourLocal()); } catch (e) {}
+    var tuiles = [];
+    choix.forEach(function (c) {
+      if (c === 'tableauVentes') return;
+      if (c === 'ventes') { tuiles.push(self.tuileVentes(cie)); return; }
+      var k = kpiDe(c), t = lues[c] || null;
+      if (!t && k.fait) try { t = k.fait(cie, x); } catch (e) { t = { valeur: '—' }; }
+      if (!t) return;
+      t.titre = t.titre || k.titre; t.lien = t.lien || AMX.lien('accueil', '');
+      tuiles.push(dessinerTuile(t));
+    });
+    if (!tuiles.length && !aff.tableauVentes) tuiles.push(h('button.acc2-ajout', { type: 'button', text: '+ Choisir des indicateurs', onclick: function () { self.personnaliser(); } }));
+    return h('section.acc-tdb', [h('div.acc-tdb-grille', tuiles), aff.tableauVentes ? this.tableauVentes(cie) : null]);
   };
+
+  /* La fenêtre « Personnaliser » : ce qui est affiché en haut (ordre, retirer), le reste dessous (ajouter) */
+  Accueil.prototype.personnaliser = function () {
+    injecterCssPerso();
+    var self = this, choix = kpiChoisis(), corps = h('div.perso');
+    function bouger(i, d) { var c = choix.splice(i, 1)[0]; choix.splice(i + d, 0, c); dessiner(); }
+    function dessiner() {
+      AMX.vider(corps);
+      var roles = Object.keys(ACCUEILS), sel = h('select.saisie', { 'aria-label': 'Partir de l\'accueil d\'un métier' }, [h('option', { value: '', text: 'Partir de l\'accueil d\'un métier…' })].concat(roles.map(function (x) {
+        return h('option', { value: x, text: (ROLES[x] || x) + (x === leRole() ? ' (le vôtre)' : '') });
+      })));
+      sel.onchange = function () { if (sel.value) { choix = kpiDepart(sel.value); dessiner(); } };
+      corps.appendChild(sel);
+      corps.appendChild(h('h3', { text: 'Sur votre accueil (' + choix.length + ' sur ' + KPI_MAX + ')' }));
+      corps.appendChild(choix.length ? h('div.perso-l', choix.map(function (c, i) {
+        var k = kpiDe(c);
+        return h('div.perso-r', [
+          h('span.nm', { text: k.titre }),
+          h('button.pb', { type: 'button', text: '↑', title: 'Monter', 'aria-label': 'Monter ' + k.titre, disabled: i === 0 ? 'disabled' : null, onclick: function () { bouger(i, -1); } }),
+          h('button.pb', { type: 'button', text: '↓', title: 'Descendre', 'aria-label': 'Descendre ' + k.titre, disabled: i === choix.length - 1 ? 'disabled' : null, onclick: function () { bouger(i, 1); } }),
+          h('button.pb.x', { type: 'button', text: '×', title: 'Retirer', 'aria-label': 'Retirer ' + k.titre, onclick: function () { choix.splice(i, 1); dessiner(); } })
+        ]);
+      })) : h('p.doux', { text: 'Rien pour l\'instant : ajoutez un indicateur plus bas.' }));
+      var reste = KPI.filter(function (k) { return choix.indexOf(k.cle) < 0 && kpiVisible(k); }), groupes = [];
+      reste.forEach(function (k) { if (groupes.indexOf(k.groupe) < 0) groupes.push(k.groupe); });
+      if (reste.length) corps.appendChild(h('h3', { text: 'Ajouter' }));
+      groupes.forEach(function (g) {
+        corps.appendChild(h('div.perso-g', { text: g }));
+        corps.appendChild(h('div.perso-l', reste.filter(function (k) { return k.groupe === g; }).map(function (k) {
+          return h('div.perso-r', [h('span.nm', [h('span', { text: k.titre }), h('small', { text: k.aide })]),
+            h('button.pb.plus', { type: 'button', text: '+ Ajouter', 'aria-label': 'Ajouter ' + k.titre, onclick: function () {
+              if (choix.length >= KPI_MAX) { AMX.toast('Maximum ' + KPI_MAX + ' : retirez-en un d\'abord.', 'attention'); return; }
+              choix.push(k.cle); dessiner();
+            } })]);
+        })));
+      });
+    }
+    dessiner();
+    AMX.modale({ titre: 'Votre accueil', corps: corps, classe: 'perso-voile', boutons: [
+      { texte: 'Accueil de mon métier', classe: 'fantome', action: function (fermer) { AMX.memo.ecrire(cleChoix(), null); fermer(); self.rendre(); } },
+      { texte: 'Enregistrer', classe: 'primaire', action: function (fermer) { AMX.memo.ecrire(cleChoix(), choix.slice()); fermer(); self.rendre(); } }
+    ] });
+  };
+  function injecterCssPerso() {
+    if (document.getElementById('css-accueil-perso')) return;
+    var s = document.createElement('style'); s.id = 'css-accueil-perso';
+    s.textContent = [
+      '.acc2-tete.avec-btn { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px 20px; flex-wrap: wrap; }',
+      '.acc2-btns { display: flex; gap: 10px; flex-wrap: wrap; }',
+      '.acc2-btn { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 16px; border: 1px solid var(--ligne); border-radius: 14px; background: var(--carte); color: var(--encre); font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; }',
+      '.acc2-btn:hover { border-color: var(--vert); } .acc2-btn .ic { display: inline-flex; }',
+      '.acc2-btn .nb { min-width: 26px; padding: 2px 8px; border-radius: 13px; background: #E8ECF1; text-align: center; font-size: 14px; font-weight: 700; }',
+      '.acc2-btn.presse .nb { background: #C62828; color: #fff; } .acc2-btn.ouvert { border-color: var(--vert); background: var(--vert-clair); }',
+      '.acc2-plein.haut { margin: 0 0 16px; }',
+      '.acc2-ajout { min-height: 140px; border: 2px dashed var(--ligne); border-radius: 20px; background: none; font: inherit; font-size: 16px; font-weight: 600; color: var(--vert-fonce); cursor: pointer; }',
+      '.perso h3 { margin: 18px 0 8px; font-size: 16px; } .perso select { width: 100%; min-height: 44px; font-size: 15px; }',
+      '.perso-g { margin: 12px 0 4px; font-size: 13px; font-weight: 700; color: var(--encre-3); }',
+      '.perso-l { border: 1px solid var(--ligne); border-radius: 12px; overflow: hidden; }',
+      '.perso-r { display: flex; align-items: center; gap: 8px; min-height: 50px; padding: 6px 8px 6px 14px; border-top: 1px solid var(--ligne); } .perso-r:first-child { border-top: 0; }',
+      '.perso-r .nm { flex: 1; min-width: 0; font-size: 15px; font-weight: 600; } .perso-r small { display: block; font-size: 13px; font-weight: 400; color: var(--encre-3); }',
+      '.pb { min-width: 38px; min-height: 38px; border: 1px solid var(--ligne); border-radius: 10px; background: var(--carte); color: var(--encre); font: inherit; font-size: 16px; cursor: pointer; } .pb:disabled { opacity: .3; cursor: default; }',
+      '.pb.x { color: #C62828; } .pb.plus { padding: 0 12px; font-size: 14px; font-weight: 600; color: var(--vert-fonce); white-space: nowrap; }',
+      '@media (max-width: 640px) { .acc2-btns { width: 100%; } .acc2-btn { flex: 1; justify-content: center; padding: 0 10px; } }'
+    ].join('\n');
+    document.head.appendChild(s);
+  }
   /* 14 déc. (v611, Maxime : « les tableaux doivent suivre la concession ») : une concession choisie en haut → seulement elle. */
   function ciesVues(cie) { var l = ciesTdb(); return cie && l.indexOf(cie) >= 0 ? [cie] : l; }
   Accueil.prototype.tuileVentes = function (cie) {

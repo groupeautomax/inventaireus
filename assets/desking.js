@@ -469,7 +469,7 @@
     '.dk-colonne { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; } .dk-colonne.dk-large { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); margin: 0; } .dk-carte { background: var(--carte); border: 1px solid var(--ligne); border-radius: 8px; padding: 10px 12px; overflow-wrap: anywhere; } .dk-carte.relance { border-color: var(--ambre-bord); background: var(--ambre-bg); } .dk-carte .dk-lien { font-size: 14.5px; font-weight: 600; text-align: left; } .dk-carte p { margin: 2px 0 0; font-size: 13px; } .dk-carte small { display: block; color: var(--encre-3); font-size: 12.5px; margin-top: 4px; } .dk-carte .dk-etat { display: block; margin-top: 4px; } .dk-etat.neutre { color: var(--encre-3); } .dk-carte .dk-gestes { margin-top: 8px; }',
     '@media (max-width: 1100px) { .dk-tableau { grid-template-columns: repeat(2, minmax(0, 1fr)); } } @media (max-width: 700px) { .dk-tableau, .dk-etapes { grid-template-columns: minmax(0, 1fr); } .dk-piste { grid-template-columns: minmax(0, 1fr); } .dk-piste li { border-top: 0; border-left: 5px solid var(--ligne-forte); padding: 4px 0 4px 10px; } .dk-filtres .dk-cherche, .dk-filtres .dk-ligne, .dk-filtres .dk-ligne .champ:not(.dk-cherche) { width: 100%; } }',
     '.dk-prive { border-left: 4px solid var(--encre-3); } .dk-profit { width: 100%; max-width: 560px; border-collapse: collapse; font-size: 14px; } .dk-profit td { padding: 6px 0; border-bottom: 1px solid var(--ligne); vertical-align: top; } .dk-profit td:last-child { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; padding-left: 16px; } .dk-profit small { display: block; color: var(--encre-3); font-size: 12.5px; } .dk-profit .dk-total td { font-weight: 700; font-size: 16px; }',
-    '.dk-client { padding: 24px 28px; } .dk-client > h2 { font-size: 24px; margin: 0 0 2px; } .dk-client p { font-size: 14.5px; } .dk-cartes { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin: 18px 0; } .dk-cartes > div { background: var(--vert-clair); border-radius: 10px; padding: 14px 16px; } .dk-cartes span, .dk-cartes small { display: block; color: var(--encre-3); font-size: 13.5px; } .dk-cartes b { display: block; font-size: 28px; line-height: 1.25; font-variant-numeric: tabular-nums; } .dk-tclient { overflow-x: auto; } .dk-tclient table { width: 100%; border-collapse: collapse; font-size: 14.5px; font-variant-numeric: tabular-nums; } .dk-tclient td, .dk-tclient th { padding: 8px 10px; text-align: right; border-bottom: 1px solid var(--ligne); } .dk-tclient td:first-child, .dk-tclient th:first-child { text-align: left; } .dk-tclient .g td { font-weight: 700; } .dk-client .dk-ligne .champ { width: auto; }',
+    '.dk-s-plus { grid-template-columns: minmax(0, 1fr); } .dk-s-plus > * { min-width: 0; } .dk-tclient { overflow-x: auto; } @media (max-width: 640px) { .dk-client .dk-entete { flex-wrap: wrap; } .dk-client .dk-entete img { max-width: 45%; object-fit: contain; } .dk-bloc.dk-client { padding: 14px 12px; } .dk-tclient th, .dk-tclient td { padding-left: 4px; padding-right: 4px; } } .dk-client { padding: 24px 28px; } .dk-client > h2 { font-size: 24px; margin: 0 0 2px; } .dk-client p { font-size: 14.5px; } .dk-cartes { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin: 18px 0; } .dk-cartes > div { background: var(--vert-clair); border-radius: 10px; padding: 14px 16px; } .dk-cartes span, .dk-cartes small { display: block; color: var(--encre-3); font-size: 13.5px; } .dk-cartes b { display: block; font-size: 28px; line-height: 1.25; font-variant-numeric: tabular-nums; } .dk-tclient { overflow-x: auto; } .dk-tclient table { width: 100%; border-collapse: collapse; font-size: 14.5px; font-variant-numeric: tabular-nums; } .dk-tclient td, .dk-tclient th { padding: 8px 10px; text-align: right; border-bottom: 1px solid var(--ligne); } .dk-tclient td:first-child, .dk-tclient th:first-child { text-align: left; } .dk-tclient .g td { font-weight: 700; } .dk-client .dk-ligne .champ { width: auto; }',
     '.dk-progs td { vertical-align: top; } .dk-progs tbody tr { cursor: default; } .dk-progs td:nth-child(3), .dk-progs th:nth-child(3), .dk-progs td:nth-child(4), .dk-progs th:nth-child(4) { text-align: left; } .dk-progs td:nth-child(4) { min-width: 170px; } .dk-progs label { display: block; margin-top: 4px; font-size: 13px; cursor: pointer; } .dk-progs .dk-etat { display: block; }',
     '.dk-chiffres { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px 18px; margin-bottom: 14px; } .dk-chiffres span { display: block; font-size: 12.5px; color: var(--encre-3); } .dk-chiffres b { font-size: 18px; font-variant-numeric: tabular-nums; } .dk-chiffres b.neg { color: var(--rouge); }',
     '.dk-ligne { display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-end; } .dk-ligne .champ { width: 170px; } .dk-stock { width: 100%; border-collapse: collapse; font-size: 13.5px; } .dk-stock th, .dk-stock td { padding: 8px 10px; border-bottom: 1px solid var(--ligne); text-align: right; font-variant-numeric: tabular-nums; } .dk-stock th:first-child, .dk-stock td:first-child { text-align: left; } .dk-stock tbody tr { cursor: pointer; } .dk-stock tbody tr:hover { background: var(--vert-clair); } .dk-stock small { color: var(--encre-3); display: block; } .dk-stock td.oui { background: var(--vert-clair); font-weight: 600; } .dk-lien { border: 0; background: none; padding: 0; color: var(--vert-fonce); font-weight: 600; text-align: left; }'
@@ -767,7 +767,7 @@
   };
   Vue.prototype.calculer = function () {
     if (this.detruit) return; var self = this, o = this.o, el = this.elCorps; A.vider(this.elOnglets);
-    var on = this.onglet; if (this.v ? /^(suivi|paiement|contrats)$/.test(on) : /^(negocier|programmes|client|offre|etat)$/.test(on)) this.onglet = on = this.v ? 'transaction' : 'suivi'; if ((on === 'client' || on === 'offre') && !this.finie()) this.onglet = on = 'transaction';
+    var on = this.onglet; if (this.v ? /^(suivi|paiement|contrats)$/.test(on) : /^(negocier|programmes|client|offre|etat)$/.test(on)) this.onglet = on = this.v ? 'transaction' : 'suivi'; if (on === 'offre' && !this.finie()) this.onglet = on = 'transaction';
     if (on === 'etat' && !this.id) this.onglet = on = 'transaction'; this.placer(); this.elForm.inert = false; var cli = on === 'client' || on === 'offre', sous = this.v ? (cli || on === 'etat' ? [] : [['transaction', 'Résumé'], ['negocier', 'Négocier le prix'], ['programmes', 'Tous les programmes']]) : [['suivi', 'Suivi des clients'], ['transaction', 'Choisir un véhicule'], ['paiement', 'Trouver par paiement'], ['contrats', 'Contrats signés']];
     this.elOnglets.hidden = !sous.length; this.dessinerEtapes(null);
     sous.forEach(function (x) { self.elOnglets.appendChild(h('button', { type: 'button', role: 'tab', 'aria-selected': String(on === x[0]), text: x[1], onclick: function () { if (!self.v && (x[0] === 'suivi' || on === 'suivi')) self.remiseAZero(); self.onglet = x[0]; self.calculer(); } })); });
@@ -780,7 +780,7 @@
     var e = this.entrees(), r = this.r = analyser(this.P, this.v, e); if (this.elFinal) this.elFinal.textContent = arg(e.prix);
     this.dessinerEtapes(r); if (on === 'offre') { this.pageOffre(el, r); return; }
     if (on === 'etat') { this.pageEtat(el); return; }
-    if (cli) { this.pageClient(el, r); return; }
+    if (cli) { if (e.prix) this.ecran(el, r); else this.pageClient(el, r); return; }
     if (this.change()) { var vieille = this.suivi.offre && /^(creee|envoyee|vue)$/.test(this.suivi.offre.statut); el.appendChild(h('div.dk-avis', [h('span', { text: 'Les chiffres ont changé depuis la présentation au client. ' + (vieille ? 'L\'offre envoyée montre encore les anciens : présentez de nouveau, puis refaites l\'offre (elle remplacera l\'ancienne).' : 'Présentez de nouveau pour mettre à jour sa fenêtre.') + ' ' }), h('button.btn.petit.primaire', { type: 'button', text: 'Présenter au client', onclick: function () { self.presenter('client'); } })])); }
     if (r.raison) { var s = h('select.saisie', { 'aria-label': 'Ligne du programme GM', style: { marginTop: '8px' }, onchange: function () { o.ligneId = s.value; self.calculer(); } }, [h('option', { value: '', text: 'Choisir…' })].concat(r.lignes.map(function (l) { return h('option', { value: l.id, text: l.an + ' ' + l.nom }); }))); s.value = o.ligneId; el.appendChild(h('div.dk-avis', [h('div', { text: r.raison }), r.lignes.length && !r.echu ? s : null])); }
     r.avis.forEach(function (x) { el.appendChild(h('div.dk-avis', { text: x })); });
@@ -1001,7 +1001,7 @@
   Vue.prototype.pageClient = function (el, r) {
     var self = this, o = this.o, v = this.v, e = r.e, L = []; if (!e.prix) { el.appendChild(h('p.dk-vide', 'Le prix n\'est pas encore entré.')); return; }
     if (r.meilleur) L.push(['Financement', r.meilleur]); if (r.parMode.location.possible) L.push(['Location', r.parMode.location]); L.push(['Comptant', r.parMode.comptant]);
-    var t = h('div.dk-tclient'); t.innerHTML = tableClient(r, e, o); var eq = e.echange - e.solde;
+    var t = h('div.dk-tclient'); t.innerHTML = tableClient(r, e, o); [].forEach.call(t.querySelectorAll('td, th'), function (z) { if (z.textContent.length <= 14) z.style.whiteSpace = 'nowrap'; }); var eq = e.echange - e.solde;
     var lg = logoDe(self.cie), ph = A.photosD2c && A.photosD2c.image && A.photosD2c.image(v.vin); if (A.photosD2c && !ph && this.photoDemandee !== v.vin) { this.photoDemandee = v.vin; A.photosD2c.charger().then(function () { if (!self.detruit && self.onglet === 'client' && self.v === v && A.photosD2c.image(v.vin)) self.calculer(); }, function () {}); }
     el.appendChild(h('section.dk-bloc.dk-client', [lg || ph ? h('div.dk-entete', [lg ? h('img', { src: lg, alt: CIES[self.cie].nom }) : h('span'), ph && ph.url ? h('img.dk-photo', { src: ph.url, alt: '', onerror: function () { this.hidden = true; } }) : null]) : null, h('h2', { text: [v.annee, v.marque, v.modele, v.version].filter(Boolean).join(' ') }), h('p.dk-aide', { text: [v.couleur, v.stock ? '# ' + v.stock : '', CIES[self.cie].nom, o.client ? 'Préparé pour ' + o.client : ''].filter(Boolean).join(' · ') }),
       h('div.dk-cartes', L.map(function (x) { var q = x[1], f = o.freq !== 12 && q.paiement ? parFrequence(q, o.freq) : q.paiement; return h('div', [h('span', { text: x[0] }), h('b', { text: q.mode === 'comptant' ? arg(q.total) : arg(f, 2) }), h('small', { text: q.mode === 'comptant' ? 'taxes incluses' : (o.freq !== 12 ? LF[o.freq].toLowerCase() : 'par mois') + ', ' + q.terme + ' mois à ' + pct(q.taux) })]); })),
@@ -1222,7 +1222,7 @@
   };
   /* Présenter : garde le crayon, ouvre la fenêtre du client (ou l'offre). Le calcul reste toujours modifiable. */
   Vue.prototype.presenter = function (vers) {
-    var self = this, m = this.reste(this.r), go = function () { self.onglet = vers; self.calculer(); window.scrollTo(0, 0); }; if (m.bloque.length) { A.toast('Il manque : ' + m.bloque.join(', ') + '.', 'erreur'); return; }
+    var self = this, m = this.reste(this.r), go = function () { if (vers === 'client') { self.fluide(function () { self.onglet = vers; self.calculer(); }); return; } self.onglet = vers; self.calculer(); window.scrollTo(0, 0); }; if (m.bloque.length) { A.toast('Il manque : ' + m.bloque.join(', ') + '.', 'erreur'); return; }
     var neuf = !this.finie() || this.change(); if (!neuf && this.id && JSON.stringify(this.o) === this.gardee) { go(); return; } if (neuf) this.garderCrayon(true);
     /* Sans attendre le serveur (environ 10 s) : la fenêtre s'ouvre tout de suite, l'enregistrement suit. En cas d'échec, on le dit. */
     var avant = this.suivi.terminee; if (neuf) this.suivi.terminee = { le: new Date().toISOString(), par: (A.session && A.session.courriel) || '' }; go();
@@ -1263,13 +1263,13 @@
   /* L'en-tête d'une transaction ouverte : le client, les quatre étapes, ce qui manque. */
   Vue.prototype.dessinerEtapes = function (r) {
     var self = this, el = this.elEtapes, v = this.v, o = this.o, s = this.suivi, on = this.onglet, fini = this.finie(), cli = on === 'client' || on === 'offre'; A.vider(el); el.hidden = !v; if (!v) return;
-    var m = this.reste(r), pret = !m.bloque.length, chg = this.change(), va = function (x) { return function () { if (x === 'client' || x === 'offre') self.presenter(x); else { self.onglet = x; self.calculer(); window.scrollTo(0, 0); } }; }, g = [], of = etatOffre(s.offre);
+    var m = this.reste(r), pret = !m.bloque.length, chg = this.change(), va = function (x) { return function () { if (x === 'client' || x === 'offre') self.presenter(x); else if (x === 'transaction' && self.onglet === 'client') self.fluide(function () { self.onglet = x; self.calculer(); }); else { self.onglet = x; self.calculer(); window.scrollTo(0, 0); } }; }, g = [], of = etatOffre(s.offre);
     if (this.enSauve) g.push(h('span.dk-aide', { role: 'status', text: 'Enregistrement, quelques secondes…' }));
-    if (!cli) g.push(h('button.btn', { type: 'button', disabled: this.enSauve ? 'disabled' : null, text: 'Sauvegarder', onclick: function () { self.sauver(); } }), h('button.btn.primaire', { type: 'button', text: fini && !chg ? 'Fenêtre du client' : 'Présenter au client', disabled: !pret || this.enSauve ? 'disabled' : null, onclick: function () { self.presenter('client'); } }));
+    if (!cli) g.push(h('button.btn', { type: 'button', disabled: this.enSauve ? 'disabled' : null, text: 'Sauvegarder', onclick: function () { self.sauver(); } })); if (!cli && this.onglet !== 'transaction') g.push(h('button.btn.primaire', { type: 'button', text: fini && !chg ? 'Fenêtre du client' : 'Présenter au client', disabled: !pret || this.enSauve ? 'disabled' : null, onclick: function () { self.presenter('client'); } }));
     var L = [['transaction', 'Calcul', 'Prix, échange, financement', fini && !chg, true], ['client', 'Fenêtre du client', !fini ? 'Montrer les chiffres' : (chg ? 'À mettre à jour' : 'Présentée le ' + dateAffiche(String((s.terminee || {}).le || '').slice(0, 10))), fini && !chg, pret], ['offre', 'Offre à signer', of ? of[0] : 'Courriel, texto ou sur place', RANG[s.etape] >= 2, pret], ['etat', 'Suivi', cli ? 'Interne' : (this.id ? NOM_ETAPE[s.etape] : 'Après la sauvegarde'), s.etape === 'vendu', !!this.id]], ici = on === 'negocier' || on === 'programmes' ? 'transaction' : on;
-    el.appendChild(h('section.dk-tete' + (on === 'transaction' ? '.simple' : ''), [h('div.dk-tete-haut', [h('div', [h('button.dk-lien', { type: 'button', text: '‹ Tous les clients', onclick: function () { self.quitter('suivi'); } }), h('h2', { text: String(o.client || '').trim() || 'Nouveau client' }), h('p', { text: [v.annee, v.marque, v.modele, v.version].filter(Boolean).join(' ') + (v.stock ? ', # ' + v.stock : '') + (this.id && !cli ? ' · ' + NOM_ETAPE[s.etape] : '') })]), h('div.dk-gestes', g)]),
+    el.appendChild(h('section.dk-tete' + (on === 'transaction' || on === 'client' ? '.simple' : ''), [h('div.dk-tete-haut', [h('div', [h('button.dk-lien', { type: 'button', text: '‹ Tous les clients', onclick: function () { self.quitter('suivi'); } }), h('h2', { text: String(o.client || '').trim() || 'Nouveau client' }), h('p', { text: [v.annee, v.marque, v.modele, v.version].filter(Boolean).join(' ') + (v.stock ? ', # ' + v.stock : '') + (this.id && !cli ? ' · ' + NOM_ETAPE[s.etape] : '') })]), h('div.dk-gestes', g)]),
       h('ol.dk-etapes', L.map(function (x, i) { return h('li', [h('button' + (x[3] ? '.fait' : ''), { type: 'button', disabled: x[4] ? null : 'disabled', 'aria-current': ici === x[0] ? 'step' : null, onclick: va(x[0]) }, [h('span.dk-num', { text: x[3] ? '✓' : String(i + 1) }), h('span', [h('b', { text: x[1] }), h('small', { text: x[2] })])])]); })),
-      !cli && (m.bloque.length || m.avis.length) ? h('p.dk-manque', [m.bloque.length ? h('b', { text: 'Pour présenter, il manque ' + m.bloque.join(', ') + '. ' }) : null, m.avis.length ? h('span', { text: 'À vérifier : ' + m.avis.join(', ') + '.' }) : null]) : null, cli ? null : this.ligneApprobation()]));
+      !cli && (m.bloque.length || m.avis.length) ? h('p.dk-manque', [m.bloque.length ? h('b', { text: 'Pour sauvegarder, il manque ' + m.bloque.join(', ') + '. ' }) : null, m.avis.length ? h('span', { text: 'À vérifier : ' + m.avis.join(', ') + '.' }) : null]) : null, cli ? null : this.ligneApprobation()]));
   };
   Vue.prototype.ligneApprobation = function () {
     var self = this, st = this.statut, dec = function (s, note) { return self.geste({ id: self.id, statut: s, note: note || '' }).then(function (d) { if (d) { self.statut = s; self.calculer(); A.toast(STATUTS[s], 'ok'); } }); };
@@ -1391,8 +1391,17 @@
     '.dk-s-lev { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 20px 28px; } .dk-s-lev label { display: flex; justify-content: space-between; gap: 10px; font-size: 15px; font-weight: 600; margin-bottom: 6px; } .dk-s-lev output { font-size: 17px; font-variant-numeric: tabular-nums; } .dk-s-lev input[type=range] { width: 100%; height: 32px; accent-color: #008840; cursor: pointer; } .dk-s-lev .dk-puces button { min-height: 42px; min-width: 52px; font-size: 15px; }',
     '.dk-s-vise { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--ligne, #dfe3e8); font-size: 15px; } .dk-s-vise input.saisie { width: 110px; flex: 0 0 110px; font-size: 18px; } .dk-s-rep { display: flex; flex-wrap: wrap; gap: 8px; flex-basis: 100%; } .dk-s-rep:empty { display: none; }',
     '.dk-s-rab { list-style: none; margin: 10px 0 0; padding: 0; } .dk-s-rab li { display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; gap: 10px; align-items: start; padding: 11px 0; border-top: 1px solid var(--ligne, #eceff2); font-size: 15px; } .dk-s-rab input { width: 20px; height: 20px; accent-color: #008840; margin: 1px 0 0; } .dk-s-rab small { display: block; font-size: 13px; color: var(--encre-3, #4B5563); } .dk-s-rab li.non { color: #5F6978; } .dk-s-rab li.non b { font-weight: 500; } .dk-s-rab .conflit { color: var(--ambre, #955F10); font-weight: 600; } .dk-s-rab .mont { font-variant-numeric: tabular-nums; font-weight: 700; white-space: nowrap; } .dk-s-h3 { font-size: 14px; margin: 18px 0 0; } .dk-s-tete { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 8px; } .dk-s-tete strong { font-size: 22px; color: var(--vert-fonce, #00602D); }',
-    '.dk-s-elev:empty { display: none; } .dk-s-plus { display: grid; gap: 14px; } .dk-s-plus[hidden], .dk-s-elev[hidden] { display: none; } .dk-s-det > summary { cursor: pointer; font-weight: 600; font-size: 15px; padding: 12px 0; } .dk-s-det > div { display: grid; gap: 14px; } .dk-form details.dk-bloc, details.dk-bloc { scroll-margin-top: 185px; } .dk-s-fini { position: sticky; top: 118px; z-index: 6; padding: 0 0 10px; } .dk-s-fini .btn { width: 100%; min-height: 44px; } .dk-s-liens { display: flex; flex-wrap: wrap; gap: 8px; }',
+    '.dk-s-elev:empty { display: none; } .dk-s-plus { display: grid; gap: 14px; } .dk-s-plus[hidden], .dk-s-elev[hidden] { display: none; } .dk-s-det > summary { cursor: pointer; font-weight: 600; font-size: 15px; padding: 12px 0; } .dk-s-det > div { display: grid; gap: 14px; } .dk-form details.dk-bloc, details.dk-bloc { scroll-margin-top: 185px; } .dk-s-fini { position: sticky; top: 60px; z-index: 6; padding: 10px 0; background: #F4F6F8; } .dk-s-fini .btn { width: 100%; min-height: 44px; } .dk-s-liens { display: flex; flex-wrap: wrap; gap: 8px; }',
     '@media (max-width: 760px) { .dk-s-hero img { width: 100%; opacity: .22; -webkit-mask-image: none; mask-image: none; } .dk-s-txt { padding: 18px; } .dk-s-gestes .btn { width: 100%; } .dk-s-barre { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .dk-s-barre button { max-width: none; min-width: 0; } .dk-s-barre button:first-child { grid-column: 1 / -1; } .dk-s-cartes { grid-template-columns: 1fr; } .dk-s-carte { min-height: 0; } .dk-s-rab li { grid-template-columns: 26px minmax(0, 1fr); } .dk-s-rab .mont { grid-column: 2; } }'
+    ,'.dk-p-switch { display: inline-flex; margin-left: auto; align-items: center; background: #E9EDF1; border-radius: 12px; padding: 4px; } .dk-s-barre .dk-p-switch button { border: 0; background: none; border-radius: 9px; min-height: 40px; padding: 6px 16px; font-size: 15px; font-weight: 600; } .dk-s-barre .dk-p-switch button[aria-pressed="true"] { background: #fff; color: #00602D; box-shadow: 0 1px 3px rgba(0,0,0,.18); }',
+    '.dk-p-etapes { list-style: none; margin: 0; padding: 0; background: var(--carte, #fff); border: 1px solid var(--ligne, #dfe3e8); border-radius: 18px; overflow: hidden; } .dk-p-etapes > li { padding: 16px 20px 16px 58px; position: relative; } .dk-p-etapes > li + li { border-top: 1px solid var(--ligne, #eceff2); } .dk-p-etapes > li:not(:last-child)::after { content: ""; position: absolute; left: 33px; top: 48px; bottom: -14px; width: 2px; background: #CFE6D8; z-index: 1; }',
+    '.dk-p-tete { display: flex; align-items: center; gap: 10px; min-height: 30px; } .dk-p-tete h2 { font-size: 17px; margin: 0; } .dk-p-tete strong { margin-left: auto; font-size: 20px; font-variant-numeric: tabular-nums; white-space: nowrap; } .dk-p-tete .dk-p-mod { font-size: 13.5px; min-height: 30px; } .dk-p-num { position: absolute; left: 20px; width: 28px; height: 28px; border-radius: 50%; background: #008840; color: #fff; font-weight: 700; font-size: 14.5px; display: flex; align-items: center; justify-content: center; z-index: 2; }',
+    '.dk-p-l { display: flex; justify-content: space-between; gap: 14px; font-size: 14.5px; color: var(--encre-3, #4B5563); padding: 3px 0; font-variant-numeric: tabular-nums; } .dk-p-l span:last-child { white-space: nowrap; } .dk-p-cur { margin: 10px 0 4px; } .dk-p-zone > .dk-bloc { border: 0; padding: 0; margin: 0; box-shadow: none; background: none; } .dk-p-zone .dk-s-tete { display: none; } .dk-p-zone .dk-s-gestes .btn { font-size: 14px; padding: 8px 14px; min-height: 40px; } .dk-p-zone .dk-s-rab { margin-top: 4px; } .dk-p-zone .dk-s-rab li { padding: 9px 0; }',
+    '.dk-p-zone .dk-s-cartes { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-top: 10px; } .dk-p-zone .dk-s-carte { min-height: 0; padding: 12px 14px; } .dk-p-zone .dk-s-carte b { font-size: 22px; } .dk-p-duree { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 14px 0 8px; font-size: 14.5px; } .dk-p-duree .dk-puces button { min-height: 40px; min-width: 46px; font-size: 15px; }',
+    '.dk-p-cli .dk-p-mod, .dk-p-cli .dk-p-cur, .dk-p-cli .dk-s-vise { display: none; } .dk-p-bas { display: none; } ::view-transition-old(root), ::view-transition-new(root) { animation-duration: .28s; }',
+    '@media (min-width: 1000px) { .dk-res.dk-s-deux { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); } .dk-s-deux > .dk-s-elev { grid-column: 1; order: 2; } .dk-s-deux .dk-s-corps > .dk-s-hero { grid-column: 2; order: 3; align-self: start; position: sticky; top: 84px; } .dk-s-deux .dk-s-gros { font-size: clamp(38px, 4vw, 58px); } .dk-s-deux .dk-s-hero { flex-direction: column-reverse; align-items: stretch; } .dk-s-deux .dk-s-hero img { position: static; width: 100%; height: 210px; opacity: 1; -webkit-mask-image: linear-gradient(#000 70%, transparent); mask-image: linear-gradient(#000 70%, transparent); } .dk-s-deux .dk-s-hero:not(.sans) .dk-s-txt { padding-top: 6px; } }',
+    '@media (max-width: 999px) { .dk-p-bas:not([hidden]) { display: flex; align-items: baseline; gap: 8px; position: sticky; bottom: 78px; z-index: 5; background: #141A1F; color: #E6EAEE; border-radius: 14px; padding: 10px 16px; font-size: 14px; margin-right: 64px; } .dk-p-bas b { font-size: 22px; color: #fff; font-variant-numeric: tabular-nums; white-space: nowrap; } }',
+    '@media (max-width: 760px) { .dk-p-switch { grid-column: 1 / -1; margin: 0; } .dk-s-barre .dk-p-switch button { flex: 1; text-align: center; } .dk-p-etapes > li { padding: 14px 14px 14px 50px; } .dk-p-num { left: 13px; } .dk-p-etapes > li:not(:last-child)::after { left: 26px; } .dk-p-tete { flex-wrap: wrap; } .dk-p-tete strong { font-size: 18px; } }'
   ].join('\n');
   function css2() { if (document.getElementById('css-desking-s')) return; var s = document.createElement('style'); s.id = 'css-desking-s'; s.textContent = CSS2; document.head.appendChild(s); }
 
@@ -1413,18 +1422,19 @@
   function pastille(titre, valeur, manque, clic) { return h('button' + (manque ? '.manque' : ''), { type: 'button', onclick: clic }, [h('small', { text: titre }), h('b', { text: valeur })]); }
 
   Vue.prototype.ecran = function (el, r) {
-    var self = this, o = this.o, v = this.v, k = this.modeChoisi(r), x = r.parMode[k]; css2(); this.ecranVu = true;
-    var ech = o.echanges || [], net = ech.reduce(function (s, y) { return s + nombre(y.valeur) - nombre(y.solde); }, 0), nom = String(o.client || '').trim();
+    var self = this, o = this.o, v = this.v, k = this.modeChoisi(r), x = r.parMode[k], cli = this.onglet === 'client'; css2(); this.ecranVu = true;
+    var nom = String(o.client || '').trim();
+    var bascule = function (t, on, f) { return h('button', { type: 'button', 'aria-pressed': String(on), text: t, onclick: function () { if (!on) f(); } }); };
+    var client = function () { if (self.formOuvert) { self.formOuvert = false; self.placer(); } if (!String(o.client || '').trim()) { /* Sans nom : on montre tout de suite, rien n'est sauvegardé. */ var bl = self.reste(self.r).bloque.filter(function (x) { return x !== 'le nom du client'; }); if (bl.length) { A.toast('Il manque : ' + bl.join(', ') + '.', 'erreur'); return; } self.fluide(function () { self.onglet = 'client'; self.calculer(); }); return; } self.presenter('client'); };
     el.appendChild(h('div.dk-s-barre', [
-      pastille('Véhicule', [v.annee, v.modele].filter(Boolean).join(' ') + (v.stock ? ' · ' + v.stock : ''), false, function () { self.ouvrirSaisie(); }),
-      pastille('Client', nom || 'À inscrire', !nom, function () { self.ouvrirSaisie('Client', 'client'); }),
-      pastille('Prix', arg(r.e.prix), false, function () { self.ouvrirSaisie('Prix', 'prix'); }),
-      pastille('Échange', ech.length ? (net ? arg(net) + ' net' : 'Valeur à venir') : 'Aucun', ech.length && !net, function () { self.ouvrirSaisie('Échange'); }),
-      pastille('Taxes', nomTaxe(o.prov), false, function () { self.ouvrirSaisie(); })
+      cli ? null : pastille('Véhicule', [v.annee, v.modele].filter(Boolean).join(' ') + (v.stock ? ' · ' + v.stock : ''), false, function () { self.ouvrirSaisie(); }),
+      cli ? null : pastille('Client', nom || 'À inscrire', !nom, function () { self.ouvrirSaisie('Client', 'client'); }),
+      h('div.dk-p-switch', { role: 'group', 'aria-label': 'Qui regarde l\'écran' }, [
+        bascule('Vue vendeur', !cli, function () { self.fluide(function () { self.onglet = 'transaction'; self.calculer(); }); }), bascule('Vue client', cli, client)])
     ]));
     /* Le gros paiement. */
     var compt = k === 'comptant', url = '', ph = A.photosD2c && A.photosD2c.image ? A.photosD2c.image(v.vin) : null; url = (ph && ph.url) || '';
-    if (!url && A.photosD2c && A.photosD2c.charger && !this.photoDemandee) { this.photoDemandee = true; A.photosD2c.charger().then(function () { if (!self.detruit && self.onglet === 'transaction' && self.v && A.photosD2c.image(self.v.vin)) self.calculer(); }, function () {}); }
+    if (!url && A.photosD2c && A.photosD2c.charger && !this.photoDemandee) { this.photoDemandee = true; A.photosD2c.charger().then(function () { if (!self.detruit && /^(transaction|client)$/.test(self.onglet) && self.v && A.photosD2c.image(self.v.vin)) self.calculer(); }, function () {}); }
     var gros = compt ? x.total : parFrequence(x, o.freq), par = compt ? 'à payer, taxes comprises' : LF[o.freq] ? LF[o.freq].toLowerCase() : 'par mois';
     var suite = compt ? '' : ' · ' + x.terme + ' mois' + (x.taux || x.taux === 0 ? ' à ' + pct(x.taux) : '') + (k === 'location' ? ' · ' + mil(o.km) + ' km par année' : '') + ' · ' + (r.e.comptant ? arg(r.e.comptant) + ' comptant' : 'sans comptant');
     var txt = [h('div.dk-s-mode', { text: [v.annee, v.marque, v.modele, v.version].filter(Boolean).join(' ') }), h('div.dk-s-gros', { text: arg(gros, 2) }), h('div.dk-s-par', { text: par + suite })];
@@ -1433,20 +1443,14 @@
     if (r.meilleur && k === r.meilleur.mode && c) { var au = k === 'gm' ? c.rabais : c.gm; if (au && Math.abs(c.ecartTotal) >= 1) txt.push(h('span.dk-s-bon', { text: '✓ ' + arg(Math.abs(c.ecartTotal)) + ' de moins au total que « ' + au.nom + ' »' })); }
     var act = nombre(o.actuel); if (act && !compt) { var d = x.paiement - act; txt.push(h('p.dk-s-ph', { text: Math.abs(d) < 1 ? 'Même paiement qu\'aujourd\'hui.' : arg(Math.abs(d), 2) + (d > 0 ? ' de plus' : ' de moins') + ' par mois que son paiement actuel.' })); }
     txt.push(h('div.dk-s-gestes', [
-      h('button.btn.primaire', { type: 'button', text: 'Montrer au client', onclick: function () { if (!String(o.client || '').trim()) { A.toast('Inscrivez le nom du client.', 'erreur'); self.ouvrirSaisie('Client', 'client'); return; } self.presenter('client'); } }),
+      cli ? null : h('button.btn.primaire', { type: 'button', text: 'Montrer au client', onclick: client }),
       compt ? null : h('div.dk-s-freq', { role: 'group', 'aria-label': 'Fréquence des paiements' }, [[12, 'Mois'], [26, '2 semaines'], [52, 'Semaine']].map(function (f) { return h('button', { type: 'button', 'aria-pressed': String(o.freq === f[0]), text: f[1], onclick: function () { o.freq = f[0]; self.dessiner(); self.calculer(); } }); }))
     ]));
     el.appendChild(h('section.dk-s-hero' + (url ? '' : '.sans'), [h('div.dk-s-txt', txt), url ? h('img', { src: url, alt: '' }) : null]));
-    /* Les façons de payer, côte à côte. */
-    el.appendChild(h('div.dk-s-cartes', ['gm', 'banque', 'rcl', 'quasi', 'location', 'comptant'].map(function (m) {
-      var y = r.parMode[m], oui = y && (y.possible || m === 'comptant'); if (!y || (!oui && (m === 'rcl' || m === 'quasi'))) return null;
-      var rab = (y.rabais || []).reduce(function (s, z) { return s + (z.montant || 0); }, 0);
-      return h('button.dk-s-carte' + (m === k ? '.choisi' : ''), { type: 'button', disabled: !oui, onclick: function () { o.modeNeg = m; self.calculer(); } }, [
-        h('span.nom', { text: y.nom || NOMS[m] }), h('b', { text: oui ? arg(m === 'comptant' ? y.total : parFrequence(y, o.freq), m === 'comptant' ? 0 : 2) : '—' }),
-        h('span', { text: !oui ? (y.raison || 'Pas offert sur ce véhicule.') : m === 'comptant' ? 'Total, taxes comprises' : y.terme + ' mois' + (y.taux || y.taux === 0 ? ' · ' + pct(y.taux) : '') }),
-        oui && rab ? h('span', { text: arg(rab) + ' de rabais' }) : null, r.meilleur && m === r.meilleur.mode ? h('span.badge2', 'Coûte le moins cher') : null]);
-    })));
-    this.leviers(r, k); this.rabaisEcran(this.elPlus, r, k);
+    this.leviers(r, k); this.elRes.classList.toggle('dk-p-cli', cli);
+    this.elBas.textContent = ''; this.elBas.appendChild(h('span', { text: compt ? 'Total' : 'Paiement' })); this.elBas.appendChild(h('b', { text: arg(gros, 2) })); this.elBas.appendChild(h('span', { text: par }));
+    /* Même page pour le client : le vendeur y perd ses outils, le client y gagne sa feuille. */
+    if (cli) { this.pageClient(this.elPlus, r); [].forEach.call(this.elPlus.querySelectorAll('.dk-cartes, .dk-client > .dk-ligne'), function (z) { z.parentNode.removeChild(z); }); return; }
     var det = h('div'), n = h('details.dk-s-det', [h('summary', 'Plus de détails : comparaison, grille des paiements, profit'), det]), plein = false;
     var remplir = function () { if (plein) return; plein = true; self.reco(det, r); if (!compt) self.grilleVisuelle(det, r, k, 'Paiement selon la durée et le comptant (' + (x.nom || NOMS[k]) + ')'); self.carteProfit(det, r); self.idees(det, r); self.tableau(det, r); self.blocLuxe(det, r); if (self.versions.length) self.panneauVersions(det, r, r.meilleur || r.parMode.comptant); };
     this.elPlus.appendChild(h('div.dk-s-liens', [['negocier', 'Négocier avec le client']].map(function (z) { return h('button.btn', { type: 'button', text: z[1], onclick: function () { self.onglet = z[0]; self.calculer(); window.scrollTo(0, 0); } }); })));
@@ -1454,27 +1458,57 @@
   };
 
   /* Curseurs : jamais refaits pendant qu'on glisse, seulement remis à la bonne valeur. */
+  Vue.prototype.fluide = function (f) {
+    var doux = document.startViewTransition && !(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    if (doux && !document.hidden) { try { document.startViewTransition(f); return; } catch (e) { /* navigateur capricieux : sans transition */ } } f();
+  };
+  /* Le chemin du prix au paiement, en cinq étapes. Curseurs jamais refaits pendant le glissement ; les zones, à chaque calcul. */
   Vue.prototype.leviers = function (r, k) {
-    var self = this, o = this.o, L = this.elLeviers, compt = k === 'comptant', loc = k === 'location', cle = [k, this.v.vin, o.terme, o.termeLoc, o.km].join('|');
-    var champ = function (c, n) { o[c] = n ? String(n) : ''; var i = document.getElementById('dk-' + c); if (i) i.value = o[c]; };
+    var self = this, o = this.o, e = r.e, x = r.parMode[k], L = this.elLeviers, cli = this.onglet === 'client', compt = k === 'comptant', loc = k === 'location', cle = [this.v.vin || this.v.stock, compt, loc].join('|');
+    var champ = function (c, n) { o[c] = n ? String(n) : ''; var i = document.getElementById('dk-' + c); if (i) i.value = o[c]; }; this.kVise = k;
     if (L.dataset.cle !== cle) {
-      L.dataset.cle = cle; A.vider(L); this.curseurs = {};
+      L.dataset.cle = cle; A.vider(L); this.curseurs = {}; this.zones = {};
       var curseur = function (c, lib, max, pas) {
         var s = h('input', { type: 'range', min: 0, max: max, step: pas, 'aria-label': lib }), out = h('output'), att = 0; s.value = nombre(o[c]); self.curseurs[c] = { s: s, out: out };
         s.addEventListener('input', function () { champ(c, Number(s.value)); out.textContent = arg(Number(s.value)); if (att) return; att = setTimeout(function () { att = 0; self.calculer(); }, 60); });
-        return h('div', [h('label', [h('span', { text: lib }), out]), s]);
+        return h('div.dk-s-lev.dk-p-cur', [h('div', [h('label', [h('span', { text: lib }), out]), s])]);
       };
-      var cl = loc ? 'termeLoc' : 'terme', T = loc ? TERMES_LOC : TERMES;
-      var rep = h('div.dk-s-rep'), vis = h('input.saisie', { type: 'text', inputmode: 'decimal', 'aria-label': 'Paiement voulu par mois', placeholder: 'ex. 650' });
-      vis.addEventListener('input', function () { self.viseSimple(rep, vis, k); }); this.viseRefaire = function () { if (vis.value) self.viseSimple(rep, vis, k); };
-      L.appendChild(h('section.dk-bloc', [h('h2', compt ? 'Ajuster le prix' : 'Ajuster le paiement'), h('div.dk-s-lev', [
-        compt ? null : h('div', [h('label', 'Durée'), h('div.dk-puces', { role: 'group', 'aria-label': 'Durée' }, T.map(function (t) { return h('button', { type: 'button', 'aria-pressed': String(o[cl] === t), text: String(t), 'aria-label': t + ' mois', onclick: function () { o[cl] = t; if (!loc) self.tauxAuto(); self.dessiner(); self.calculer(); } }); }))]),
-        compt ? null : curseur('comptant', 'Comptant du client', Math.max(20000, nombre(o.comptant)), 250),
-        curseur('rabaisConcession', 'Rabais de la concession', Math.max(10000, nombre(o.rabaisConcession)), 100)]),
-        compt ? null : h('div.dk-s-vise', [h('span', 'Le client veut payer'), vis, h('span', '$ par mois'), rep])]));
+      var etape = function (id, n, titre, clic, corps, apres) {
+        var m = h('strong'), z = h('div.dk-p-zone'); self.zones[id] = { m: m, z: z };
+        return h('li', [h('div.dk-p-tete', [h('span.dk-p-num', { text: String(n) }), h('h2', { text: titre }), clic ? h('button.dk-lien.dk-p-mod', { type: 'button', text: 'Modifier', 'aria-label': 'Modifier : ' + titre, onclick: clic }) : null, m]), corps || null, z, apres || null]);
+      };
+      var rv = h('div.dk-s-rep'), vis = h('input.saisie', { type: 'text', inputmode: 'decimal', 'aria-label': 'Paiement voulu par mois', placeholder: 'ex. 650' });
+      vis.addEventListener('input', function () { self.viseSimple(rv, vis, self.kVise); }); this.viseRefaire = function () { if (vis.value) self.viseSimple(rv, vis, self.kVise); };
+      L.appendChild(h('ol.dk-p-etapes', [
+        etape('prix', 1, 'Prix du véhicule', function () { self.ouvrirSaisie('Prix', 'prix'); }),
+        etape('rabais', 2, 'Rabais', null, curseur('rabaisConcession', 'Rabais de la concession', Math.max(10000, nombre(o.rabaisConcession)), 100)),
+        etape('echange', 3, compt ? 'Échange' : 'Échange et comptant', function () { self.ouvrirSaisie('Échange'); }, compt ? null : curseur('comptant', 'Comptant du client', Math.max(20000, nombre(o.comptant)), 250)),
+        etape('taxes', 4, 'Taxes', function () { self.ouvrirSaisie(); }),
+        etape('payer', 5, 'Façon de payer', null, null, compt ? null : h('div.dk-s-vise', [h('span', 'Le client veut payer'), vis, h('span', '$ par mois'), rv]))]));
     }
     Object.keys(this.curseurs).forEach(function (c) { var z = self.curseurs[c], n = nombre(o[c]); if (n > Number(z.s.max)) z.s.max = n; if (document.activeElement !== z.s) z.s.value = n; z.out.textContent = arg(n); });
-    if (this.viseRefaire && !compt) this.viseRefaire();
+    if (this.viseRefaire && !compt && !cli) this.viseRefaire();
+    var mont = function (id, t, l) { var z = self.zones[id]; z.m.textContent = t; A.vider(z.z); (l || []).forEach(function (n) { if (n) z.z.appendChild(n); }); };
+    var li = function (a, b) { return h('div.dk-p-l', [h('span', { text: a }), h('span', { text: b })]); }, moins = function (n) { return n ? '−' + arg(n) : arg(0); };
+    var plus = e.frais || e.protections;
+    mont('prix', arg(e.prix + e.frais + e.protections), plus ? [li('Prix du véhicule', arg(e.prix)), e.frais ? li('Frais', arg(e.frais)) : null, e.protections ? li('Protections choisies', arg(e.protections)) : null] : []);
+    var conc = e.rabaisConcession + (x.avant || 0), prim = x.primes || 0, gouv = x.gouv || 0;
+    if (cli) mont('rabais', moins(conc + prim + gouv), [conc && (prim || gouv) ? li('Rabais', moins(conc)) : null, prim ? li('Primes du constructeur (taxes comprises)', moins(prim)) : null, gouv ? li('Incitatifs gouvernementaux', moins(gouv)) : null]);
+    else { mont('rabais', moins(conc + prim + gouv)); this.rabaisEcran(this.zones.rabais.z, r, k); }
+    var cpt = compt ? 0 : e.comptant, net = e.echange - e.solde + cpt;
+    mont('echange', net > 0 ? moins(net) : net < 0 ? '+' + arg(-net) : arg(0), [e.echange ? li('Valeur de l\'échange', moins(e.echange)) : null, e.solde ? li('Dette sur l\'échange', '+' + arg(e.solde)) : null, cpt ? li('Comptant', moins(cpt)) : null, !e.echange && !e.solde && !cpt ? h('p.dk-aide', { text: compt ? 'Aucun échange.' : 'Aucun échange, aucun comptant.' }) : null]);
+    mont('taxes', loc ? 'Comprises' : '+' + arg((x.taxes || 0) + (x.luxe || 0)), [x.luxe ? li('Taxe de luxe fédérale', arg(x.luxe)) : null, li(nomTaxe(o.prov, x.taxePct), loc ? 'dans chaque paiement' : arg(x.taxes || 0))]);
+    var cl = loc ? 'termeLoc' : 'terme', best = r.meilleur && r.meilleur.mode;
+    mont('payer', compt ? arg(x.total) : arg(parFrequence(x, o.freq), 2), [
+      h('div.dk-s-cartes', ['gm', 'banque', 'rcl', 'quasi', 'location', 'comptant'].map(function (m) {
+        var y = r.parMode[m], oui = y && (y.possible || m === 'comptant'); if (!y || (!oui && (cli || m === 'rcl' || m === 'quasi'))) return null; if (cli && m !== best && m !== k && m !== 'location' && m !== 'comptant') return null;
+        return h('button.dk-s-carte' + (m === k ? '.choisi' : ''), { type: 'button', disabled: oui ? null : 'disabled', onclick: function () { o.modeNeg = m; self.calculer(); } }, [
+          h('span.nom', { text: y.nom || NOMS[m] }), h('b', { text: oui ? arg(m === 'comptant' ? y.total : parFrequence(y, o.freq), m === 'comptant' ? 0 : 2) : '—' }),
+          h('span', { text: !oui ? (y.raison || 'Pas offert sur ce véhicule.') : m === 'comptant' ? 'Total, taxes comprises' : y.terme + ' mois' + (y.taux || y.taux === 0 ? ' · ' + pct(y.taux) : '') }),
+          m === best ? h('span.badge2', 'Coûte le moins cher') : null]);
+      })),
+      compt ? null : h('div.dk-p-duree', [h('span', 'Durée'), h('div.dk-puces', { role: 'group', 'aria-label': 'Durée' }, (loc ? TERMES_LOC : TERMES).map(function (t) { return h('button', { type: 'button', 'aria-pressed': String(o[cl] === t), text: String(t), 'aria-label': t + ' mois', onclick: function () { o[cl] = t; if (!loc) self.tauxAuto(); self.dessiner(); self.calculer(); } }); })), h('span', 'mois')]),
+      compt || loc || !x.montant ? null : li('Montant financé', arg(x.montant))]);
   };
   Vue.prototype.viseSimple = function (rep, champ, k) {
     var self = this, o = this.o, cible = nombre(champ.value); A.vider(rep); if (cible < 50) return;
@@ -1499,8 +1533,11 @@
       return h('li' + (clic ? '' : '.non'), [c, h('div', [h('b', { text: y.nom })].concat(sous || [], extra || [])), h('span.mont', { text: m })]);
     };
     var total = pris.reduce(function (s, y) { return s + (y.montant || 0); }, 0), l = [h('div.dk-s-tete', [h('h2', 'Rabais appliqués'), h('strong', { text: arg(total) })])];
-    l.push(h('p.dk-aide', { text: pris.length ? 'La combinaison la plus avantageuse que GM permet pour « ' + (x.nom || NOMS[k]) + ' ».' : 'Aucun rabais pour cette façon de payer.' }));
-    l.push(h('ul.dk-s-rab', pris.map(function (y) { var cd = y.cond && (P.conditions || []).filter(function (z) { return z.id === y.cond; })[0]; return ligne(y, true, cd && cd.preuve ? [h('small', { text: 'Preuve : ' + cd.preuve })] : [], function () { if (y.cond) o.conds[y.cond] = false; else o.retires[y.id] = true; refaire(); }); })));
+    l.push(h('p.dk-aide', { text: pris.length ? 'La combinaison la plus avantageuse que GM permet pour « ' + (x.nom || NOMS[k]) + ' ».' : 'Aucun rabais GM pour cette façon de payer.' }));
+    var lignePris = function (y) { var cd = y.cond && (P.conditions || []).filter(function (z) { return z.id === y.cond; })[0]; return ligne(y, true, cd && cd.preuve ? [h('small', { text: 'Preuve : ' + cd.preuve })] : [], function () { if (y.cond) o.conds[y.cond] = false; else o.retires[y.id] = true; refaire(); }); };
+    var gvt = {}; tous.forEach(function (y) { if (y.gouv) gvt[y.id] = 1; });
+    var rang = function (y) { return !y.montant ? 3 : y.gouv || gvt[y.id] ? 2 : y.avant ? 0 : 1; };
+    ['Avant les taxes', 'Après les taxes, versés par GM', 'Gouvernement, après les taxes', 'Sur le taux d\'intérêt'].forEach(function (t, n) { var g = pris.filter(function (y) { return rang(y) === n; }); if (g.length) { l.push(h('h3.dk-s-h3', { text: t })); l.push(h('ul.dk-s-rab', g.map(lignePris))); } });
     /* À demander : une question par condition. */
     var dem = tous.filter(function (y) { return y.etat === 'demander' && y.cond; }), vus = {}, qs = [];
     dem.forEach(function (y) { if (!vus[y.cond]) { vus[y.cond] = []; qs.push(y.cond); } vus[y.cond].push(y); });
@@ -1544,8 +1581,8 @@
   /* L'écran simple a deux zones à lui sous le corps : les curseurs (jamais vidés) et le reste. */
   var calculerBase = Vue.prototype.calculer;
   Vue.prototype.calculer = function () {
-    if (this.detruit) return; if (!this.elLeviers) { this.elLeviers = h('div.dk-s-elev'); this.elPlus = h('div.dk-s-plus'); this.elRes.appendChild(this.elLeviers); this.elRes.appendChild(this.elPlus); }
-    this.ecranVu = false; A.vider(this.elPlus); calculerBase.call(this); this.elLeviers.hidden = this.elPlus.hidden = !this.ecranVu; this.elCorps.classList.toggle('dk-s-corps', this.ecranVu); this.elRes.classList.toggle('dk-s-deux', this.ecranVu && !this.formOuvert); if (this.ecranVu) this.elOnglets.hidden = true;
+    if (this.detruit) return; if (!this.elLeviers) { this.elLeviers = h('div.dk-s-elev'); this.elPlus = h('div.dk-s-plus'); this.elRes.appendChild(this.elLeviers); this.elRes.appendChild(this.elPlus); this.elBas = h('div.dk-p-bas', { 'aria-hidden': 'true' }); this.elRes.appendChild(this.elBas); }
+    this.ecranVu = false; A.vider(this.elPlus); calculerBase.call(this); this.elLeviers.hidden = this.elPlus.hidden = this.elBas.hidden = !this.ecranVu; if (!this.ecranVu) this.elRes.classList.remove('dk-p-cli'); this.elCorps.classList.toggle('dk-s-corps', this.ecranVu); this.elRes.classList.toggle('dk-s-deux', this.ecranVu && !this.formOuvert); if (this.ecranVu) this.elOnglets.hidden = true;
     var self = this, fini = this.elForm && this.elForm.querySelector('.dk-s-fini'), montre = this.ecranVu && this.formOuvert;
     if (fini && !montre) fini.parentNode.removeChild(fini);
     if (!fini && montre) this.elForm.insertBefore(h('div.dk-s-fini', [h('button.btn.primaire', { type: 'button', text: 'Fini, fermer cette colonne', onclick: function () { self.formOuvert = false; self.placer(); self.calculer(); self.elRes.scrollIntoView({ block: 'start' }); } })]), this.elForm.firstChild);

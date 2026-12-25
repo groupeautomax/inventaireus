@@ -345,7 +345,9 @@
         A.toast(total + ' fiche' + (total > 1 ? 's' : '') + ' lue' + (total > 1 ? 's' : '') + ' sur ' + s.nom + (r.fiches ? ' (' + r.fiches + ' au total)' : '') + '.', 'ok');
       });
     };
-    tour().then(function () { return self.charger(true); }).catch(function (e) { A.toast(A.erreurTexte(e), 'erreur', 9000); if (b) { b.disabled = false; b.textContent = 'Lire le site'; } });
+    var p = A.taches.suivre('contenuSite:' + s.cle, { titre: 'Lecture du site — ' + s.nom, page: location.hash }, tour);
+    if (!p) { if (b) b.disabled = false; return; }
+    p.then(function () { return self.charger(true); }).catch(function (e) { A.toast(A.erreurTexte(e), 'erreur', 9000); if (b) { b.disabled = false; b.textContent = 'Lire le site'; } });
   };
   VueContenu.prototype.aideFavori = function () {
     A.modale({ titre: 'Le favori « Automax → D2C (pages) »', corps: h('div.ctn-pub', [

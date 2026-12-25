@@ -333,12 +333,55 @@
      appelle action (par ex. remettre ce qu'on vient de retirer). */
   /* 10 déc. (Maxime : « quand je synchronise quelque chose dans le site, ça doit continuer même si je change de page ») :
      AMX.taches — une synchronisation enregistrée ici continue quand on change de page ; une petite bande en bas à gauche
-     dit où elle en est (« 12 / 91 ») avec « Arrêter ». Seul fermer ou recharger l'onglet l'arrête (le navigateur le dit).
+     dit où elle en est (« 12 / 91 ») avec « Arrêter ».
+     25 déc. (Maxime : « dans toutes les pages la synchro arrête jamais quand elle commence, et ne resynchronise pas la même
+     chose ») : une tâche lancée avec o.reprise = { genre, … } et o.reste = [ce qui reste] est gardée sur l'appareil ; si l'onglet
+     est fermé ou rechargé, elle repart toute seule où elle était (AMX.taches.genres[genre]). Une seule à la fois par clé, même
+     avec plusieurs onglets (navigator.locks). AMX.taches.suivre(cle, o, fn) : pour un envoi qu'on ne peut pas reprendre (fichier).
        var t = AMX.taches.lancer('cle', { titre, total, page: '#/…' })  ->  null si une tâche de cette clé tourne déjà
        t.faits++ ; AMX.taches.maj(t)  ·  if (t.arret) …  ·  AMX.taches.finir(t, 'message', 'ok')
      Événement « amx:tache » { cle, fini } à chaque changement. */
   (function () {
     var T = {}, el = null;
+    var CLE_SUITE = 'amx_taches_suite', ONGLET = Math.random().toString(36).slice(2), VIVANT_MS = 150000, VIE_MS = 24 * 3600000, VERROUS = {}, GENRES = {}, tGarder = null;
+    var avecVerrous = !!(window.navigator && navigator.locks && navigator.locks.request);
+    function lireSuite() { try { return JSON.parse(localStorage.getItem(CLE_SUITE) || '{}') || {}; } catch (e) { return {}; } }
+    function ecrireSuite(s) { try { if (Object.keys(s).length) localStorage.setItem(CLE_SUITE, JSON.stringify(s)); else localStorage.removeItem(CLE_SUITE); } catch (e) {} }
+    function garder(libre) {   /* l'état des tâches de cet onglet, pour les reprendre */
+      clearTimeout(tGarder); tGarder = null;
+      var l = Object.keys(T).filter(function (k) { return T[k].reprise && !T[k].fini && !T[k].arret; }); if (!l.length) return;
+      var s = lireSuite();
+      l.forEach(function (k) { var t = T[k]; s[k] = { cle: k, qui: t.qui, titre: t.titre, page: t.page, total: t.total, faits: t.faits, avec: t.avec || 0, reprise: t.reprise, reste: t.reste || null, debut: t.debut, le: Date.now(), onglet: ONGLET, libre: !!libre }; });
+      ecrireSuite(s);
+    }
+    function oublierSuite(cle) { var s = lireSuite(); if (s[cle]) { delete s[cle]; ecrireSuite(s); } }
+    function verrouiller(cle, suite) {   /* suite(true) si cet onglet tient la clé ; le navigateur la rend tout seul si l'onglet meurt */
+      if (!avecVerrous) { suite(true); return; }
+      navigator.locks.request('amx-tache-' + cle, { ifAvailable: true }, function (v) {
+        if (!v) { suite(false); return null; }
+        return new Promise(function (rendre) { VERROUS[cle] = rendre; suite(true); });
+      }).catch(function () {});
+    }
+    function rendreVerrou(cle) { if (VERROUS[cle]) { VERROUS[cle](); delete VERROUS[cle]; } }
+    function reprendre() {
+      var qui = AMX.session && AMX.session.courriel; if (!qui || !lire(CLE.jeton)) return;
+      var s = lireSuite();
+      Object.keys(s).forEach(function (k) {
+        var e = s[k];
+        if (!e || !e.reprise || Date.now() - e.debut > VIE_MS || (Array.isArray(e.reste) && !e.reste.length)) { if (!T[k]) oublierSuite(k); return; }
+        if (e.qui !== qui || T[k] || VERROUS[k] || !GENRES[e.reprise.genre]) return;
+        if (!avecVerrous && !e.libre && Date.now() - e.le < VIVANT_MS) return;
+        verrouiller(k, function (ok) {
+          if (!ok) return;
+          var f = lireSuite()[k]; if (!f || T[k]) { if (!T[k]) rendreVerrou(k); return; }   /* finie entre-temps dans un autre onglet */
+          var t = null; try { t = GENRES[f.reprise.genre](f); } catch (x) {}
+          if (!t) rendreVerrou(k);
+        });
+      });
+    }
+    window.addEventListener('pagehide', function () { garder(true); });
+    document.addEventListener('visibilitychange', function () { if (document.hidden) garder(); });
+    setInterval(function () { if (Object.keys(T).length) garder(); reprendre(); }, 45000);
     function bande() {
       if (!el) {
         el = document.createElement('div'); el.id = 'amx-taches';
@@ -359,7 +402,7 @@
         var titre = document.createElement(t.page ? 'a' : 'b'); titre.textContent = t.titre; titre.setAttribute('style', 'color:#fff;font-weight:600;text-decoration:none;');
         if (t.page) { titre.href = t.page; titre.title = 'Retourner à la page'; }
         var sous = document.createElement('div'); sous.setAttribute('style', 'opacity:.8;font-size:12px;');
-        sous.textContent = t.arret ? 'Arrêt après ce qui est en cours…' : ((t.total ? AMX.fmtNombre(t.faits) + ' / ' + AMX.fmtNombre(t.total) : AMX.fmtNombre(t.faits) + ' fait' + (t.faits > 1 ? 's' : '')) + (t.detail ? ' · ' + t.detail : '') + ' — continue si vous changez de page');
+        sous.textContent = t.arret ? 'Arrêt après ce qui est en cours…' : ((t.total ? AMX.fmtNombre(t.faits) + ' / ' + AMX.fmtNombre(t.total) : AMX.fmtNombre(t.faits) + ' fait' + (t.faits > 1 ? 's' : '')) + (t.detail ? ' · ' + t.detail : '') + (t.reprise ? ' — continue partout, reprend si vous fermez' : ' — continue si vous changez de page'));
         var barre = document.createElement('div'); barre.setAttribute('style', 'height:3px;background:rgba(255,255,255,.18);border-radius:2px;margin-top:5px;overflow:hidden;');
         var plein = document.createElement('i'); plein.setAttribute('style', 'display:block;height:100%;background:#2FB06B;width:' + (pct === null ? 30 : pct) + '%;'); barre.appendChild(plein);
         txt.appendChild(titre); txt.appendChild(sous); txt.appendChild(barre);
@@ -375,20 +418,37 @@
       lancer: function (cle, o) {
         if (T[cle] && !T[cle].fini) return null;
         o = o || {};
-        var t = T[cle] = { cle: cle, titre: o.titre || 'Synchronisation', total: o.total || 0, faits: 0, detail: '', page: o.page || '', arret: false, fini: false, debut: Date.now() };
+        if (o.reprise && !VERROUS[cle]) {
+          var e = lireSuite()[cle];
+          if (e && e.onglet !== ONGLET && !e.libre && e.qui === AMX.session.courriel && Date.now() - e.le < VIVANT_MS) { AMX.toast((o.titre || 'Cette synchronisation') + ' : déjà en cours dans un autre onglet.', 'attention', 6000); return null; }
+          verrouiller(cle, function (ok) { var x = T[cle]; if (!ok && x) { x.arret = true; AMX.toast(x.titre + ' : déjà en cours dans un autre onglet.', 'attention', 6000); } });
+        }
+        var t = T[cle] = { cle: cle, titre: o.titre || 'Synchronisation', total: o.total || 0, faits: o.faits || 0, avec: o.avec || 0, detail: '', page: o.page || '', arret: false, fini: false, debut: o.debut || Date.now(), reprise: o.reprise || null, reste: o.reste || null, qui: AMX.session.courriel };
+        if (t.reprise) garder();
         dessiner(); annoncer(cle); return t;
       },
-      maj: function (t) { if (!t || t.fini) return; clearTimeout(minuterie); minuterie = setTimeout(dessiner, 120); annoncer(t.cle); },
+      maj: function (t) { if (!t || t.fini) return; clearTimeout(minuterie); minuterie = setTimeout(dessiner, 120); if (t.reprise && !tGarder) tGarder = setTimeout(garder, 1200); annoncer(t.cle); },
+      /* une chose de faite : elle sort de ce qui reste (et ne sera pas refaite à la reprise) */
+      fait: function (t, x) { t.faits++; if (t.reste) { var i = t.reste.indexOf(x); if (i >= 0) t.reste.splice(i, 1); } AMX.taches.maj(t); },
       finir: function (t, msg, type) {
-        if (!t || t.fini) return; t.fini = true; delete T[t.cle]; dessiner(); annoncer(t.cle, true);
+        if (!t || t.fini) return; t.fini = true; delete T[t.cle]; if (t.reprise) { oublierSuite(t.cle); rendreVerrou(t.cle); } dessiner(); annoncer(t.cle, true);
         if (msg) AMX.toast(msg, type || 'ok', 9000);
       },
-      arreter: function (cle) { var t = T[cle]; if (!t || t.fini) return; t.arret = true; if (t.surArret) try { t.surArret(); } catch (e) {} dessiner(); annoncer(cle); },
+      arreter: function (cle) { var t = T[cle]; if (!t || t.fini) return; t.arret = true; if (t.reprise) oublierSuite(cle); if (t.surArret) try { t.surArret(); } catch (e) {} dessiner(); annoncer(cle); },
       get: function (cle) { var t = T[cle]; return t && !t.fini ? t : null; },
       enCours: function () { return Object.keys(T).filter(function (k) { return !T[k].fini; }).length; },
+      genres: GENRES, reprendre: reprendre,
+      /* Un envoi en plusieurs morceaux, protégé : fn(t) → promesse. Jamais deux fois en même temps ; null s'il tourne déjà. */
+      suivre: function (cle, o, fn) {
+        var t = AMX.taches.lancer(cle, o);
+        if (!t) { AMX.toast((o.titre || 'Cet envoi') + ' : déjà en cours, il n\'est pas relancé.', 'attention', 6000); return null; }
+        var p; try { p = Promise.resolve(fn(t)); } catch (e) { p = Promise.reject(e); }
+        return p.then(function (r) { AMX.taches.finir(t); return r; }, function (e) { AMX.taches.finir(t); throw e; });
+      },
       toutArreter: function () { Object.keys(T).forEach(function (k) { AMX.taches.arreter(k); }); }
     };
-    window.addEventListener('beforeunload', function (e) { if (AMX.taches.enCours()) { e.preventDefault(); e.returnValue = ''; return ''; } });
+    /* ce qui se reprend tout seul ne demande rien ; un envoi de fichier, oui */
+    window.addEventListener('beforeunload', function (e) { if (Object.keys(T).some(function (k) { return !T[k].fini && !T[k].reprise; })) { e.preventDefault(); e.returnValue = ''; return ''; } });
   })();
 
   AMX.toast = function (texte, type, duree, annuler) {
@@ -742,7 +802,13 @@
      ce geste, une copie gardée par une page depuis plus de RELIRE_MS est relue au serveur (AMX.dureeCopie, utilisée par
      les caches des pages ; AMX.relireDemande pour une page qui garde sa propre copie). Les champs d'un formulaire (fiche
      d'achat, évaluation, panneau, fenêtre) ne font pas tourner la roue : ce sont des saisies, pas des menus. */
-  var RELIRE_MS = 15000;
+  /* 25 déc. (Maxime : « assure-toi qu'elle ne resynchronise pas la même chose ») : 15 s → 2 min quand rien n'a été écrit d'ici ;
+     juste après une écriture (vente, statut, marquage…), encore 15 s pour que toutes les pages la montrent. */
+  var RELIRE_MS = 120000, RELIRE_ECRIT_MS = 15000;
+  var ecritures = { gen: 0, enVol: 0, le: 0 };
+  var ECRITURES_LECTURE = /^(openlaneDirect|openlaneRelire|occasionOpenlane)$/;   /* des lectures chez OpenLane envoyées en POST */
+  AMX.ecrituresEnVol = function () { return ecritures.enVol; };
+  function relireMs() { return Date.now() - ecritures.le < RELIRE_MS ? RELIRE_ECRIT_MS : RELIRE_MS; }
   AMX.RELIRE_MS = RELIRE_MS;
   var CYCLE_SEL = 'select, input[type=radio], input[type=checkbox], input[type=date], input[type=month], [role=tab], [aria-pressed], .segment button, .choix-cie button, .barre-cies button, .inv2-statuts button, ' + NAV_SEL;
   var SAISIE_SEL = '.voile, #maxai-panneau, .panneau, form, .achat-page, .eval-page:not(.registre-page), [data-sans-cycle]';
@@ -767,8 +833,8 @@
   }, true);
   // Un changement de concession (barre du haut, pastilles d'une page, « Voir toutes les concessions ») : roue et relecture.
   document.addEventListener('amx:compagnie', function () { dernierGeste = Date.now(); cycleMenu(); }, true);
-  AMX.dureeCopie = function (ms) { return AMX.gesteMenuRecent() ? Math.min(ms, RELIRE_MS) : ms; };
-  AMX.relireDemande = function (quand) { return AMX.gesteMenuRecent() && Date.now() - (quand || 0) > RELIRE_MS; };
+  AMX.dureeCopie = function (ms) { return AMX.gesteMenuRecent() ? Math.min(ms, relireMs()) : ms; };
+  AMX.relireDemande = function (quand) { return AMX.gesteMenuRecent() && Date.now() - (quand || 0) > relireMs(); };
   var MAJ = { n: 0, carte: null, montreLe: 0, tMontrer: null, tLong: null, tCacher: null };
   function montrerMaj() {
     MAJ.tMontrer = null;
@@ -1029,8 +1095,30 @@
     attenteAppoint.push(partir); setTimeout(partir, max || 2500);
   };
   var getDirect;
+  /* 25 déc. : la même lecture demandée deux fois (on quitte une page et on y revient pendant que Google répond, deux blocs d'une
+     page) ne part qu'une fois : la 2e attend la 1re et reçoit sa propre copie. Au changement de page, une petite lecture faite il
+     y a moins de 2 min est aussi réutilisée. Une écriture entre les deux annule le partage ; « frais », « force » relisent toujours. */
+  var GET_EN_VOL = {}, GET_RECENTS = {}, NON_PARTAGE = /^(permissions|code|verifier|connexion)/;
+  function copieDe(d) { try { return typeof structuredClone === 'function' ? structuredClone(d) : JSON.parse(JSON.stringify(d)); } catch (e) { return JSON.parse(JSON.stringify(d)); } }
   AMX.get = function (params, opts) {
     opts = opts || {};
+    var p0 = params && typeof params === 'object' ? Object.keys(params)[0] : '';
+    if (!p0 || opts.rejoue || opts.lectures === false || NON_PARTAGE.test(p0)) return getOrdonne(params, opts);
+    var cle = AMX.session.courriel + '|' + JSON.stringify(params) + '|' + (opts.copie || '') + '|' + ecritures.gen, menu = AMX.gesteMenuRecent();
+    if (GET_EN_VOL[cle]) { var pp = GET_EN_VOL[cle].then(copieDe); return !opts.discret && menu ? AMX.patienter(pp) : pp; }
+    var petit = !opts.gz && !opts.copie && !params.frais && !params.force, r = GET_RECENTS[cle];
+    if (petit && menu && r && Date.now() - r.le < relireMs()) return Promise.resolve(copieDe(r.d));
+    var p = getOrdonne(params, opts);
+    GET_EN_VOL[cle] = p;
+    p.then(function (d) {
+      delete GET_EN_VOL[cle];
+      if (!petit || !d || d.ok === false || d.refuse || ecritures.enVol) return;
+      Object.keys(GET_RECENTS).forEach(function (k) { if (Date.now() - GET_RECENTS[k].le > RELIRE_MS) delete GET_RECENTS[k]; });
+      GET_RECENTS[cle] = { le: Date.now(), d: copieDe(d) };
+    }, function () { delete GET_EN_VOL[cle]; });
+    return p;
+  };
+  function getOrdonne(params, opts) {
     var cle0 = params && typeof params === 'object' ? Object.keys(params)[0] : String(params || '').split('=')[0];
     if (ROUTES_PRINCIPALES.test(cle0 || '')) {
       principalesEnVol++;
@@ -1046,7 +1134,7 @@
       });
     }
     return getDirect(params, opts);
-  };
+  }
   getDirect = function (params, opts) {
     opts = opts || {};
     if (opts.gz && GZ_POSSIBLE && params && typeof params === 'object' && !params.gz) params = Object.assign({}, params, { gz: 1 });
@@ -1171,6 +1259,10 @@
         minuterie = setTimeout(function () { if (!fini) { total = 2; lancer(); } }, opts.secours === true ? POST_SECOURS_MS : opts.secours);
       });
     };
+    if (corps && corps.action && !ECRITURES_LECTURE.test(corps.action)) {   /* 25 déc. : ce qui était lu avant une écriture n'est plus réutilisé */
+      var vraie = course, finEcrit = function () { ecritures.enVol--; ecritures.gen++; ecritures.le = Date.now(); };
+      course = function () { ecritures.enVol++; ecritures.gen++; var p = vraie(); p.then(finEcrit, finEcrit); return p; };
+    }
     if (!opts.rejouer) return course();
     return course().catch(function (e) {
       var msg = AMX.erreurTexte(e);
@@ -1241,6 +1333,7 @@
 
   AMX.deconnecter = function (message) {
     try { if (AMX.taches) AMX.taches.toutArreter(); } catch (e0) {}
+    GET_EN_VOL = {}; GET_RECENTS = {};
     [CLE.mail, CLE.nom, CLE.role, CLE.jeton, CLE.perms, CLE.expire, CLE.tel, CLE.textos, 'pg_unlocked_v1', 'pg_unlocked_scan_v1'].forEach(effacer);
     try { if (AMX.inventaire) AMX.inventaire.vider(); if (AMX.service && AMX.service.vider) AMX.service.vider(); AMX.cacheLocal.oublier('eblock'); } catch (e) {}
     try { if (AMX.recherche && AMX.recherche.vider) AMX.recherche.vider(); if (AMX.maxai && AMX.maxai.vider) AMX.maxai.vider(); if (AMX.evaluations && AMX.evaluations.vider) AMX.evaluations.vider(); if (AMX.evalDemandes && AMX.evalDemandes.vider) AMX.evalDemandes.vider(); if (AMX.evaluationPrecharger && AMX.evaluationPrecharger.vider) AMX.evaluationPrecharger.vider(); if (AMX.achatsAuto) { AMX.achatsAuto.vider(); if (AMX.achatsAuto.contrats) AMX.achatsAuto.contrats.vider(); } if (AMX.photosD2c) AMX.photosD2c.vider(); if (AMX.lmb) AMX.lmb.vider(); if (AMX.courtoisie) AMX.courtoisie.vider(); if (AMX.exportUS) AMX.exportUS.vider(); if (AMX.portefeuille) AMX.portefeuille.vider(); if (AMX.campagnesRelance) AMX.campagnesRelance.vider(); if (AMX.equite && AMX.equite.vider) AMX.equite.vider(); if (AMX.rh) AMX.rh.vider(); if (AMX.employes) AMX.employes.vider(); if (AMX.sst) AMX.sst.vider(); if (AMX.embauches) AMX.embauches.vider(); } catch (e2) {}   // 22 oct. : recherche et discussion Einstein AI ; 26 oct. : registre des évaluations de l'Accueil
@@ -3493,7 +3586,8 @@
       document.addEventListener('visibilitychange', verifier);
     });
     window.addEventListener('hashchange', function () {
-      if (nouvelle && !document.querySelector('.voile')) recharger();
+      /* 25 déc. : jamais pendant une synchronisation ni une écriture — c'est ce qui les coupait au changement de page. */
+      if (nouvelle && !document.querySelector('.voile') && !AMX.taches.enCours() && !AMX.ecrituresEnVol()) recharger();
     });
     AMX.versionNouvelle = function () { return nouvelle; };
   })();
@@ -3513,6 +3607,7 @@
       chargerProfil();
       // v=39 : les grosses listes partent tout de suite, en parallèle du profil, pour que
       // la première page (et la suivante) s'affichent sans attendre Google.
+      setTimeout(function () { AMX.taches.reprendre(); }, 5000);
       setTimeout(function () { try { AMX.inventaire.precharger(); if (AMX.service && AMX.service.precharger) AMX.service.precharger(); } catch (e) {} }, 50);
     } else {
       porte('');

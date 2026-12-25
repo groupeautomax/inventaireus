@@ -1192,7 +1192,7 @@
     etatProgrammes: etatProgrammes, programmeDeLigne: programmeDeLigne,
     fidelite: chargerFidelite,
     crm: chargerCrm, crmDe: crmDe,
-    vider: function () { cache.donnees = null; cache.le = 0; FID = {}; PROMO = {}; CRM = {}; AMX.cacheLocal.oublier('equite'); Object.keys(SYNCS).forEach(function (c) { if (SYNCS[c].enCours) SYNCS[c].arret = true; }); },
+    vider: function () { cache.donnees = null; cache.le = 0; FID = {}; PROMO = {}; CRM = {}; AMX.cacheLocal.oublier('equite'); },
     /** Lectures OpenLane en cours ou finies, par concession (elles continuent hors de la page Équité). */
     synchros: function () { return SYNCS; },
     /** Comptes actifs d'une concession (ou de toutes), d'après le cache. */
@@ -1316,6 +1316,8 @@
     this.surOpenlane = function () { self.planifierRendu(); };
     var vusValorises = -1;
     this.surSync = function (ev) { var d = ev && ev.detail || {}; if (self.detruit || d.cie !== self.cie) return; var s = SYNCS[self.cie]; self.majSync(); if (d.fini) self.planifierRendu(0); else if (s && s.valorises !== vusValorises) { vusValorises = s.valorises; self.planifierRendu(2500); } };
+    this.surTache = function (ev) { var d = (ev && ev.detail) || {}; if (self.detruit || d.cle !== 'equite:' + self.cie || (SYNCS[self.cie] && SYNCS[self.cie].enCours)) return; self.majSync(); if (d.fini) self.planifierRendu(0); };
+    document.addEventListener('amx:tache', this.surTache);
     document.addEventListener('amx:equiteSync', this.surSync);
     document.addEventListener('amx:openlane', this.surOpenlane);
     if (AMX.openlane && AMX.openlane.charger) AMX.openlane.charger().catch(function () {});
@@ -1323,7 +1325,7 @@
        de l'évaluation du NIV (boîte Canada ou É.-U.), sinon d'un MMR tapé dans la ligne, avec le taux du jour. */
     if (AMX.export && AMX.export.charger) Promise.all([AMX.export.charger(), AMX.export.verdicts ? AMX.export.verdicts() : {}]).then(function (r) { self.us = r[1] || {}; if (!self.detruit) self.planifierRendu(); }).catch(function () {});
   }
-  VueEquite.prototype.demonter = function () { this.detruit = true; clearTimeout(this.minuterieRendu); if (this.sel && this.sel.actif && this.sel.actif()) { try { this.sel.quitter(); } catch (e) {} } document.removeEventListener('amx:openlane', this.surOpenlane); document.removeEventListener('amx:equiteSync', this.surSync); };
+  VueEquite.prototype.demonter = function () { this.detruit = true; clearTimeout(this.minuterieRendu); if (this.sel && this.sel.actif && this.sel.actif()) { try { this.sel.quitter(); } catch (e) {} } document.removeEventListener('amx:openlane', this.surOpenlane); document.removeEventListener('amx:equiteSync', this.surSync); document.removeEventListener('amx:tache', this.surTache); };
   /* Redessin regroupé (lecture OpenLane, export É.-U.) : jamais pendant qu'on tape dans un champ de la page. */
   VueEquite.prototype.planifierRendu = function (ms) {
     var self = this;
@@ -1654,7 +1656,7 @@
     /* Lecture OpenLane automatique : une fois par concession à l'ouverture, les comptes sans valeur (4 nov.). Le bouton
        « Synchroniser OpenLane » du haut de la page relit aussi les valeurs de plus de 30 jours (6 nov.). */
     var nSans = this.lignes.filter(function (r) { return r.sansValeur; }).length;
-    if (nSans && !SYNC_AUTO[this.cie] && this.peutLireOpenlane() && !(SYNCS[this.cie] && SYNCS[this.cie].enCours)) { SYNC_AUTO[this.cie] = true; setTimeout(function () { if (!self.detruit) self.synchroniser(false, true); }, 400); }
+    if (nSans && !SYNC_AUTO[this.cie] && this.peutLireOpenlane() && !(syncDe(this.cie) && syncDe(this.cie).enCours)) { SYNC_AUTO[this.cie] = true; setTimeout(function () { if (!self.detruit) self.synchroniser(false, true); }, 400); }
   };
   /* ---- 6 nov. : les offres de fidélité Hyundai lues dans SmartPortal (Fidelite.gs) — la liste à télécharger, avec ou sans
      contrat Hyundai Finance. Celles d'un client de Hyundai Finance baissent déjà le taux de sa nouvelle mensualité. ---- */
@@ -1774,7 +1776,7 @@
       carte('vert', 'Cibles', n(function (r) { return r.cible; }), 'nouvelle mensualité ≤ actuelle + ' + fmt$(this.params.marge), 'cibles'),
       carte('bleu', 'Équité positive', n(function (r) { return r.equite !== null && r.equite > 0; }), 'valeur > dette (aujourd\'hui)', 'equite'),
       carte('ambre', 'Échéance ≤ 6 mois', n(function (r) { return r.echeanceProche; }), 'contrats qui finissent bientôt', 'proches'),
-      carte(nSans ? 'rouge' : 'gris', 'Sans valeur', nSans, nSans ? (SYNCS[this.cie] && SYNCS[this.cie].enCours ? 'lecture OpenLane en cours' : 'à synchroniser avec OpenLane') : 'tout est valorisé', 'sansValeur'),
+      carte(nSans ? 'rouge' : 'gris', 'Sans valeur', nSans, nSans ? (syncDe(this.cie) && syncDe(this.cie).enCours ? 'lecture OpenLane en cours' : 'à synchroniser avec OpenLane') : 'tout est valorisé', 'sansValeur'),
       carte('bleu', 'Exportables É.-U.', n(function (r) { return r.exportable; }), nCalculUS + ' avec le gros É.-U. calculé', 'exportables'),
       carte(nMeilleurUS ? 'vert' : 'gris', 'Plus payant aux É.-U.', nMeilleurUS, 'gros É.-U. − dette > équité au Canada', 'meilleurUS'),
       (function () { var l = base.filter(function (r) { return r.sauver; }), tot = 0; l.forEach(function (r) { tot += r.interetSauve || 0; }); return carte(l.length ? 'vert' : 'gris', 'Sauver de l\'intérêt', l.length, 'taux ≥ ' + String(nombre(self.params.ecartTaux) !== null ? nombre(self.params.ecartTaux) : 2).replace('.', ',') + ' pts au-dessus d\'aujourd\'hui' + (tot ? ' · ≈ ' + fmt$(tot) + ' d\'intérêts' : ''), 'interet'); })(),
@@ -1853,7 +1855,7 @@
   };
   /** Le gros bouton du haut de la page : lancer ou arrêter la synchronisation. */
   VueEquite.prototype.basculerSync = function () {
-    if (SYNCS[this.cie] && SYNCS[this.cie].enCours) { SYNCS[this.cie].arret = true; this.majSync(); return; }
+    if (AMX.taches.get('equite:' + this.cie)) { AMX.taches.arreter('equite:' + this.cie); this.majSync(); return; }
     if (!this.peutLireOpenlane()) { AMX.toast(AMX.openlane && AMX.openlane.enDirect && AMX.openlane.enDirect() === false ? 'OpenLane n\'est pas connecté au site : un administrateur doit recliquer le favori « Automax ← OpenLane » dans OpenLane.' : 'La lecture OpenLane demande le droit « Fiche d\'achat » ou « Changer le statut ».', 'attention', 7000); return; }
     var neufs = this.aLire(false).length;
     if (!neufs && !this.aLire(true).length) { AMX.toast('Valeurs OpenLane à jour : chaque compte a une valeur lue il y a moins de ' + OL_VIEUX_J + ' jours.', 'ok'); this.majSync(); return; }
@@ -1862,52 +1864,37 @@
   /** Lit sur OpenLane, 3 à la fois, la valeur des comptes de la concession (voir aLire) ; la page se recalcule à mesure. */
   VueEquite.prototype.synchroniser = function (relire, sansValeurSeulement) {
     var cie = this.cie;
-    if (SYNCS[cie] && SYNCS[cie].enCours) return;
+    if ((SYNCS[cie] && SYNCS[cie].enCours) || AMX.taches.get('equite:' + cie)) return;   /* une seule par concession, reprise comprise */
     if (relire) Object.keys(ESSAYES).forEach(function (k) { delete ESSAYES[k]; });
     /* la liste est figée au départ (NIV + km estimé) : la lecture n'a plus besoin de la page */
-    var aLire = this.aLire(relire, sansValeurSeulement).map(function (r) { return { vin: texte(r.compte.vin).toUpperCase(), km: r.kmEstime || '' }; });
+    var aLire = this.aLire(relire, sansValeurSeulement).map(function (r) { return { vin: texte(r.compte.vin).toUpperCase(), km: r.kmEstime || '', cie: cie }; });
     if (!aLire.length) { this.majSync(); return; }
+    /* 10 déc. : aussi dans la bande commune des synchronisations (AMX.taches) ; « Arrêter » de la bande arrête celle-ci. 25 déc. : gardée
+       sur l'appareil, elle repart où elle était si l'onglet est fermé ou rechargé. */
+    var tk = AMX.taches.lancer('equite:' + cie, { titre: 'Équité — ' + nomCie(cie) + ' — valeurs OpenLane', total: aLire.length, page: '#/relance/equite', reste: aLire, reprise: { genre: 'olListe', source: 'equite' } });
+    if (!tk) { this.majSync(); return; }
     var s = SYNCS[cie] = { cie: cie, total: aLire.length, faits: 0, valorises: 0, sansResultat: 0, erreurs: 0, enCours: true, arret: false, message: '', debut: Date.now() };
-    var i = 0, actifs = 0, PAR = 3;
-    /* 10 déc. : aussi dans la bande commune des synchronisations (AMX.taches) ; « Arrêter » de la bande arrête celle-ci. */
-    var tk = AMX.taches ? AMX.taches.lancer('equite:' + cie, { titre: 'Équité — ' + nomCie(cie) + ' — valeurs OpenLane', total: aLire.length, page: '#/relance/equite' }) : null;
-    if (tk) tk.surArret = function () { s.arret = true; syncAnnoncer(cie, false); };
-    var fin = function () {
-      if (!s.enCours) return; s.enCours = false; s.finLe = Date.now(); syncAnnoncer(cie, true);
-      if (tk) AMX.taches.finir(tk);
+    tk.surArret = function () { s.arret = true; syncAnnoncer(cie, false); };
+    AMX.openlane.lireListe(tk, 'equite', function (x, b) {
+      ESSAYES[x.vin] = 1;
+      s.faits = tk.faits; s.valorises = b.avec; s.sansResultat = b.sans; s.erreurs = b.erreurs; if (b.message) s.message = b.message; if (tk.arret) s.arret = true;
+      syncAnnoncer(cie, false);
+    }).then(function () {
+      s.enCours = false; s.finLe = Date.now(); syncAnnoncer(cie, true); AMX.taches.finir(tk);
       /* sur une autre page : un mot quand c'est fini */
       if (!document.querySelector('.eq-sync') && !s.arret) AMX.toast('Synchronisation OpenLane terminée — ' + nomCie(cie) + ' : ' + AMX.fmtNombre(s.valorises) + ' valorisée' + (s.valorises > 1 ? 's' : '') + ' sur ' + AMX.fmtNombre(s.total) + '.', 'ok', 6000);
-    };
-    var suivant = function () {
-      if (s.arret) { if (!actifs) fin(); return; }
-      while (actifs < PAR && i < aLire.length) lancer(aLire[i++]);
-      if (!actifs && i >= aLire.length) fin();
-    };
-    var lancer = function (x0) {
-      actifs++;
-      ESSAYES[x0.vin] = 1;
-      AMX.openlane.direct(x0.vin, x0.km, { source: 'equite', compagnie: cie }).then(function (x) {
-        if (x && x.nonConnecte) { s.arret = true; s.message = x.erreur || 'OpenLane n\'est pas connecté au site : un administrateur doit recliquer le favori « Automax ← OpenLane » dans OpenLane.'; }
-        else if (x && x.refuse) { s.arret = true; s.message = x.erreur || 'Lecture OpenLane refusée pour ce compte.'; }
-        else if (x && x.ok && x.valeur && nombre(x.valeur.prixMoy)) s.valorises++;
-        else s.sansResultat++;
-      }).catch(function (e) {
-        s.erreurs++; s.message = 'OpenLane — ' + AMX.erreurTexte(e);
-        if (s.erreurs >= 5) s.arret = true;
-      }).then(function () {
-        actifs--; s.faits++;
-        if (tk) { tk.faits = s.faits; tk.detail = s.valorises + ' valorisées'; if (s.arret) tk.arret = true; AMX.taches.maj(tk); }
-        syncAnnoncer(cie, false);
-        suivant();
-      });
-    };
+    });
     syncAnnoncer(cie, false);
-    suivant();
   };
+  /* La synchronisation d'une concession : celle de cette page, ou celle reprise après un rechargement. */
+  function syncDe(cie) {
+    var s = SYNCS[cie]; if (s && s.enCours) return s;
+    var t = AMX.taches.get('equite:' + cie); return t ? { cie: cie, total: t.total, faits: t.faits, valorises: t.avec || 0, sansResultat: 0, erreurs: 0, enCours: true, arret: t.arret, message: '' } : (s || null);
+  }
   /** Le gros bouton du haut de la page (passé par la page : ctx.boutonSync) suit la lecture. */
   VueEquite.prototype.majBouton = function () {
     var b = this.ctx.boutonSync; if (!b) return;
-    var s = SYNCS[this.cie] || null, peut = this.peutLireOpenlane();
+    var s = syncDe(this.cie), peut = this.peutLireOpenlane();
     var n = this.lignes && this.lignes.length ? this.aLire(false).length : 0;
     b.disabled = !(this.lignes && this.lignes.length);
     b.classList.toggle('en-cours', !!(s && s.enCours));
@@ -1921,7 +1908,7 @@
     this.majBouton();
     if (!el) return;
     AMX.vider(el);
-    var s = SYNCS[this.cie] || null;
+    var s = syncDe(this.cie);
     var nSans = this.lignes.filter(function (r) { return r.sansValeur; }).length, n = this.lignes.length, nVieux = this.aLire(true).length - nSans;
     el.className = 'eq-sync';
     if (s && s.enCours) {
@@ -2708,18 +2695,20 @@
     var lots = [], n = 0; for (var i = 0; i < lu.lignes.length; i += TAILLE_LOT) lots.push(lu.lignes.slice(i, i + TAILLE_LOT));
     var passage = new Date().toISOString();
     this.btnEnvoyer.disabled = true; this.btnEnvoyer.classList.add('occupe'); this.el.dataset.etat = 'envoi';
-    var resume = null;
+    var resume = null, tk = AMX.taches.lancer('bmwPortefeuille', { titre: 'Portefeuille BMW — envoi du fichier', total: lots.length, page: location.hash });
+    if (!tk) { AMX.toast('Cet envoi est déjà en cours : il n\'est pas relancé.', 'attention'); this.btnEnvoyer.classList.remove('occupe'); return; }
     var suivant = function (j) {
       if (j >= lots.length) return Promise.resolve();
       self.btnEnvoyer.textContent = 'Envoi… ' + Math.min(n + lots[j].length, lu.lignes.length) + ' / ' + lu.lignes.length;
       return AMX.post({ action: 'constructeurImporter', source: 'bmw', dealer: DEALER_BMW, nomConcession: NOM_BMW, phase: 'portefeuille', lignes: lots[j], dernier: j === lots.length - 1, passage: passage }, { delai: 120000 }).then(function (r) {
         if (r && r.ok && Array.isArray(r.vehicules)) throw new Error('Le script du serveur n\'est pas à jour (Equite.gs, Constructeur.gs, RoutesAjout.gs) : déployer une nouvelle version dans l\'éditeur Apps Script.');
         AMX.verifier(r, 'Lot refusé');
-        resume = r.resume || resume; n += lots[j].length;
+        resume = r.resume || resume; n += lots[j].length; tk.faits = j + 1; AMX.taches.maj(tk);
         return suivant(j + 1);
       });
     };
     suivant(0).then(function () {
+      AMX.taches.finir(tk);
       self.btnEnvoyer.textContent = 'Envoyer au site'; self.btnEnvoyer.classList.remove('occupe'); self.el.dataset.etat = 'termine';
       var r = resume || {};
       AMX.vider(self.elResume);
@@ -2728,6 +2717,7 @@
       AMX.toast('Portefeuille BMW importé : ' + (r.total || lu.lignes.length) + ' comptes.', 'ok', 5000);
       return AMX.equite.charger(true).then(function () { self.rendreEtat(); });
     }).catch(function (e) {
+      AMX.taches.finir(tk);
       self.btnEnvoyer.textContent = 'Envoyer au site'; self.btnEnvoyer.classList.remove('occupe'); self.btnEnvoyer.disabled = false; self.el.dataset.etat = 'erreur';
       AMX.vider(self.elResume); self.elResume.appendChild(h('div.eq-resume.erreur', { id: 'eq-erreur', text: 'Import interrompu après ' + n + ' comptes — ' + AMX.erreurTexte(e) }));
       AMX.toast('Import interrompu — ' + AMX.erreurTexte(e), 'erreur', 7000);

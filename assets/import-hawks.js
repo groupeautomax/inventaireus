@@ -473,7 +473,7 @@
   }
   ImportHawks.prototype.volet_equite = function () {
     var self = this, ici = this.tour, zone = h('div'), btn = h('button.btn.primaire', { type: 'button', text: 'Préparer' }), envoi = null, dire = function (t) { vide(zone).appendChild(h('p', { text: t })); };
-    btn.addEventListener('click', function () { btn.disabled = true; self.enCours = true; (envoi ? envoyer : preparer)().catch(function (e) { dire(AMX.erreurTexte(e)); envoi = null; btn.textContent = 'Préparer'; }).then(function () { self.enCours = false; btn.disabled = false; }); });
+    btn.addEventListener('click', function () { btn.disabled = true; self.enCours = true; (envoi ? function () { return AMX.taches.suivre('hawksEquite', { titre: 'Hawkesbury — clients EasyDeal vers Équité', page: location.hash }, envoyer) || Promise.resolve(); } : preparer)().catch(function (e) { dire(AMX.erreurTexte(e)); envoi = null; btn.textContent = 'Préparer'; }).then(function () { self.enCours = false; btn.disabled = false; }); });
     function preparer() {
       dire('Lecture des contrats, d\'Équité, de l\'inventaire et des échanges…');
       return Promise.all([indexClients(), AMX.get({ equite: 1, compagnie: 'HAWKS' }), echanges(function (a, n) { dire('Lecture des échanges : ' + a + ' / ' + n); })].concat(['US', 'CAN', 'DETAIL'].map(function (x) { return AMX.inventaire.lire(x); }))).then(function (z) {
@@ -490,11 +490,11 @@
     function envoyer() {
       var tout = envoi.lignes.concat(envoi.fermer), n = tout.length, nb = envoi.lignes.length, passage = new Date().toISOString(), i = 0, lot = function (essai) {
         if (i >= n) return Promise.resolve();
-        dire('Envoi à Équité : ' + AMX.fmtNombre(i) + ' / ' + AMX.fmtNombre(n) + ' · ne fermez pas la page');
+        dire('Envoi à Équité : ' + AMX.fmtNombre(i) + ' / ' + AMX.fmtNombre(n) + ' · ne fermez pas le site');
         /* dernier: false — un envoi d'EasyDeal ne rend jamais inactif un compte de la Financière GM. */
         return AMX.post({ action: 'constructeurImporter', source: 'easydeal', dealer: 'easydeal-HAWKS', nomConcession: 'Hawkesbury', compagnie: 'HAWKS', phase: 'portefeuille', lignes: tout.slice(i, i + 250), dernier: false, passage: passage }, { delai: 180000 }).then(function (d) {
           if (d && d.reessayer) throw new Error(d.erreur || 'Le serveur est occupé.'); AMX.verifier(d); i += 250; return lot(0);
-        }).catch(function (e) { if (essai >= 3 || self.arret) throw e; return new Promise(function (ok) { setTimeout(ok, 5000); }).then(function () { return lot(essai + 1); }); });
+        }).catch(function (e) { if (essai >= 3) throw e; return new Promise(function (ok) { setTimeout(ok, 5000); }).then(function () { return lot(essai + 1); }); });
       };
       return lot(0).then(function () {
         envoi = null; btn.textContent = 'Préparer'; if (AMX.equite && AMX.equite.vider) AMX.equite.vider(); if (ici !== self.tour) { AMX.toast('Équité est à jour : ' + nb + ' clients.'); return; }
@@ -521,18 +521,22 @@
     });
     btn.addEventListener('click', function () {
       if (!wb || self.enCours) return;
+      /* 25 déc. : l'import continue quand on quitte la page (avant, il s'arrêtait exprès), et ne part jamais deux fois. */
+      var tk = AMX.taches.lancer('hawksImport', { titre: 'Importation Hawks — EasyDeal', total: TABLES.length, page: location.hash });
+      if (!tk) { AMX.toast('L\'importation est déjà en cours : elle n\'est pas relancée.', 'attention'); return; }
       self.enCours = true; btn.disabled = true; fichier.disabled = true;
       var lus = {};
-      TABLES.reduce(function (p, t) { return p.then(function () {
+      TABLES.reduce(function (p, t, no) { return p.then(function () {
+        tk.faits = no; tk.detail = t; AMX.taches.maj(tk);
         if (t === 'Fiches') return self.envoyer(t, regrouper(lus), lignes[t]);
         if (wb.SheetNames.indexOf(t) < 0) { lignes[t].textContent = 'Absent du classeur (attend l\'export de CDK)'; return null; }
         lus[t] = feuille(wb, t); return self.envoyer(t, lus[t].slice(), lignes[t]);
       }); }, Promise.resolve())
         .then(function () { CACHE.m = {}; try { localStorage.removeItem(NOMBRES); } catch (e) {} AMX.toast('Importation terminée.'); }, erreur)
-        .then(function () { self.enCours = false; btn.disabled = false; fichier.disabled = false; });
+        .then(function () { AMX.taches.finir(tk); self.enCours = false; btn.disabled = false; fichier.disabled = false; });
     });
     this.elCorps.appendChild(h('div.carte', [h('div.carte-corps', [
-      h('p', 'Choisissez le classeur « EasyDeal_Hawkesbury_classe » et gardez cette page ouverte pendant l\'envoi. Un nouvel import remplace l\'ancien ; il n\'ajoute pas de doubles.'),
+      h('p', 'Choisissez le classeur « EasyDeal_Hawkesbury_classe » et gardez le site ouvert pendant l\'envoi (vous pouvez changer de page). Un nouvel import remplace l\'ancien ; il n\'ajoute pas de doubles.'),
       h('div', { style: { display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center', margin: '12px 0' } }, [fichier, btn]),
       h('table.tableau', [h('thead', [h('tr', [h('th', 'Onglet'), h('th', 'État')])]), corps])])]));
   };
@@ -541,7 +545,6 @@
     el.textContent = 'Début…';
     return appel({ op: 'debut', table: t, entetes: e }).then(function (d) {
       var suite = function (i) {
-        if (self.arret) throw new Error('Importation arrêtée : la page a été quittée.');
         if (i >= total) return appel({ op: 'fin', table: t, lot: d.lot, attendu: total });
         el.textContent = AMX.fmtNombre(i) + ' / ' + AMX.fmtNombre(total);
         var n = 0, taille = 0; while (n < LOT && i + n < total && (n === 0 || taille < 900000)) { taille += t === 'Fiches' ? v[i + n][2].length : 200; n++; }

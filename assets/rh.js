@@ -1368,7 +1368,7 @@
                 poserDocument(r.document); if (r.deja) deja++; else faits++; return suivant();
               });
             };
-            return suivant();
+            return AMX.taches.suivre('rhHr4', { titre: 'RH — import des modèles de HR4', total: liste.length, page: location.hash }, function () { return suivant(); });
           });
         }).catch(function (e) { progH.textContent = ''; AMX.toast(AMX.erreurTexte(e), 'erreur', 8000); dessiner(); });
       });

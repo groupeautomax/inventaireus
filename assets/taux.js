@@ -502,13 +502,14 @@
   function annoncerLecture() { try { document.dispatchEvent(new CustomEvent('amx:grillesRecues')); } catch (e) {} }
   function lireTout() {
     if (LECTURE.en) return;
-    LECTURE.en = true; LECTURE.arret = false; LECTURE.lus = 0; LECTURE.erreurs = [];
     /* 10 déc. : aussi dans la bande commune des synchronisations (AMX.taches). */
     var tk = AMX.taches ? AMX.taches.lancer('tauxGrilles', { titre: 'Taux Einstein — lecture des grilles reçues', total: 0, page: '#/vente/taux' }) : null;
+    if (AMX.taches && !tk) return;   /* 25 déc. : déjà en cours */
+    LECTURE.en = true; LECTURE.arret = false; LECTURE.lus = 0; LECTURE.erreurs = [];
     if (tk) tk.surArret = function () { LECTURE.arret = true; };
     var finTk = function () { if (tk) AMX.taches.finir(tk); };
-    var vieuxAnnoncer = annoncerLecture;
-    annoncerLecture = function () { if (tk) { tk.faits = LECTURE.lus; tk.total = LECTURE.lus + (LECTURE.reste || 0); if (!LECTURE.en) finTk(); else AMX.taches.maj(tk); } vieuxAnnoncer(); };
+    var vieuxAnnoncer = lireTout.origine || (lireTout.origine = annoncerLecture);
+    annoncerLecture = function () { if (tk && !tk.fini) { tk.faits = LECTURE.lus; tk.total = LECTURE.lus + (LECTURE.reste || 0); if (!LECTURE.en) finTk(); else AMX.taches.maj(tk); } vieuxAnnoncer(); };
     annoncerLecture();
     (function suivant() {
       if (LECTURE.arret) { LECTURE.en = false; annoncerLecture(); return; }
@@ -534,6 +535,8 @@
       'Ils entrent dans vos grilles tels qu\'Einstein AI les a lus.' + (m ? ' Les ' + m + ' qui ne s\'appliquent plus ou sont en double sont écartés : vous les voyez à part.' : ''),
       { ok: 'Tout accepter' }).then(function (oui) {
       if (!oui) return null;
+      var ta = AMX.taches.lancer('tauxAccepter', { titre: 'Taux Einstein — programmes acceptés', total: n, page: '#/vente/taux' });
+      if (!ta) return null;
       ACCEPTER.en = true; ACCEPTER.faits = 0; ACCEPTER.prevus = 0; ACCEPTER.ecartes = 0; ACCEPTER.erreurs = [];
       annoncerLecture();
       return new Promise(function (resoudre) {
@@ -543,15 +546,15 @@
             if (r.grillesRecues !== true || !r.accepterTout) throw new Error(SCRIPT_RECUES);
             ACCEPTER.faits += r.faits || 0; ACCEPTER.prevus += r.prevus || 0; ACCEPTER.ecartes += r.ecartes || 0;
             (r.erreurs || []).forEach(function (t) { ACCEPTER.erreurs.push(t); });
-            recues.quand = 0; vider();
+            recues.quand = 0; vider(); ta.faits = ACCEPTER.faits + ACCEPTER.prevus; AMX.taches.maj(ta);
             if (r.reste && tour < 12) { annoncerLecture(); suivant(tour + 1); return; }
-            ACCEPTER.en = false; annoncerLecture();
+            ACCEPTER.en = false; AMX.taches.finir(ta); annoncerLecture();
             var t = [ACCEPTER.faits + ' programme' + (ACCEPTER.faits > 1 ? 's' : '') + ' accepté' + (ACCEPTER.faits > 1 ? 's' : '')];
             if (ACCEPTER.prevus) t.push(ACCEPTER.prevus + ' prévu' + (ACCEPTER.prevus > 1 ? 's' : '') + ' plus tard');
             if (ACCEPTER.ecartes) t.push(ACCEPTER.ecartes + ' écarté' + (ACCEPTER.ecartes > 1 ? 's' : ''));
             AMX.toast(t.join(' · ') + (ACCEPTER.erreurs.length ? ' · ' + ACCEPTER.erreurs.length + ' refusé(s)' : '') + '.', ACCEPTER.erreurs.length ? 'info' : 'ok', ACCEPTER.erreurs.length ? 9000 : 5000);
             resoudre(r);
-          }).catch(function (e) { ACCEPTER.en = false; annoncerLecture(); AMX.toast('Arrêté — ' + texteErreur(e), 'erreur'); resoudre(null); });
+          }).catch(function (e) { ACCEPTER.en = false; AMX.taches.finir(ta); annoncerLecture(); AMX.toast('Arrêté — ' + texteErreur(e), 'erreur'); resoudre(null); });
         })(1);
       });
     });

@@ -198,28 +198,14 @@
   };
   /** 16 oct. : relit en direct (openlaneRelire, lots de 12) les NIV à relire — km de la fiche d'achat posé après la lecture (import D2C), demandes — puis recharge. */
   ValeursOpenlane.prototype.relire = function () {
-    var self = this, btn = this.btnRelire, total = 0, prev = 0, tours = 0;
+    var self = this, btn = this.btnRelire;
     if (AMX.taches.get('olRelire')) { AMX.taches.arreter('olRelire'); return; }
     /* 10 déc. : la relecture continue quand on change de page (AMX.taches). */
-    var t = AMX.taches.lancer('olRelire', { titre: 'Valeurs OpenLane — relecture', total: 0, page: '#/outils/openlane' });
+    var t = AMX.taches.lancer('olRelire', { titre: 'Valeurs OpenLane — relecture', total: 0, page: '#/outils/openlane', reprise: { genre: 'olRelire' } });
     if (!t) return;
     this.relecture = true;
     if (btn) { btn.classList.add('occupe'); btn.disabled = true; }
-    var fin = function (msg, type) { self.relecture = false; if (btn) { btn.classList.remove('occupe'); btn.disabled = false; } AMX.taches.finir(t, msg, type || 'ok'); self.charger(true); };
-    var tour = function () {
-      tours++;
-      return AMX.post({ action: 'openlaneRelire', max: 12 }, { delai: 150000 }).then(function (r) {
-        if (!r || r.refuse || (r.ok === false && !r.nonConnecte && !total)) { fin((r && r.erreur) || 'Relecture refusée', 'erreur'); return; }
-        total += (r && r.lus) || 0; prev += (r && r.avecPrevision) || 0;
-        if (r && r.nonConnecte) { fin((total ? total + ' NIV relus, puis ' : '') + (r.erreur || 'OpenLane n\'est plus connecté au site.'), 'attention'); return; }
-        t.faits = total; t.total = total + ((r && r.restants) || 0); t.detail = prev + ' avec prévision'; AMX.taches.maj(t);
-        if (t.arret) { fin(total + ' NIV relus — arrêté.', 'attention'); return; }
-        if (btn) btn.textContent = 'Relecture… ' + total + ' lu' + (total > 1 ? 's' : '') + (r.restants ? ', ' + r.restants + ' restant' + (r.restants > 1 ? 's' : '') : '');
-        if (r && r.ok && r.restants > 0 && r.lus > 0 && tours < 15) return tour();
-        fin(total ? total + ' NIV relu' + (total > 1 ? 's' : '') + ' sur OpenLane — ' + prev + ' avec prévision' + (r && r.restants ? ' (' + r.restants + ' restant' + (r.restants > 1 ? 's' : '') + ')' : '') : 'Rien à relire.', total ? 'ok' : 'attention');
-      }, function (e) { fin('Relecture interrompue — ' + AMX.erreurTexte(e) + (total ? ' (' + total + ' NIV relus)' : ''), 'erreur'); });
-    };
-    tour();
+    relireSuite(t, btn, function () { self.relecture = false; if (btn) { btn.classList.remove('occupe'); btn.disabled = false; } self.charger(true); });
   };
   ValeursOpenlane.prototype.demander = function () {
     var self = this, vin = String(this.elNiv.value || '').trim().toUpperCase(), km = String(this.elKm.value || '').trim();
@@ -628,6 +614,47 @@
   // L'ancienne copie non compressée (jusqu'à 4,2 Mo dans localStorage) n'est plus lue : on libère sa place.
   try { localStorage.removeItem('amx_cache_openlane'); } catch (eL) {}
   function indexer(liste) { var idx = {}; (liste || []).forEach(function (r) { if (r && r.vin) idx[String(r.vin).toUpperCase()] = r; }); return idx; }
+  var LUS = {};   /* lus depuis l'ouverture du site : une liste relue du serveur (copie un peu vieille) ne les fait pas oublier */
+  /* les autres onglets ouverts apprennent la valeur tout de suite : ils ne la redemandent pas */
+  var CANAL = null;
+  try {
+    CANAL = new BroadcastChannel('amx_openlane');
+    CANAL.onmessage = function (ev) {
+      var m = ev && ev.data;
+      if (!m || !m.vin || !m.valeur || !(AMX.session && AMX.session.courriel)) return;
+      LUS[m.vin] = { le: m.le, km: m.km, valeur: m.valeur };
+      if (olIndex) olIndex[m.vin] = m.valeur;
+    };
+  } catch (e) { CANAL = null; }
+  var DIRECTS = {};   /* lectures directes en vol, par NIV + km */
+  function enLigne() { return navigator.onLine === false ? new Promise(function (ok) { window.addEventListener('online', function f() { window.removeEventListener('online', f); setTimeout(ok, 1500); }); }) : Promise.resolve(); }
+  /* 25 déc. : reprises après un onglet fermé ou rechargé (AMX.taches) — les listes de NIV, quelle que soit la page qui les a lancées. */
+  AMX.taches.genres.olListe = function (e) {
+    var t = AMX.taches.lancer(e.cle, e); if (!t) return null;
+    AMX.openlane.charger().catch(function () {}).then(function () { return AMX.openlane.lireListe(t, e.reprise.source); }).then(function (b) {
+      AMX.taches.finir(t, b.nonConnecte ? b.message : t.titre + ' : ' + AMX.fmtNombre(t.faits) + ' NIV lus, ' + AMX.fmtNombre(b.avec) + ' avec une valeur' + (b.erreurs ? ' · ' + b.erreurs + ' en erreur' : '') + '.', b.nonConnecte ? 'erreur' : 'ok');
+    });
+    return t;
+  };
+  AMX.taches.genres.olRelire = function (e) { var t = AMX.taches.lancer(e.cle, e); if (t) relireSuite(t, null, function () {}); return t; };
+  function relireSuite(t, btn, apres) {
+    var total = t.faits || 0, prev = t.avec || 0, tours = 0;
+    var fin = function (msg, type) { AMX.taches.finir(t, msg, type || 'ok'); apres(); };
+    var tour = function () {
+      tours++;
+      return enLigne().then(function () { return AMX.post({ action: 'openlaneRelire', max: 12 }, { delai: 150000 }); }).then(function (r) {
+        if (!r || r.refuse || (r.ok === false && !r.nonConnecte && !total)) { fin((r && r.erreur) || 'Relecture refusée', 'erreur'); return; }
+        total += (r && r.lus) || 0; prev += (r && r.avecPrevision) || 0;
+        if (r && r.nonConnecte) { fin((total ? total + ' NIV relus, puis ' : '') + (r.erreur || 'OpenLane n\'est plus connecté au site.'), 'attention'); return; }
+        t.faits = total; t.avec = prev; t.total = total + ((r && r.restants) || 0); t.detail = prev + ' avec prévision'; AMX.taches.maj(t);
+        if (t.arret) { fin(total + ' NIV relus — arrêté.', 'attention'); return; }
+        if (btn) btn.textContent = 'Relecture… ' + total + ' lu' + (total > 1 ? 's' : '') + (r.restants ? ', ' + r.restants + ' restant' + (r.restants > 1 ? 's' : '') : '');
+        if (r && r.ok && r.restants > 0 && r.lus > 0 && tours < 100) return tour();
+        fin(total ? total + ' NIV relu' + (total > 1 ? 's' : '') + ' sur OpenLane — ' + prev + ' avec prévision' + (r && r.restants ? ' (' + r.restants + ' restant' + (r.restants > 1 ? 's' : '') + ')' : '') : 'Rien à relire.', total ? 'ok' : 'attention');
+      }, function (e) { fin('Relecture interrompue — ' + AMX.erreurTexte(e) + (total ? ' (' + total + ' NIV relus)' : ''), 'erreur'); });
+    };
+    tour();
+  }
   AMX.openlane = {
     charger: function (force) {
       if (!force && olIndex && Date.now() - olQuand < 3600000) return Promise.resolve(olIndex);
@@ -664,11 +691,51 @@
       opts = opts || {};
       var corps = { action: 'openlaneDirect', vin: String(vin || '').trim().toUpperCase(), km: km === undefined || km === null || km === '' ? '' : String(km), source: opts.source || 'direct', compagnie: opts.compagnie || '' };
       if (opts.forcer) corps.forcer = true;
-      return AMX.post(corps, { delai: 90000 }).then(function (r) {
-        if (r && r.ok && r.valeur) { directConnu = true; if (!olIndex) olIndex = {}; r.valeur.aLire = false; olIndex[r.valeur.vin] = r.valeur; garderCopie(); }
+      /* 25 déc. : un NIV en cours de lecture (même km) n'est jamais demandé deux fois, peu importe la page. */
+      var cle = corps.vin + '|' + corps.km + '|' + (corps.forcer ? 1 : 0);
+      if (DIRECTS[cle]) return DIRECTS[cle];
+      var lache = function () { delete DIRECTS[cle]; };
+      var p = DIRECTS[cle] = AMX.post(corps, { delai: 90000 }).then(function (r) {
+        if (r && r.ok && r.valeur) { directConnu = true; if (!olIndex) olIndex = {}; r.valeur.aLire = false; olIndex[r.valeur.vin] = r.valeur; LUS[corps.vin] = { le: Date.now(), km: corps.km, valeur: r.valeur }; if (CANAL) { try { CANAL.postMessage({ vin: corps.vin, le: Date.now(), km: corps.km, valeur: r.valeur }); } catch (e) {} } garderCopie(); }
         if (r && r.nonConnecte) directConnu = false;
         return r;
       });
+      p.then(lache, lache);
+      return p;
+    },
+    /** 25 déc. : lecture d'un NIV dans une liste. Déjà lu depuis moins de 24 h à un km proche : on garde cette valeur, sans rappeler
+        OpenLane. Réseau coupé : on attend qu'il revienne et on reprend, au lieu de sauter le NIV. */
+    lire: function (vin, km, opts) {
+      opts = opts || {}; vin = String(vin || '').trim().toUpperCase();
+      var v = !opts.forcer && olIndex && olIndex[vin], t = v && v.luLe && !v.aLire ? new Date(v.luLe).getTime() : 0, k = nombre(km), kv = v ? nombre(v.km) : null;
+      if (t && Date.now() - t < 24 * 3600000 && (!k || (kv !== null && Math.abs(kv - k) <= 2000))) return Promise.resolve({ ok: true, valeur: v, dejaLu: true });
+      var lu = !opts.forcer && LUS[vin];
+      if (lu && Date.now() - lu.le < 24 * 3600000 && (!k || nombre(lu.km) === null || Math.abs(nombre(lu.km) - k) <= 2000)) return Promise.resolve({ ok: true, valeur: lu.valeur, dejaLu: true });
+      var essai = function (n) {
+        return enLigne().then(function () { return AMX.openlane.direct(vin, km, opts); }).catch(function (e) {
+          if (n >= 3 || !(navigator.onLine === false || /Failed to fetch|NetworkError|Load failed|network/i.test(AMX.erreurTexte(e)))) throw e;
+          return new Promise(function (ok) { setTimeout(ok, 4000 * n); }).then(function () { return essai(n + 1); });
+        });
+      };
+      return essai(1);
+    },
+    /** Lit une liste de NIV, 3 à la fois, pour la tâche t (AMX.taches) ; t.reste = [{ vin, km, cie, forcer }]. → { avec, sans, erreurs, nonConnecte, message } */
+    lireListe: function (t, source, surUn) {
+      var file = t.reste.slice(), b = { avec: t.avec || 0, sans: 0, erreurs: 0, suite: 0, nonConnecte: false, message: '' };
+      function suivant() {
+        if (t.arret || t.fini || !file.length) return Promise.resolve();
+        var x = file.shift();
+        return AMX.openlane.lire(x.vin, x.km, { source: source, compagnie: x.cie || '', forcer: !!x.forcer }).then(function (r) {
+          b.suite = 0;
+          if (r && (r.nonConnecte || r.refuse)) { t.arret = true; b.nonConnecte = true; b.message = r.erreur || 'OpenLane n\'est pas connecté au site : ouvrez OpenLane (Outils › Import › Valeurs OpenLane) puis recommencez.'; return; }
+          if (r && r.ok && r.valeur && (nombre(r.valeur.prixMoy) || nombre(r.valeur.prevision))) b.avec++; else b.sans++;
+        }, function (e) { b.erreurs++; b.message = 'OpenLane — ' + AMX.erreurTexte(e); if (++b.suite >= 8) t.arret = true; }).then(function () {
+          t.avec = b.avec; t.detail = b.avec + ' avec une valeur'; AMX.taches.fait(t, x);
+          if (surUn) try { surUn(x, b); } catch (e2) {}
+          return suivant();
+        });
+      }
+      return Promise.all([suivant(), suivant(), suivant()]).then(function () { return b; });
     },
     /** Le site tient-il une session OpenLane (d'après la dernière réponse du serveur) ? null = pas encore su. */
     enDirect: function () { return directConnu; },

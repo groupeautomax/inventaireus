@@ -717,20 +717,11 @@
   function cleTache(conc, inv) { return (inv === 'vente' ? 'venteOpenlane:' : inv ? 'invOpenlane:' : 'evalOpenlane:') + (conc || 'toutes'); }
   function nomConc(conc) { return conc ? (AMX.CONCESSIONS_TOUTES[conc] || conc) : 'toutes les concessions'; }
   function lireEnFond(file, conc, inv) {
-    var t = AMX.taches.lancer(cleTache(conc, inv), { titre: (inv === 'vente' ? 'OpenLane ventes — ' : inv ? 'OpenLane inventaire — ' : 'OpenLane — ') + nomConc(conc), total: file.length, page: inv === 'vente' ? '#/inventaire/invopenlane?voir=ventes' : inv ? '#/inventaire/invopenlane' : '#/inventaire/evaluations?vue=openlane' });
+    var t = AMX.taches.lancer(cleTache(conc, inv), { titre: (inv === 'vente' ? 'OpenLane ventes — ' : inv ? 'OpenLane inventaire — ' : 'OpenLane — ') + nomConc(conc), total: file.length, reste: file.slice(), reprise: { genre: 'olListe', source: inv === 'vente' ? 'vente' : inv ? 'inventaire' : 'evaluation' }, page: inv === 'vente' ? '#/inventaire/invopenlane?voir=ventes' : inv ? '#/inventaire/invopenlane' : '#/inventaire/evaluations?vue=openlane' });
     if (!t) return;
-    var avec = 0, erreurs = 0, nonConnecte = false;
-    function suivant() {
-      if (t.arret || !file.length) return Promise.resolve();
-      var x = file.shift();
-      return AMX.openlane.direct(x.vin, x.km, { source: inv === 'vente' ? 'vente' : inv ? 'inventaire' : 'evaluation', compagnie: x.cie, forcer: !!x.forcer }).then(function (r) {
-        if (r && r.nonConnecte) { t.arret = true; nonConnecte = true; return; }
-        if (r && r.ok && r.valeur && (r.valeur.prixMoy || r.valeur.prevision)) avec++;
-      }, function () { erreurs++; }).then(function () { t.faits++; t.detail = avec + ' avec des ventes'; AMX.taches.maj(t); return suivant(); });
-    }
-    Promise.all([suivant(), suivant(), suivant()]).then(function () {
-      if (nonConnecte) AMX.taches.finir(t, 'OpenLane n\'est pas connecté au site : ouvrez OpenLane (Outils › Import › Valeurs OpenLane) puis recommencez.', 'erreur');
-      else AMX.taches.finir(t, (inv === 'vente' ? 'Ventes vs OpenLane : ' : inv ? 'Comparaison OpenLane (inventaire) : ' : 'Comparaison OpenLane : ') + t.faits + ' NIV lus — ' + avec + ' avec des ventes comparables' + (erreurs ? ' · ' + erreurs + ' en erreur' : ''), 'ok');
+    AMX.openlane.lireListe(t, t.reprise.source).then(function (b) {
+      if (b.nonConnecte) AMX.taches.finir(t, b.message, 'erreur');
+      else AMX.taches.finir(t, (inv === 'vente' ? 'Ventes vs OpenLane : ' : inv ? 'Comparaison OpenLane (inventaire) : ' : 'Comparaison OpenLane : ') + t.faits + ' NIV lus — ' + b.avec + ' avec des ventes comparables' + (b.erreurs ? ' · ' + b.erreurs + ' en erreur' : ''), 'ok');
     });
   }
 

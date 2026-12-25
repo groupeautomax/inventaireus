@@ -2196,15 +2196,17 @@
       var choisis = possibles.filter(function (li) { return self.candSel[li.c.vin]; });
       if (!choisis.length || choisis.length > restant) return;
       self.candOccupe = true; majSel();
-      var faits = [], echecs = [], i = 0;
+      var faits = [], echecs = [], i = 0, tkAjout = null;
       var suivant = function () {
         if (i >= choisis.length) return Promise.resolve();
-        var li = choisis[i++];
+        var li = choisis[i++]; if (tkAjout) { tkAjout.faits = i; A.taches.maj(tkAjout); }
         bSelAj.textContent = 'Ajout ' + i + ' / ' + choisis.length + '…';
         return self.envoyerOffre(li.r.offre).then(function () { faits.push(li.c.vin); delete self.candSel[li.c.vin]; },
           function (er) { echecs.push((li.c.stock ? '# ' + li.c.stock : li.c.vin) + ' : ' + A.erreurTexte(er)); }).then(suivant);
       };
-      suivant().then(function () {
+      var suivi = A.taches.suivre('locationAjout', { titre: 'Location BMW — ajout d\'offres', total: choisis.length, page: location.hash }, function (tk) { tkAjout = tk; return suivant(); });
+      if (!suivi) { self.candOccupe = false; majSel(); return; }
+      suivi.then(function () {
         self.candOccupe = false;
         var pl = faits.length > 1 ? 's' : '';
         A.toast(faits.length + ' offre' + pl + ' ajoutée' + pl + ' à la page' + (echecs.length ? ' ; ' + echecs.length + ' en erreur (' + echecs[0] + ').' : '.'), echecs.length ? 'attention' : 'ok');
@@ -2400,7 +2402,9 @@
       var aRefaire = offres.filter(aRecalculerOffre);
       var toutRecalculer = function (e, liste) {
         var b = e.currentTarget, lib = b.textContent; b.disabled = true; occupe = 'recalcul';
-        self.recalculerOffres(liste, function (i, n) { b.textContent = 'Recalcul ' + i + ' / ' + n + '…'; }).then(function (bilan) {
+        var suivi = A.taches.suivre('locationRecalcul', { titre: 'Location BMW — recalcul des offres', total: liste.length, page: location.hash }, function (tk) { return self.recalculerOffres(liste, function (i, n) { tk.faits = i; A.taches.maj(tk); b.textContent = 'Recalcul ' + i + ' / ' + n + '…'; }); });
+        if (!suivi) { occupe = ''; b.disabled = false; return; }
+        suivi.then(function (bilan) {
           occupe = '';
           A.toast(bilan.refaites ? pl(bilan.refaites, 'offre') + ' recalculée' + (bilan.refaites > 1 ? 's' : '') + (bilan.echecs.length ? ' ; ' + bilan.echecs.length + ' à revoir (voir la liste).' : '.') : 'Aucune offre recalculée : ' + (bilan.echecs[0] ? bilan.echecs[0].raison : 'rien à faire.'), bilan.echecs.length ? 'attention' : 'ok');
           return self.chargerOffres(true);

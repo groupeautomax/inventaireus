@@ -120,14 +120,15 @@
     return AMX.get({ vitrineListe: 1 }).then(function (d) { d = AMX.verifier(d, 'Impossible de lire la vitrine'); cache.vente = d.vehicules || []; cache.cle = d.cle || cache.cle; return cache.vente; }).catch(function () { return []; });
   }
   /* Envoie les publications une à une ; `progres(i, n)` à chaque fin ; résout { faits, erreurs: [{ vin, erreur }] }. */
+  var nLots = 0;
   function publierSuite(corpsListe, progres) {
-    var faits = 0, erreurs = [], i = 0;
+    var faits = 0, erreurs = [], i = 0, tk = AMX.taches.lancer('vitrineLot' + (++nLots), { titre: 'Vitrine — mise à jour des véhicules', total: corpsListe.length, page: '' });
     function suivant() {
-      if (i >= corpsListe.length) return Promise.resolve({ faits: faits, erreurs: erreurs });
+      if (i >= corpsListe.length) { AMX.taches.finir(tk); return Promise.resolve({ faits: faits, erreurs: erreurs }); }
       var c = corpsListe[i++];
       return AMX.post(Object.assign({ action: 'publierVehicule' }, c), { delai: 60000 }).then(function (d) {
         AMX.verifier(d, 'Publication impossible'); if (d.cle) cache.cle = d.cle; faits++;
-      }).catch(function (e) { erreurs.push({ vin: c.vin, erreur: AMX.erreurTexte(e) }); }).then(function () { if (progres) progres(i, corpsListe.length); return suivant(); });
+      }).catch(function (e) { erreurs.push({ vin: c.vin, erreur: AMX.erreurTexte(e) }); }).then(function () { tk.faits = i; AMX.taches.maj(tk); if (progres) progres(i, corpsListe.length); return suivant(); });
     }
     return suivant();
   }

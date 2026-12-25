@@ -858,23 +858,10 @@
   };
   /* 10 déc. : la lecture vit hors de la page (AMX.taches) — elle continue quand on change de page. */
   VuePortefeuille.prototype.lireValeurs = function (liste) {
-    var self = this, i = 0, actifs = 0, cie = this.cie;
-    var t = AMX.taches.lancer('ptfOpenlane', { titre: 'Portefeuille clients — valeurs OpenLane', total: liste.length, page: '#/relance/portefeuille' });
+    var cie = this.cie, reste = liste.map(function (a) { return { vin: a.v.vin, km: a.km || '', cie: cie }; });
+    var t = AMX.taches.lancer('ptfOpenlane', { titre: 'Portefeuille clients — valeurs OpenLane', total: liste.length, page: '#/relance/portefeuille', reste: reste, reprise: { genre: 'olListe', source: 'portefeuille' } });
     if (!t) return Promise.resolve();
-    return new Promise(function (fin) {
-      function suivant() {
-        if ((t.arret || i >= liste.length) && !actifs) { AMX.taches.finir(t, 'Portefeuille : ' + t.faits + ' valeurs OpenLane lues.', 'ok'); return fin(); }
-        while (actifs < 3 && i < liste.length && !t.arret) {
-          var a = liste[i++]; actifs++;
-          AMX.openlane.direct(a.v.vin, a.km || '', { source: 'portefeuille', compagnie: cie }).catch(function () {}).then(function (r) {
-            actifs--; t.faits++; AMX.taches.maj(t);
-            if (r && r.nonConnecte) t.arret = true;
-            suivant();
-          });
-        }
-      }
-      suivant();
-    });
+    return AMX.openlane.lireListe(t, 'portefeuille').then(function (b) { AMX.taches.finir(t, b.nonConnecte ? b.message : 'Portefeuille : ' + t.faits + ' valeurs OpenLane lues.', b.nonConnecte ? 'erreur' : 'ok'); });
   };
 
   /** La cellule « Meilleure offre » : véhicule, paiement, écart avec le paiement actuel. */
@@ -1629,13 +1616,16 @@
       elEnvoi.appendChild(h('div.ptf-h', { text: '4. Envoyer' })); elEnvoi.appendChild(btn); elEnvoi.appendChild(barre); elEnvoi.appendChild(info);
     }
     function envoyer(btn, barre, info) {
+      if (AMX.taches.get('ptfImport')) { AMX.toast('Un import de fichier est déjà en cours : il n\'est pas relancé.', 'attention'); return; }
       btn.disabled = true;
       var lignes = etat.rangs.map(function (r) { var o = {}; etat.assoc.forEach(function (k, j) { if (k && r[j] !== undefined && r[j] !== '') o[k] = String(r[j]); }); return o; });
       var taille = etat.genre === 'bt' ? 2000 : 1000, lots = [], passage = new Date().toISOString(), cumul = { lus: 0, gardes: 0, ignores: 0, nouveaux: 0 };
       for (var i = 0; i < lignes.length; i += taille) lots.push(lignes.slice(i, i + taille));
+      var tk = AMX.taches.lancer('ptfImport', { titre: 'Portefeuille clients — envoi du fichier', total: lots.length, page: '#/relance/portefeuille' });
       var k = 0;
       function suivant() {
         if (k >= lots.length) {
+          AMX.taches.finir(tk);
           info.textContent = 'Terminé : ' + AMX.fmtNombre(cumul.gardes) + ' lignes gardées (' + AMX.fmtNombre(cumul.nouveaux) + ' nouvelles), ' + AMX.fmtNombre(cumul.ignores) + ' ignorées (sans la clé requise). Le portefeuille est rebâti…';
           AMX.toast('Fichier importé — portefeuille rebâti dans un instant.', 'ok');
           self.charger('frais');
@@ -1646,10 +1636,10 @@
           if (!r || r.ok === false || r.refuse) throw new Error((r && r.erreur) || 'Envoi refusé.');
           if (!r.resume) throw new Error('Le script n\'est pas à jour — déployez la version qui contient Portefeuille.gs.');
           ['lus', 'gardes', 'ignores', 'nouveaux'].forEach(function (x) { cumul[x] += r.resume[x] || 0; });
-          k++; barre.firstChild.style.width = Math.round(k / lots.length * 100) + '%';
+          k++; tk.faits = k; AMX.taches.maj(tk); barre.firstChild.style.width = Math.round(k / lots.length * 100) + '%';
           info.textContent = 'Lot ' + k + ' sur ' + lots.length + '…';
           suivant();
-        }).catch(function (e) { btn.disabled = false; info.textContent = 'Arrêté au lot ' + (k + 1) + ' : ' + AMX.erreurTexte(e) + ' (les lots déjà envoyés sont gardés ; renvoyer le fichier ne crée pas de doublon).'; });
+        }).catch(function (e) { AMX.taches.finir(tk, 'Portefeuille : envoi arrêté au lot ' + (k + 1) + ' — ' + AMX.erreurTexte(e), 'erreur'); btn.disabled = false; info.textContent = 'Arrêté au lot ' + (k + 1) + ' : ' + AMX.erreurTexte(e) + ' (les lots déjà envoyés sont gardés ; renvoyer le fichier ne crée pas de doublon).'; });
       }
       suivant();
     }

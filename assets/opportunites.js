@@ -1170,7 +1170,7 @@
       + (nc ? ' · CARFAX : ' + AMX.fmtNombre(nc) + ' annonce' + (nc > 1 ? 's' : '') + ' pas encore lue' + (nc > 1 ? 's' : '') + ' (gratuit : seulement les pastilles d\'un rapport existant, rien de commandé)' : '');
   };
   Opportunites.prototype.synchroniser = function () {
-    var self = this, d = this.donnees, vins = (this.listeSync || []).slice(), total = vins.length, faits = 0, avec = 0, sans = 0;
+    var self = this, d = this.donnees, vins = (this.listeSync || []).slice(), total = vins.length;
     if (AMX.taches.get('occSync')) { AMX.taches.arreter('occSync'); this.btnSync.innerHTML = I.rafraichir + '<span>Arrêt après ce lot…</span>'; return; }
     var aCfx = (this.listeSyncCfx || []).slice();
     if (aCfx.length && cfx()) {
@@ -1180,34 +1180,48 @@
     if (!total || !d) return;
     var b = this.btnSync, parVin = {};
     (d.occasions || []).forEach(function (o) { parVin[o.vin] = o; });
-    /* 10 déc. : la synchronisation continue quand on change de page (AMX.taches, bande en bas à gauche). */
-    var t = AMX.taches.lancer('occSync', { titre: 'Opportunités d\'achat — valeurs OpenLane', total: total, page: '#/outils/opportunites' });
+    /* 10 déc. : la synchronisation continue quand on change de page (AMX.taches, bande en bas à gauche). 25 déc. : elle reprend aussi où
+       elle était si l'onglet est fermé ou rechargé. */
+    var t = AMX.taches.lancer('occSync', { titre: 'Opportunités d\'achat — valeurs OpenLane', total: total, page: '#/outils/opportunites', reste: vins, reprise: { genre: 'occasions' } });
     if (!t) return;
-    this.syncEnCours = true; this.syncArret = false; b.classList.add('occupe'); b.disabled = false;
-    b.title = 'Cliquez pour arrêter';
-    var texte = function () { t.faits = faits; t.detail = avec + ' avec une prévision'; AMX.taches.maj(t); if (!t.arret) b.innerHTML = I.rafraichir + '<span>OpenLane… ' + AMX.fmtNombre(faits) + ' / ' + AMX.fmtNombre(total) + '</span><b>Arrêter</b>'; };
-    var bilan = function () { return AMX.fmtNombre(faits) + ' valeur' + (faits > 1 ? 's' : '') + ' lue' + (faits > 1 ? 's' : '') + ' chez OpenLane : ' + AMX.fmtNombre(avec) + ' avec une prévision' + (sans ? ', ' + AMX.fmtNombre(sans) + ' sans prévision' : '') + '.'; };
-    var fin = function (msg, type) { self.syncEnCours = false; self.syncArret = false; b.classList.remove('occupe'); AMX.taches.finir(t, msg, type); if (!self.detruitOcc) self.charger(true, true); };
+    this.syncEnCours = true; b.classList.add('occupe'); b.disabled = false; b.title = 'Cliquez pour arrêter';
+    var texte = function () { if (!t.arret) b.innerHTML = I.rafraichir + '<span>OpenLane… ' + AMX.fmtNombre(t.faits) + ' / ' + AMX.fmtNombre(total) + '</span><b>Arrêter</b>'; };
     texte();
-    var suite = function (reste) {
-      if (!reste.length) { fin(bilan()); return; }
-      if (t.arret) { fin(bilan() + ' Arrêté : ' + AMX.fmtNombre(reste.length) + ' restent à lire.', 'attention'); return; }
-      var lot = reste.slice(0, 40);
+    suiteOccasions(t, function (r) {
+      Object.keys(r.resultats || {}).forEach(function (v) { var o = parVin[v], x = r.resultats[v]; if (o) Object.keys(x).forEach(function (c) { o[c] = x[c]; }); });
+      texte(); if (!self.detruitOcc) self.rafraichirListeSeule();
+    }, function () { self.syncEnCours = false; b.classList.remove('occupe'); if (!self.detruitOcc) self.charger(true, true); });
+  };
+  /* La lecture elle-même, par lots de 40, sans la page. t.reste = les NIV à lire. */
+  function suiteOccasions(t, surLot, apres) {
+    var sans = 0, vides = 0;
+    var bilan = function () { return AMX.fmtNombre(t.faits) + ' valeur' + (t.faits > 1 ? 's' : '') + ' lue' + (t.faits > 1 ? 's' : '') + ' chez OpenLane : ' + AMX.fmtNombre(t.avec || 0) + ' avec une prévision' + (sans ? ', ' + AMX.fmtNombre(sans) + ' sans prévision' : '') + '.'; };
+    var fin = function (msg, type) { AMX.taches.finir(t, msg, type); apres(); };
+    var suite = function (essai) {
+      if (!t.reste.length) { fin(bilan()); return; }
+      if (t.arret) { fin(bilan() + ' Arrêté : ' + AMX.fmtNombre(t.reste.length) + ' restent à lire.', 'attention'); return; }
+      var lot = t.reste.slice(0, 40);
       AMX.post({ action: 'occasionOpenlane', vins: lot }, { delai: 300000, secours: false }).then(function (r) {
         if (r && r.refuse) { fin(r.erreur || 'Refusé', 'erreur'); return; }
-        if (r && !('resultats' in r) && (r.nonConnecte || r.reessayer)) { fin((faits ? bilan() + ' ' : '') + r.erreur, 'attention'); return; }
+        if (r && !('resultats' in r) && r.reessayer && essai < 4) { setTimeout(function () { suite(essai + 1); }, 15000); return; }
+        if (r && !('resultats' in r) && (r.nonConnecte || r.reessayer)) { fin((t.faits ? bilan() + ' ' : '') + r.erreur, 'attention'); return; }
         if (!r || !('resultats' in r)) { fin('Le script n\'est pas à jour : déployez une nouvelle version (Occasions.gs).', 'erreur'); return; }
-        Object.keys(r.resultats || {}).forEach(function (v) { var o = parVin[v], x = r.resultats[v]; if (o) Object.keys(x).forEach(function (c) { o[c] = x[c]; }); });
-        faits += r.lus || 0; avec += r.avecPrevision || 0; sans += r.sansPrevision || 0;
-        if (r.ok === false) { fin((faits ? bilan() + ' ' : '') + (r.erreur || 'OpenLane a refusé la lecture.'), 'attention'); return; }
-        texte(); if (!self.detruitOcc) self.rafraichirListeSeule();
         var restants = (r.restants || []).filter(function (v) { return lot.indexOf(v) >= 0; });
-        if (!r.lus && restants.length) { fin(bilan() + ' OpenLane est lent : recliquez pour lire le reste.', 'attention'); return; }
-        suite(restants.concat(reste.slice(lot.length)));
-      }).catch(function (e) { fin((faits ? bilan() + ' ' : '') + AMX.erreurTexte(e), 'erreur'); });
+        t.reste = restants.concat(t.reste.slice(lot.length)); t.faits += r.lus || 0; t.avec = (t.avec || 0) + (r.avecPrevision || 0); sans += r.sansPrevision || 0;
+        t.detail = t.avec + ' avec une prévision'; AMX.taches.maj(t);
+        try { surLot(r); } catch (e) {}
+        if (r.ok === false) { fin((t.faits ? bilan() + ' ' : '') + (r.erreur || 'OpenLane a refusé la lecture.'), 'attention'); return; }
+        vides = r.lus ? 0 : vides + 1;
+        if (vides && restants.length) { if (vides >= 4) { fin(bilan() + ' OpenLane est lent : recliquez pour lire le reste.', 'attention'); return; } setTimeout(function () { suite(1); }, 10000); return; }
+        suite(1);
+      }).catch(function (e) {
+        if (essai >= 4) { fin((t.faits ? bilan() + ' ' : '') + AMX.erreurTexte(e), 'erreur'); return; }
+        setTimeout(function () { suite(essai + 1); }, 8000 * essai);   /* réseau ou Google : on réessaie au lieu d'arrêter */
+      });
     };
-    suite(vins);
-  };
+    suite(1);
+  }
+  AMX.taches.genres.occasions = function (e) { var t = AMX.taches.lancer(e.cle, e); if (t) suiteOccasions(t, function () {}, function () {}); return t; };
   /* Redessine la liste et les chiffres pendant la synchronisation (sans toucher au bouton). */
   Opportunites.prototype.rafraichirListeSeule = function () {
     if (!this.donnees) return;

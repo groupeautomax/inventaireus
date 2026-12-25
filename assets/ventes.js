@@ -855,6 +855,8 @@
     var self = this, cie = this.compagnie, nom = AMX.COMPAGNIES_TOUTES[cie] || cie;
     AMX.confirmer('Importer le livre de ' + nom, 'ScanAutomax lit les onglets Neuf, Occasion et Wholesale du livre et crée ici une vente pour chaque ligne inscrite depuis le 1er janvier qui n\'y est pas encore (statut, comptabilisé, profits réels compris). La colonne « ScanAutomax » du livre reçoit l\'identifiant de chaque ligne importée ; rien d\'autre n\'est modifié dans le livre. Relancer l\'import ne crée pas de doublon.', { ok: 'Importer' }).then(function (ok) {
       if (!ok) return;
+      var tk = AMX.taches.lancer('livreImport:' + cie, { titre: 'Import du livre — ' + nom, page: '#/vente/ventes' });
+      if (!tk) { AMX.toast('L\'import de ce livre est déjà en cours : il n\'est pas relancé.', 'attention'); return; }
       var total = { creees: 0, liees: 0, ignorees: 0, passages: 0, erreurs: [] }, btn = document.getElementById('ventes-importer');
       if (btn) { btn.disabled = true; btn.textContent = 'Import en cours…'; }
       var passe = function () {
@@ -863,11 +865,12 @@
           total.creees += r.creees || 0; total.liees += r.liees || 0; total.ignorees += r.ignorees || 0;
           (r.erreurs || []).forEach(function (e) { if (total.erreurs.indexOf(e) < 0) total.erreurs.push(e); });
           if (btn) btn.textContent = 'Import en cours… (' + total.creees + ' importée' + (total.creees > 1 ? 's' : '') + ')';
+          tk.faits = total.creees; AMX.taches.maj(tk);
           if (r.reste && total.passages < 12) return passe();
           return r;
         });
       };
-      passe().then(function (r) {
+      passe().then(function (r) { AMX.taches.finir(tk); return r; }, function (e) { AMX.taches.finir(tk); throw e; }).then(function (r) {
         AMX.toast(total.creees + ' vente' + (total.creees > 1 ? 's' : '') + ' importée' + (total.creees > 1 ? 's' : '') + ' du livre de ' + nom + (total.liees ? ', ' + total.liees + ' liée' + (total.liees > 1 ? 's' : '') : '') + (r && r.reste ? ' — ' + r.reste + ' ligne(s) restent : relancez' : '') + '.', 'ok', 9000);
         if (total.erreurs.length) AMX.toast('Import — ' + total.erreurs.slice(0, 2).join(' · ') + (total.erreurs.length > 2 ? ' · (+' + (total.erreurs.length - 2) + ')' : ''), 'erreur', 14000);
         AMX.ventes.invalider(); self.chargerVue(true);

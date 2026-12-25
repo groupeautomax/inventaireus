@@ -232,8 +232,9 @@
   };
   ImportD2c.prototype.importer = function (cie) {
     var self = this;
-    this.marquer('import');
-    return this.envoyer(cie, 'importer').then(function (d) {
+    var envoi = AMX.taches.suivre('d2cImport:' + cie, { titre: 'Import D2C — ' + nomCie(cie), page: location.hash }, function () { self.marquer('import'); return self.envoyer(cie, 'importer'); });
+    if (!envoi) return Promise.reject(new Error('import déjà en cours'));   /* 25 déc. : jamais deux fois le même */
+    return envoi.then(function (d) {
       AMX.toast(nomCie(cie) + ' : ' + (d.resume || 'import terminé'), 'ok', 9000);
       // Ce qui est partagé avec les autres pages se recharge.
       try { if (AMX.inventaire && AMX.inventaire.tout) AMX.inventaire.tout(true).catch(function () {}); } catch (e) {}

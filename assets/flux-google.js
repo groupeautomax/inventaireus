@@ -311,7 +311,9 @@
         AMX.toast(total + ' fiche' + (total > 1 ? 's' : '') + ' lue' + (total > 1 ? 's' : '') + ' sur le site (' + r.fiches + ' au total).', 'ok');
       });
     };
-    tour().then(function () { return self.charger(true); }).catch(function (e) { AMX.toast(AMX.erreurTexte(e), 'erreur', 8000); }).then(function () { b.disabled = false; b.textContent = 'Relire le site de la concession'; });
+    var p = AMX.taches.suivre('fluxSite:' + cie, { titre: 'Annonces Google — lecture du site', page: location.hash }, tour);
+    if (!p) { b.disabled = false; return; }
+    p.then(function () { return self.charger(true); }).catch(function (e) { AMX.toast(AMX.erreurTexte(e), 'erreur', 8000); }).then(function () { b.disabled = false; b.textContent = 'Relire le site de la concession'; });
   };
   VueFlux.prototype.retirerOuRemettre = function (vin, choix, raison) {
     var self = this, cie = this.cie || 'BMW';

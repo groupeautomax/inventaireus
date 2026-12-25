@@ -218,7 +218,14 @@
   /* Détail ou flotte (Maxime, 10 oct. : « une unité FNR veut dire flotte, il faut les séparer en flotte et détail pour GM »).
      Stock GM : le type de commande du portail (extra.typeCommande) — TRE / SRE = détail, FNR / FCN… (F…) = flotte ; les
      unités sans type (feed DMS, Hyundai) comptent au détail. Ventes déclarées GM : les livraisons « parcs » (codes 035, 038). */
-  function typeUnite(v) { var tc = String(((v && v.extra) || {}).typeCommande || '').toUpperCase(); return tc ? (/^F/.test(tc) ? 'flotte' : 'detail') : ''; }
+  /* 25 déc. (Maxime : « F toujours flotte ») : sans type au DMS, celui du portail GM pour le même NIV, sinon le # de stock — à Ste-Marie,
+     F + chiffre (F27271, F26A32) = flotte. Vérifié ce jour-là : 142 stocks F, aucun commandé en détail chez GM. */
+  function typeCommandeDe(v) {
+    var tc = ((v && v.extra) || {}).typeCommande; if (tc || !v) return String(tc || '').toUpperCase();
+    var j = jumeauGm(v); tc = j && (j.extra || {}).typeCommande; if (tc) return String(tc).toUpperCase();
+    return v.compagnie === 'STM' && /^F\d/i.test(String(v.stock || '').trim()) ? 'FLOTTE' : '';
+  }
+  function typeUnite(v) { var tc = typeCommandeDe(v); return tc ? (/^F/.test(tc) ? 'flotte' : 'detail') : ''; }
   function estFlotte(v) { return typeUnite(v) === 'flotte'; }
   function commandeAttente(c) { return String((c && c.etat) || '') === 'attente'; }   /* RFO (demande d'allocation) : pas encore une commande placée */
   function commandeFlotte(c) { return /^F/.test(String((c && c.typeCommande) || '').toUpperCase()); }
@@ -2434,7 +2441,7 @@
       var km = kmDe(v), pd = pdsfDe(v);
       var tr = h('tr.rangee' + (v.enStock ? '' : '.sorti') + (cat ? '.marq-' + cat : '') + (absent ? '.absent-dms' : ''), [
         h('td', { text: v.stock || '—' }),
-        h('td.vehicule', [h('div.nom', [nomVehicule(v), AMX.cfxPastilles ? AMX.cfxPastilles.puce(v.vin) : null, estFlotte(v) ? h('span.badge.ambre.sans-point.neufs-flotte-badge', { text: 'Flotte', title: 'Commande ' + ((v.extra || {}).typeCommande || '') + ' (flotte / parcs)' }) : null]), h('div.vin', { text: v.vin + (v.modelNum ? ' · ' + v.modelNum : '') + (fanTexte(v) ? ' · ' + fanTexte(v) : '') + ((v.extra || {}).code ? ' · évol. ' + v.extra.code : '') }), h('div.sous-ui2', { text: [v.couleur, moteurDe(v)].filter(Boolean).join(' · ') })]),   /* v138 (ui2) : couleur et moteur sous le nom, deux colonnes de moins */
+        h('td.vehicule', [h('div.nom', [nomVehicule(v), AMX.cfxPastilles ? AMX.cfxPastilles.puce(v.vin) : null, estFlotte(v) ? h('span.badge.ambre.sans-point.neufs-flotte-badge', { text: 'Flotte', title: (v.extra || {}).typeCommande ? 'Commande ' + v.extra.typeCommande + ' (flotte / parcs)' : 'Flotte (portail GM ou # de stock F…)' }) : null]), h('div.vin', { text: v.vin + (v.modelNum ? ' · ' + v.modelNum : '') + (fanTexte(v) ? ' · ' + fanTexte(v) : '') + ((v.extra || {}).code ? ' · évol. ' + v.extra.code : '') }), h('div.sous-ui2', { text: [v.couleur, moteurDe(v)].filter(Boolean).join(' · ') })]),   /* v138 (ui2) : couleur et moteur sous le nom, deux colonnes de moins */
         h('td.col-moteur', { text: moteurDe(v) || '—', title: 'Moteur' }),
         h('td.col-couleur', { text: v.couleur || '—' }),
         h('td.num', [h('span' + (km.source === 'defaut' ? '.km-defaut' : ''), { text: AMX.fmtNombre(km.km) + ' km', title: 'Km ' + KM_SOURCES[km.source] + (km.source === 'defaut' ? ' — cliquez Marquer pour l\'indiquer' : '') })]),
@@ -2501,7 +2508,7 @@
       d.montants && estMarqueGm(v) ? h('h4', 'Facture GM') : null,
       d.montants && estMarqueGm(v) ? blocFactureGm(v) : null,
       h('h4', 'Véhicule'),
-      dl([['NIV', v.vin], ['# Stock', v.stock], ['Moteur', moteurDe(v)], ['Km', AMX.fmtNombre(kmDe(v).km) + ' km (' + KM_SOURCES[kmDe(v).source] + ')'], ['Code modèle', v.modelNum], ['Type', typeUnite(v) === 'flotte' ? 'Flotte (' + (x.typeCommande || '') + ')' : (x.typeCommande ? 'Détail (' + x.typeCommande + ')' : '')], ['FAN / NCP (compte parc)', x.ncp ? x.ncp + (x.ncpNom ? ' — ' + x.ncpNom : '') : ''], ['FAN utilisateur final', x.ncpFinal], ['Commande', x.commande], ['Évolution (code GM)', x.code ? x.code + (x.etape ? ' — ' + x.etape : '') : ''], ['Livraison prévue (ETA)', x.eta ? AMX.fmtDate(x.eta) : ''], ['Série', x.serie], ['Carrosserie', v.carrosserie === 'T' ? 'Camion / VUS' : (v.carrosserie === 'C' ? 'Auto' : '')], ['Groupe', x.groupe], ['Couleur', v.couleur + (v.couleurCode ? ' (' + v.couleurCode + ')' : '')], ['Intérieur', v.couleurInt], ['Cylindres', x.cylindres], ['Transmission', x.transmission], ['Carburant', x.carburant]]),
+      dl([['NIV', v.vin], ['# Stock', v.stock], ['Moteur', moteurDe(v)], ['Km', AMX.fmtNombre(kmDe(v).km) + ' km (' + KM_SOURCES[kmDe(v).source] + ')'], ['Code modèle', v.modelNum], ['Type', typeUnite(v) === 'flotte' ? 'Flotte' + (x.typeCommande ? ' (' + x.typeCommande + ')' : '') : (x.typeCommande ? 'Détail (' + x.typeCommande + ')' : '')], ['FAN / NCP (compte parc)', x.ncp ? x.ncp + (x.ncpNom ? ' — ' + x.ncpNom : '') : ''], ['FAN utilisateur final', x.ncpFinal], ['Commande', x.commande], ['Évolution (code GM)', x.code ? x.code + (x.etape ? ' — ' + x.etape : '') : ''], ['Livraison prévue (ETA)', x.eta ? AMX.fmtDate(x.eta) : ''], ['Série', x.serie], ['Carrosserie', v.carrosserie === 'T' ? 'Camion / VUS' : (v.carrosserie === 'C' ? 'Auto' : '')], ['Groupe', x.groupe], ['Couleur', v.couleur + (v.couleurCode ? ' (' + v.couleurCode + ')' : '')], ['Intérieur', v.couleurInt], ['Cylindres', x.cylindres], ['Transmission', x.transmission], ['Carburant', x.carburant]]),
       h('h4', { text: origineDe(v) === 'constructeur' ? 'Au portail du constructeur' : 'Au DMS / fichier' }),
       dl([['Statut', s.libelle + (v.statut ? ' (' + v.statut + ')' : '')], ['Emplacement', v.emplacement], ['Reçu le', v.recuLe ? AMX.fmtDate(v.recuLe) : ''], ['Jours en stock', fmtJours(v.jours)], ['Sorti le', v.sortiLe ? AMX.fmtDate(v.sortiLe) : ''], ['Mémo', v.memo], ['Vu dans le feed', (v.premiereVue ? 'du ' + AMX.fmtDate(v.premiereVue) : '') + (v.derniereVue ? ' au ' + AMX.fmtDate(v.derniereVue, true) : '')]]),
       (v.options || []).length || (v.ensembles || []).length ? h('h4', 'Options et ensembles') : null,

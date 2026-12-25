@@ -261,15 +261,17 @@
     [/ENVISTA/, 'Buick', 'Envista'], [/ENCLAVE/, 'Buick', 'Enclave'], [/LYRIQ/, 'Cadillac', 'Lyriq'], [/OPTIQ/, 'Cadillac', 'Optiq'], [/VISTIQ/, 'Cadillac', 'Vistiq'], [/\bCT4\b/, 'Cadillac', 'CT4'], [/\bCT5\b/, 'Cadillac', 'CT5'],
     [/\bXT4\b/, 'Cadillac', 'XT4'], [/\bXT5\b/, 'Cadillac', 'XT5'], [/\bXT6\b/, 'Cadillac', 'XT6'], [/ACADIA/, 'GMC', 'Acadia'], [/TERRAIN/, 'GMC', 'Terrain'], [/CANYON/, 'GMC', 'Canyon'], [/COLORADO/, 'Chevrolet', 'Colorado'],
     [/CORVETTE/, 'Chevrolet', 'Corvette'], [/TRAVERSE/, 'Chevrolet', 'Traverse'], [/\bTRAX\b/, 'Chevrolet', 'Trax'], [/MALIBU/, 'Chevrolet', 'Malibu'], [/SAVANA/, 'GMC', 'Savana'], [/EXPRESS/, 'Chevrolet', 'Express']];
-  var fichesGm = { donnees: null, jumeaux: {}, familles: null };
+  var fichesGm = { donnees: null, jumeaux: {}, dms: {}, familles: null };
   function indexerGm(d) {   /* une fois par lecture : le véhicule du DMS retrouvé au portail GM (même concession, même NIV) */
     if (!d || fichesGm.donnees === d) return;
-    var j = {}; (d.vehicules || []).forEach(function (v) { if (v.vin && v.enStock && CIES_GM.indexOf(v.compagnie) >= 0 && origineDe(v) === 'constructeur') j[v.compagnie + '|' + v.vin] = v; });
-    fichesGm = { donnees: d, jumeaux: j, familles: new WeakMap() };
+    var j = {}, m = {}; (d.vehicules || []).forEach(function (v) { if (v.vin && v.enStock && CIES_GM.indexOf(v.compagnie) >= 0) (origineDe(v) === 'constructeur' ? j : m)[v.compagnie + '|' + v.vin] = v; });
+    fichesGm = { donnees: d, jumeaux: j, dms: m, familles: new WeakMap() };
   }
+  /* En transit au portail GM et pas (encore) au DMS de la même concession : tout Hawkesbury, une partie de Ste-Marie. */
+  function routePortail(v) { return v.enStock && origineDe(v) === 'constructeur' && CIES_GM.indexOf(v.compagnie) >= 0 && /TRANSIT/.test(String(v.statutLibelle || '').toUpperCase()) && !fichesGm.dms[v.compagnie + '|' + v.vin]; }
   function jumeauGm(v) { return origineDe(v) === 'dms' ? fichesGm.jumeaux[v.compagnie + '|' + v.vin] || null : null; }
   function chercherFamille(v) {
-    var m = normTexte(v.modele), t = (m + ' ' + normTexte(v.version)).trim(), camion = /SILVERADO|SIERRA/.exec(m) || /SILVERADO|SIERRA/.exec(t);
+    var m = normTexte(v.modele), t = (m + ' ' + normTexte(v.version)).trim(), camion = /SILVERADO|SIERRA/.exec(m) || (FAMILLES_GM.some(function (x) { return x[0].test(m); }) ? null : /SILVERADO|SIERRA/.exec(t));   /* le portail écrit « Yukon › SIERRA : AT4X/YUKON/YKNXL : … » : le modèle prime */
     if (camion) {
       var nom = camion[0] === 'SIERRA' ? 'Sierra' : 'Silverado', marque = nom === 'Sierra' ? 'GMC' : 'Chevrolet';
       if (/\bEV\b/.test(t)) return { marque: marque, nom: nom + ' EV' };
@@ -286,15 +288,14 @@
   function familleDe(v) {
     if (CIES_GM.indexOf(v.compagnie) < 0) return { marque: nomMarque(v.marque), nom: v.modele || '' };
     var garde = fichesGm.familles && fichesGm.familles.get(v); if (garde) return garde;
-    var f = chercherFamille(v), j = f && !f.flou ? null : jumeauGm(v);
-    if (j) f = chercherFamille(j) || f;
+    var j = jumeauGm(v), f = (j && chercherFamille(j)) || chercherFamille(v);   /* même NIV au portail GM : son modèle fait foi */
     f = f || { marque: nomMarque(v.marque), nom: v.modele || '' };
     if (fichesGm.familles) fichesGm.familles.set(v, f);
     return f;
   }
   /* La version sans répéter le modèle (« TAHOE RST 4RM » → « RST 4RM ») ; vide au DMS (Hawkesbury) : celle du portail GM. */
   function versionCourte(v) {
-    var j = v.version ? null : jumeauGm(v), t = String(v.version || (j && j.version) || '').trim();
+    var j = v.version ? null : jumeauGm(v), t = String(v.version || (j && j.version) || '').split(' : ').pop().trim();
     if (CIES_GM.indexOf(v.compagnie) < 0) return t;
     familleDe(v).nom.split(' ').concat(['Silverado', 'Sierra']).forEach(function (m) { t = t.replace(new RegExp('(^|\\s)' + m + '(?=\\s|$)', 'i'), ' '); });
     return t.replace(/\b[24]WD\b|\b4dr\b/gi, ' ').replace(/\s+/g, ' ').trim();
@@ -1522,10 +1523,10 @@
   }
   /* 25 déc. (Maxime : « rendre le tableau des échanges entre dealer GM simple à utiliser en ayant une vue d'ensemble ») : chaque modèle
      sur une ligne, les disponibles des deux concessions côte à côte ; la ligne s'ouvre sur les véhicules, avec « Demander ». L'inventaire
-     est celui de la liste (DMS s'il y en a un), sans la flotte. */
+     est celui de la liste (DMS s'il y en a un), plus ce que le portail GM a en transit, sans la flotte. */
   VueNeufs.prototype.vueEnsembleEchanges = function () {
     var self = this, e = this.ech = this.ech || { q: '', marque: '', cote: '', ouvert: '' }, def = AMX.neufs.originesDefaut();
-    var stock = (this.donnees.vehicules || []).filter(function (v) { return v.enStock && cieEchange(v.compagnie) && origineDe(v) === def[v.compagnie] && !estFlotte(v) && estDisponible(v) && !estEchange(v); });
+    var stock = (this.donnees.vehicules || []).filter(function (v) { return v.enStock && cieEchange(v.compagnie) && (origineDe(v) === def[v.compagnie] || routePortail(v)) && !estFlotte(v) && estDisponible(v) && !estEchange(v); });
     var connu = {}; stock.forEach(function (v) { connu[v.compagnie] = true; });
     var marques = {}; stock.forEach(function (v) { marques[familleDe(v).marque] = true; });
     var demandes = {}; ((this.echanges && this.echanges.echanges) || []).forEach(function (o) { if (o.statut === 'en_attente' && o.vin) demandes[o.aCompagnie + '|' + o.vin] = o.id; });
@@ -1568,7 +1569,7 @@
     var champ = h('input.saisie', { type: 'search', value: e.q, placeholder: 'Modèle, version, couleur, # stock…', 'aria-label': 'Chercher un véhicule à échanger', autocomplete: 'off', oninput: AMX.debounce(function (ev) { e.q = ev.target.value; dessiner(); }, 120) });
     var choix = function (nom, valeurs, cle) { return h('select.saisie', { 'aria-label': nom, onchange: function (ev) { e[cle] = ev.target.value; dessiner(); } }, valeurs.map(function (x) { return h('option', { value: x[0], text: x[1], selected: e[cle] === x[0] || null }); })); };
     dessiner();
-    return h('div.ech-bloc', [h('h3', 'Vue d\'ensemble des neufs disponibles'), h('div.ech-barre', [champ, choix('Marque', [['', 'Toutes les marques']].concat(Object.keys(marques).sort().map(function (m) { return [m, m]; })), 'marque'), choix('Modèles à montrer', [['', 'Tous les modèles'], ['seul', 'Dans une seule concession'], ['vieux', 'Avec des plus de 60 jours']], 'cote')]), cadre]);
+    return h('div.ech-bloc', [h('h3', 'Vue d\'ensemble des neufs disponibles'), h('small.doux', { text: 'Au détail, en route compris (DMS et portail GM). Sans les vendus, les démos ni la flotte.' }), h('div.ech-barre', [champ, choix('Marque', [['', 'Toutes les marques']].concat(Object.keys(marques).sort().map(function (m) { return [m, m]; })), 'marque'), choix('Modèles à montrer', [['', 'Tous les modèles'], ['seul', 'Dans une seule concession'], ['vieux', 'Avec des plus de 60 jours']], 'cote')]), cadre]);
   };
   /* Formulaire de demande : concession demandeuse, concession qui a le véhicule, véhicule (fiche) ou modèle recherché, message, aperçu du texto. */
   VueNeufs.prototype.demanderEchange = function (v) {
@@ -2260,11 +2261,13 @@
     var liste = function (cle, test) { return self.filtrees(null, cle).filter(function (v) { return v.enStock && test(v); }); };
     var enRoute = liste('statut', estEnRoute), dispo = liste('dispo', estDisponible), vieux = liste('tranche', plusDe60), vendus = liste('dispo', function (v) { return categorieIndispo(v) === 'vendu'; });
     var nDispoRoute = dispo.filter(estEnRoute).length, max = vieux.reduce(function (m, v) { return Math.max(m, v.jours || 0); }, 0);
+    var nPortail = 0;   /* DMS affiché : ce que le portail GM a en transit et que le DMS n'a pas, mêmes choix */
+    if (this.origineCourante() === 'dms' && (this.originesDispo().constructeur)) { var og = this.origine; this.origine = 'constructeur'; try { nPortail = this.filtrees(null, 'statut').filter(routePortail).length; } finally { this.origine = og; } }
     var nSortis = lignes.length - lignes.filter(stock).length, filtre = !!this.marque || Object.keys(f).some(function (k) { return !!f[k]; });
     AMX.vider(this.elTuiles2);
     [[filtre ? 'Selon vos choix' : 'Total', lignes.length, nSortis ? 'dont ' + nSortis + ' sorti' + (nSortis > 1 ? 's' : '') : (filtre ? 'toucher pour tout revoir' : 'neufs dans la liste'), null, '', ''],
       ['Disponibles', dispo.length, nDispoRoute ? 'dont ' + nDispoRoute + ' en route' : 'à vendre', 'dispo', 'dispo', ''],
-      ['En route', enRoute.length, 'commandés ou en transit', 'statut', EN_ROUTE, ''],
+      ['En route', enRoute.length, nPortail ? '+ ' + nPortail + ' au portail GM' : 'commandés ou en transit', 'statut', EN_ROUTE, ''],
       ['Vendus à livrer', vendus.length, 'encore au stock', 'dispo', 'vendu', ''],
       ['Plus de 60 jours', vieux.length, max ? 'le plus vieux : ' + max + ' jours' : 'aucun', 'tranche', 'plus60', vieux.length ? 'rouge' : '']
     ].forEach(function (t) {

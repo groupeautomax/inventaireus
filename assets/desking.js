@@ -701,8 +701,8 @@
     var self = this, o = this.o, v = this.v; A.vider(this.elForm); this.placer(); if (!v) return;
     this.elForm.appendChild(h('section.dk-bloc', [h('h2', 'Véhicule'), h('div.dk-veh', [h('strong', { text: [v.annee, v.marque, v.modele].join(' ') }), h('p', { text: [v.version, v.moteur, v.couleur].filter(Boolean).join(' · ') }), h('p', { text: (this.pdsfApprox ? 'PDSF environ ' : 'PDSF ') + (this.pdsf ? arg(this.pdsf) : 'inconnu') + (this.transport ? ' + transport ' + arg(this.transport) : '') }), h('p', { text: [v.stock ? '# ' + v.stock : '', 'NIV ' + v.vin, v.jours ? v.jours + ' jours en stock' : ''].filter(Boolean).join(' · ') }), h('button.btn.petit', { type: 'button', text: 'Changer de véhicule', onclick: function () { self.v = null; self.tout(); } })])]));
     this.elForm.appendChild(this.bloc('Client', o.client, [h('div.dk-g2', [this.champ('client', 'Nom', '', { inputmode: 'text', placeholder: '' }), this.champ('telephone', 'Téléphone', '', { inputmode: 'tel', placeholder: '' })]), esp(), this.champ('actuel', 'Son paiement actuel par mois')], true));
-    this.elForm.appendChild(this.bloc('Prix', '', [h('div.dk-g2', [this.champ('prix', 'Prix du collant GM'), this.champ('augmentation', 'Augmentation de prix')]), h('p.dk-final', [h('span', { text: 'Prix final avant rabais' }), this.elFinal = h('b')]), h('p.dk-aide', 'L\'augmentation s\'ajoute au prix et au coûtant. Elle ne paraît ni au contrat ni devant le client.'), this.aideHausse(), esp(), h('div.dk-g2', [this.champ('rabaisConcession', 'Rabais de la concession'), this.champ('comptant', 'Comptant du client'), this.champ('frais', 'Autres frais')]), esp(), this.choixProvince()], true));
-    this.elForm.appendChild(this.blocEchanges());
+    this.elForm.appendChild(this.bloc('Prix', '', [h('div.dk-g2', [this.champ('prix', 'Prix du collant GM'), this.champ('augmentation', 'Augmentation de prix')]), h('p.dk-final', [h('span', { text: 'Prix final avant rabais' }), this.elFinal = h('b')]), h('p.dk-aide', 'L\'augmentation s\'ajoute au prix et au coûtant. Elle ne paraît ni au contrat ni devant le client.'), this.aideHausse(), esp(), h('div.dk-g2', [this.champ('comptant', 'Comptant du client'), this.champ('frais', 'Autres frais')]), esp(), this.choixProvince()], true));
+    
     this.elForm.appendChild(this.bloc('Financement', o.terme + ' mois', [this.puces('terme', TERMES.map(function (n) { return [n, n + ' mois']; }), 'Durée du prêt'), esp(), this.puces('freq', [[12, 'Mois'], [26, '2 semaines'], [52, 'Semaine']], 'Fréquence'), esp(), this.puces('credit', [[0, 'Préférentiel'], [1, 'Niveau 1'], [2, 'Niveau 2'], [3, 'Niveau 3']], 'Crédit du client'), esp(),
       this.champ('tauxBanque', 'Taux ordinaire de la banque (%)', o.tauxMain ? 'Taux entré à la main.' : (this.parBanque && this.parBanque[o.terme] ? this.parBanque[o.terme].banque + ', ' + this.parBanque[o.terme].programme + '. Selon le crédit du client.' : 'Taux de repère : confirmez avec le F&I.')), esp(), this.puces('garde', [[0, 'Toute la durée'], [36, '36 mois'], [48, '48 mois'], [60, '60 mois']], 'Le client garde le véhicule')], true));
     var res = (this.res && this.res.liste) || [], sel = h('select.saisie', { 'aria-label': 'Version pour le résiduel', onchange: function () { o.resId = sel.value; self.calculer(); } }, [h('option', { value: '', text: 'Choisir la version…' })].concat(res.map(function (x) { return h('option', { value: x.id, text: x.nom }); }))); sel.value = o.resId;
@@ -721,20 +721,42 @@
       if (e.valeur && e.valeur !== x.evalue) { if (!nombre(x.valeur) || nombre(x.valeur) === x.evalue) x.valeur = String(e.valeur); x.evalue = e.valeur; } if (avant !== JSON.stringify([x.etat, x.evalue, x.marchand])) chg = true; });
     if (chg) this.tout();
   };
-  Vue.prototype.blocEchanges = function () {
-    var self = this, o = this.o, t = echanges(o.echanges), eq = t.valeur - t.solde, corps = [];
+  /* 25 déc. (Maxime : « lier l'évaluation du système directement dans cette page ») : l'évaluation s'ouvre dans une fenêtre par-dessus
+     la transaction ; en la fermant, ses montants reviennent dans l'échange. */
+  Vue.prototype.evaluerIci = function (x) {
+    var self = this, u = location.pathname + '?dans=desking' + A.lien('outils', 'evaluation', Object.assign({ vin: x.vin }, x.km ? { km: String(nombre(x.km)) } : {}));
+    var f = h('iframe.dk-eval-cadre', { src: u, title: 'Évaluation de l\'échange' });
+    f.addEventListener('load', function () { try { var d = f.contentDocument, st = d.createElement('style'); st.textContent = '#cote, #cote-bord, .barre, #sous-barre, .page-nav, #maxai-bulle, .pwa-bandeau { display: none !important; } #appli { display: block !important; }'; d.head.appendChild(st); } catch (e) {} });
+    A.modale({ titre: 'Évaluation de l\'échange', large: true, classe: 'dk-eval-voile', sansFocus: true, proteger: false, corps: f, boutons: [{ texte: 'Revenir à la transaction', classe: 'primaire' }],
+      onFermer: function () { chargerEvaluations(true).then(function () { if (!self.detruit) self.majEchanges(); }); } });
+  };
+  Vue.prototype.corpsEchanges = function () {
+    var self = this, o = this.o, corps = [], textes = [], majTextes = function () { textes.forEach(function (f) { f(); }); };
     o.echanges.forEach(function (x, i) {
-      var ch = function (k, lib) { var n = h('input.saisie', { type: 'text', inputmode: 'decimal', value: x[k] || '', placeholder: '0', 'aria-label': lib }); n.addEventListener('input', function () { x[k] = n.value; if (k === 'marchand') x.marchandMain = true; self.calculer(); }); return h('div.champ', [h('label', { text: lib }), n]); };
+      var ch = function (k, lib) { var n = h('input.saisie', { type: 'text', inputmode: 'decimal', value: x[k] || '', placeholder: '0', 'aria-label': lib }); n.addEventListener('input', function () { x[k] = n.value; if (k === 'marchand') x.marchandMain = true; majTextes(); self.calculer(); }); return h('div.champ', [h('label', { text: lib }), n]); };
       var etat = x.etat === 'faite' && x.evalue ? h('span.dk-etat' + (x.expiree ? '.non' : '.ok'), { text: x.expiree ? 'Valeur échue : faites-la confirmer' : 'Évalué à ' + arg(x.evalue) + (x.valideJusqu ? ', valide jusqu\'au ' + dateAffiche(String(x.valideJusqu).slice(0, 10)) : '') }) : h('span.dk-etat', { text: ETAT_EVAL[x.etat] || 'Pas encore évalué' });
-      var vm = nombre(x.marchand), dif = vm ? nombre(x.valeur) - vm : 0, gestes = [];
+      var gestes = [], pEcart = h('p.dk-aide');
+      textes.push(function () { var vm = nombre(x.marchand), dif = vm ? nombre(x.valeur) - vm : 0; pEcart.hidden = self.portail || !dif; pEcart.textContent = dif > 0 ? 'On donne ' + arg(dif) + ' de plus que le montant au livre : enlevé du profit.' : 'On donne ' + arg(-dif) + ' de moins que le montant au livre : ajouté au profit.'; });
+      var idn = null;
+      if (!x.vin) {
+        var nv = h('input.saisie', { type: 'text', maxlength: 17, autocomplete: 'off', placeholder: '17 caractères', 'aria-label': 'NIV de l\'échange' });
+        nv.addEventListener('input', function () {
+          var v = nv.value.trim().toUpperCase(); if (!/^[A-HJ-NPR-Z0-9]{17}$/.test(v)) return; var e = evaluationsConnues()[v];
+          x.vin = v; if (e) { ['annee', 'marque', 'modele'].forEach(function (c) { if (e[c]) x[c] = e[c]; }); if (!x.km) x.km = e.km || ''; self.majEchanges(); self.tout(); return; }
+          A.get({ decoder: v }, { secours: false, delai: 30000 }).then(function (d) { ['annee', 'marque', 'modele'].forEach(function (c) { if (d && d[c]) x[c] = d[c]; }); }, function () {}).then(function () { self.tout(); });
+        });
+        idn = h('div.champ', [h('label', 'NIV (pour l\'évaluer)'), nv]);
+      }
       if (!(x.etat === 'faite' && x.evalue && !x.expiree)) {
-        if (!self.portail && A.voitEvaluations && A.voitEvaluations()) gestes.push(h('button.btn.petit', { type: 'button', text: 'Évaluer maintenant', onclick: function () { window.open(A.lien('outils', 'evaluation', Object.assign({ vin: x.vin }, x.km ? { km: String(x.km) } : {})), '_blank'); } }));
+        if (!self.portail && A.voitEvaluations && A.voitEvaluations()) if (x.vin) gestes.push(h('button.btn.petit.primaire', { type: 'button', text: 'Évaluer ici', onclick: function () { self.evaluerIci(x); } }));
         if (A.evalDemandes && !(x.demande && !x.expiree)) gestes.push(h('button.btn.petit', { type: 'button', text: 'Demander l\'évaluation', onclick: function () { A.evalDemandes.demander({ compagnie: self.cie, vin: x.vin, km: String(x.km || ''), client: o.client, vehicule: [x.annee, x.marque, x.modele].filter(Boolean).join(' ') }); } }));
-      } else if (!self.portail && A.voitEvaluations && A.voitEvaluations()) gestes.push(h('button.btn.petit', { type: 'button', text: 'Voir l\'évaluation', onclick: function () { window.open(A.lien('outils', 'evaluation', { vin: x.vin }), '_blank'); } }));
+      } else if (!self.portail && x.vin && A.voitEvaluations && A.voitEvaluations()) gestes.push(h('button.btn.petit', { type: 'button', text: 'Voir l\'évaluation', onclick: function () { self.evaluerIci(x); } }));
       corps.push(h('div.dk-ech', [h('div.dk-ech-tete', [h('div', [h('b', { text: [x.annee, x.marque, x.modele].filter(Boolean).join(' ') || 'Véhicule à identifier' }), h('small', { text: [x.vin ? 'NIV ' + x.vin.slice(-8) : '', x.km ? A.fmtNombre(nombre(x.km)) + ' km' : ''].filter(Boolean).join(' · ') }), etat]), h('button.btn.petit', { type: 'button', text: 'Enlever', 'aria-label': 'Enlever cet échange', onclick: function () { o.echanges.splice(i, 1); self.tout(); } })]),
-        h('div.dk-g2', [ch('valeur', 'Valeur montrée au client'), self.portail ? null : ch('marchand', 'Valeur réelle (cachée)'), ch('solde', 'Dette sur l\'échange')]), !self.portail && vm && dif ? h('p.dk-aide', { text: dif > 0 ? 'On montre ' + arg(dif) + ' de plus que la valeur réelle : enlevé du profit.' : 'On montre ' + arg(-dif) + ' de moins que la valeur réelle : ajouté au profit.' }) : null, gestes.length ? h('div.dk-puces', { style: { marginTop: '8px' } }, gestes) : null]));
+        idn, h('div.dk-g3', [ch('valeur', 'Montant donné au client'), self.portail ? null : ch('marchand', 'Montant au livre (caché au client)'), ch('solde', 'Dette')]), pEcart, gestes.length ? h('div.dk-puces', { style: { marginTop: '8px' } }, gestes) : null]));
     });
-    if (t.valeur || t.solde) corps.push(h('p.dk-aide', { style: { marginBottom: '8px' }, text: eq >= 0 ? 'Équité du client : ' + arg(eq) + '.' : 'Équité négative : ' + arg(-eq) + ' ajoutés au prêt.' }));
+    var pEq = h('p.dk-aide', { style: { marginBottom: '8px' } }); corps.push(pEq);
+    textes.push(function () { var t = echanges(o.echanges), eq = t.valeur - t.solde; pEq.hidden = !(t.valeur || t.solde); pEq.textContent = eq >= 0 ? 'Équité du client : ' + arg(eq) + '.' : 'Équité négative : ' + arg(-eq) + ' ajoutés au prêt.'; });
+    majTextes();
     if (o.echanges.length < 3) {
       var i = h('input.saisie', { type: 'text', placeholder: 'NIV, client ou modèle déjà évalué', 'aria-label': 'Ajouter un échange', autocomplete: 'off' }), l = h('div.dk-sugg', { hidden: true });
       var poser = function (e) { o.echanges.push({ vin: e.vin || '', annee: e.annee || '', marque: e.marque || '', modele: e.modele || '', km: e.km || '', valeur: e.valeur ? String(e.valeur) : '', evalue: e.valeur || 0, marchand: e.marchand || 0, solde: '', etat: e.etat || '', expiree: !!e.expiree, valideJusqu: e.valideJusqu || '', demande: e.demande || '' }); if (!o.client && e.client) o.client = e.client; self.tout(); };
@@ -746,7 +768,7 @@
       });
       corps.push(h('div.champ', [h('label', { text: o.echanges.length ? 'Ajouter un autre échange' : 'Ajouter l\'échange du client' }), i, l]));
     }
-    return this.bloc('Échange', o.echanges.length ? arg(eq) + ' net' : '', corps, true);
+    return corps;
   };
   /* Accessoires : la liste vient des descriptions des factures GM déjà dans ScanAutomax ; le prix s'entre à la main (demande de Maxime). */
   Vue.prototype.blocAccessoires = function () {
@@ -768,7 +790,7 @@
   Vue.prototype.calculer = function () {
     if (this.detruit) return; var self = this, o = this.o, el = this.elCorps; A.vider(this.elOnglets);
     var on = this.onglet; if (this.v ? /^(suivi|paiement|contrats)$/.test(on) : /^(negocier|programmes|client|offre|etat)$/.test(on)) this.onglet = on = this.v ? 'transaction' : 'suivi'; if (on === 'offre' && !this.finie()) this.onglet = on = 'transaction';
-    if (on === 'etat' && !this.id) this.onglet = on = 'transaction'; this.placer(); this.elForm.inert = false; var cli = on === 'client' || on === 'offre', sous = this.v ? (cli || on === 'etat' ? [] : [['transaction', 'Résumé'], ['negocier', 'Négocier le prix'], ['programmes', 'Tous les programmes']]) : [['suivi', 'Suivi des clients'], ['transaction', 'Choisir un véhicule'], ['paiement', 'Trouver par paiement'], ['contrats', 'Contrats signés']];
+    if (on === 'etat' && !this.id) this.onglet = on = 'transaction'; this.placer(); this.elForm.inert = false; var cli = on === 'client' || on === 'offre', sous = this.v ? (cli || on === 'etat' ? [] : [['transaction', 'Résumé'], ['negocier', 'Négocier le prix']]) : [['suivi', 'Suivi des clients'], ['transaction', 'Choisir un véhicule'], ['paiement', 'Trouver par paiement'], ['contrats', 'Contrats signés']];
     this.elOnglets.hidden = !sous.length; this.dessinerEtapes(null);
     sous.forEach(function (x) { self.elOnglets.appendChild(h('button', { type: 'button', role: 'tab', 'aria-selected': String(on === x[0]), text: x[1], onclick: function () { if (!self.v && (x[0] === 'suivi' || on === 'suivi')) self.remiseAZero(); self.onglet = x[0]; self.calculer(); } })); });
     if (on === 'contrats' || on === 'suivi') { if (this.pageMontee === on && el.firstChild && !this.refaire) return; this.refaire = false; this.pageMontee = on; A.vider(el); if (on === 'contrats') this.pageContrats(el); else this.pageSuivi(el); return; } this.pageMontee = '';
@@ -913,37 +935,19 @@
     }
     el.appendChild(h('section.dk-reco', [l[0]].concat(ph.map(function (t) { return h('p', { text: t }); }))));
   };
+  /* 25 déc. (Maxime : « les rabais et incitatifs doivent être à la même place ») : ici, seulement la durée, la date et le km ;
+     tous les rabais sont à l'étape 2. */
   Vue.prototype.idees = function (el, r) {
-    var self = this, o = this.o, conds = this.P.conditions, faits = conds.filter(function (c) { return o.conds[c.id] !== undefined; });
-    var refaire = function () { self.dessiner(); self.calculer(); };
-    var EMP = ['empGm', 'empConc', 'empPref'], emps = EMP.some(function (k) { return o.conds[k]; }) ? [] : tousProgrammes(this.P, r).filter(function (y) { return y.employe && y.etat === 'demander'; });
-    var ENT = ['heros', 'etudiant', 'arrivant'], ent = r.propositions.filter(function (p) { return ENT.indexOf(p.id) >= 0; }), liEnt = false;
-    var li = r.propositions.map(function (p) {
-      if (EMP.indexOf(p.id) >= 0) return null;   /* question à part, plus bas */
-      /* Une seule de ces trois primes par livraison : une seule question. */
-      if (ENT.indexOf(p.id) >= 0) {
-        if (liEnt || ENT.some(function (k) { return o.conds[k]; })) return null; liEnt = true;
-        return h('li', [h('div', [h('b', { text: 'Prime de ' + arg(p.montant) + ' : le client (ou son conjoint) fait-il partie d\'un de ces groupes ?' }), h('span.dk-gain', { text: self.gainTexte(p.gain) }), h('small', { text: 'Une seule prime par livraison. Preuve au dossier avant la livraison.' })]),
-          h('div.dk-gestes', ent.map(function (q) { var c = conds.filter(function (k) { return k.id === q.id; })[0]; return h('button.btn.petit', { type: 'button', text: c.court, onclick: function () { ENT.forEach(function (k) { o.conds[k] = k === q.id; }); refaire(); } }); }).concat([h('button.btn.petit', { type: 'button', text: 'Aucun', onclick: function () { ENT.forEach(function (k) { o.conds[k] = false; }); refaire(); } })]))]);
-      }
-      var g = self.gainTexte(p.gain, p.type === 'date'), gestes = [], sous = [];
-      if (p.type === 'question') { sous.push(p.preuve); gestes = [h('button.btn.petit.primaire', { type: 'button', text: 'Oui', 'aria-label': 'Oui : ' + p.titre, onclick: function () { o.conds[p.id] = true; refaire(); } }), h('button.btn.petit', { type: 'button', text: 'Non', 'aria-label': 'Non : ' + p.titre, onclick: function () { o.conds[p.id] = false; refaire(); } })]; }
-      else if (p.type === 'verifier') { sous.push('À confirmer dans la lettre GM ' + p.lss + ' : pas compté dans les calculs.'); g = p.montant ? 'jusqu\'à ' + arg(p.montant) : ''; }
-      else if (p.type === 'urgence') { return h('li', [h('div', [h('b', { text: p.titre }), h('span.dk-perte', { text: p.gain.comptant < -1 ? 'Le client perdrait ' + arg(-p.gain.comptant) + ' au comptant.' : 'Le client perdrait ' + arg(-p.gain.total) + '.' })])]); }
-      else {
-        if (p.type === 'terme') { sous.push('Le paiement monte à ' + arg(p.detail.mois, 2) + ' par mois, mais le coût total baisse.'); g = p.detail.total > 0 ? arg(p.detail.total) + ' de moins au total' : ''; if (p.detail.total <= 0) return null; }
-        gestes = [h('button.btn.petit.primaire', { type: 'button', text: p.type === 'oublie' ? 'Remettre' : 'Appliquer', onclick: function () { var a = p.action; if (a.remettre) delete o.retires[a.remettre]; if (a.terme) { o.terme = a.terme; self.tauxAuto(); } if (a.date) o.date = a.date; if (a.km) o.km = a.km; if (a.rabais !== undefined) o.rabaisConcession = String(a.rabais); refaire(); } })];
-      }
-      return h('li', [h('div', [h('b', { text: p.titre }), g ? h('span.dk-gain', { text: g }) : null].concat(sous.map(function (s) { return h('small', { text: s }); }))), gestes.length ? h('div.dk-gestes', gestes) : null]);
+    var self = this, o = this.o, li = (r.propositions || []).map(function (p) {
+      if (['terme', 'date', 'km', 'urgence'].indexOf(p.type) < 0) return null;
+      if (p.type === 'urgence') return h('li', [h('div', [h('b', { text: p.titre }), h('span.dk-perte', { text: p.gain.comptant < -1 ? 'Le client perdrait ' + arg(-p.gain.comptant) + ' au comptant.' : 'Le client perdrait ' + arg(-p.gain.total) + '.' })])]);
+      var sous = [], g = self.gainTexte(p.gain, p.type === 'date');
+      if (p.type === 'terme') { if (p.detail.total <= 0) return null; sous.push('Le paiement monte à ' + arg(p.detail.mois, 2) + ' par mois, mais le coût total baisse.'); g = arg(p.detail.total) + ' de moins au total'; }
+      return h('li', [h('div', [h('b', { text: p.titre })].concat(sous.map(function (t) { return h('span', { text: t }); }), g ? [h('span.dk-gain', { text: g })] : [])),
+        h('button.btn.petit', { type: 'button', text: 'Appliquer', onclick: function () { var a = p.action; if (a.terme) { o.terme = a.terme; self.tauxAuto(); } if (a.date) o.date = a.date; if (a.km) o.km = a.km; self.dessiner(); self.calculer(); } })]);
     }).filter(Boolean);
-    /* Toujours posée quand un prix employé existe, même si le coûtant manque pour le calculer ; pas si l'offre publique des VUS fait mieux. */
-    var pub = 0; MODES.forEach(function (m) { r.parMode[m].rabais.forEach(function (x) { if (x.id === 'employes') pub = Math.max(pub, x.montant); }); }); emps = emps.filter(function (y) { return !pub || y.montant > pub + 1; });
-    if (emps.length) { var mx = Math.max.apply(null, emps.map(function (q) { return q.montant; }));
-      li.push(h('li', [h('div', [h('b', { text: 'Le client a-t-il droit à un prix employé ?' }), h('span.dk-gain', { text: mx ? 'jusqu\'à ' + arg(mx) + ' avant taxes' : 'montant calculé avec le coûtant total' }), h('small', { text: 'GM, votre concession ou le Plan préférentiel (RBC, Loblaws et autres). Remplace la marge : voyez le profit.' })]),
-        h('div.dk-gestes', emps.map(function (q) { var c = conds.filter(function (k) { return k.id === q.id; })[0]; return h('button.btn.petit', { type: 'button', text: c.court + (q.montant ? ', ' + arg(q.montant) : ''), title: c.q + ' ' + c.preuve, onclick: function () { EMP.forEach(function (k) { o.conds[k] = k === q.id; }); refaire(); } }); }).concat([h('button.btn.petit', { type: 'button', text: 'Aucun', onclick: function () { EMP.forEach(function (k) { o.conds[k] = false; }); refaire(); } })]))])); }
-    if (!li.length && !faits.length) return;
-    el.appendChild(h('section.dk-bloc', [h('h2', { text: 'Pour améliorer la transaction' }), li.length ? h('ul.dk-idees', li) : h('p.dk-aide', { text: 'Tous les rabais connus sont appliqués.' }),
-      faits.length ? h('div.dk-faits', faits.map(function (c) { var i = h('input', { type: 'checkbox' }); i.checked = !!o.conds[c.id]; i.addEventListener('change', function () { o.conds[c.id] = i.checked; refaire(); }); return h('label', [i, h('span', { text: c.court })]); })) : null]));
+    if (!li.length) return;
+    el.appendChild(h('section.dk-bloc', [h('h2', 'Pour améliorer la transaction'), h('ul.dk-idees', li)]));
   };
   Vue.prototype.tableau = function (el, r) {
     var self = this, o = this.o, ms = MODES.filter(function (m) { return (m !== 'rcl' || r.parMode.rcl.possible) && (m !== 'quasi' || o.credit); }), L = ms.map(function (m) { return r.parMode[m]; });
@@ -1393,12 +1397,14 @@
     '.dk-s-rab { list-style: none; margin: 10px 0 0; padding: 0; } .dk-s-rab li { display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; gap: 10px; align-items: start; padding: 11px 0; border-top: 1px solid var(--ligne, #eceff2); font-size: 15px; } .dk-s-rab input { width: 20px; height: 20px; accent-color: #008840; margin: 1px 0 0; } .dk-s-rab small { display: block; font-size: 13px; color: var(--encre-3, #4B5563); } .dk-s-rab li.non { color: #5F6978; } .dk-s-rab li.non b { font-weight: 500; } .dk-s-rab .conflit { color: var(--ambre, #955F10); font-weight: 600; } .dk-s-rab .mont { font-variant-numeric: tabular-nums; font-weight: 700; white-space: nowrap; } .dk-s-h3 { font-size: 14px; margin: 18px 0 0; } .dk-s-tete { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 8px; } .dk-s-tete strong { font-size: 22px; color: var(--vert-fonce, #00602D); }',
     '.dk-s-elev:empty { display: none; } .dk-s-plus { display: grid; gap: 14px; } .dk-s-plus[hidden], .dk-s-elev[hidden] { display: none; } .dk-s-det > summary { cursor: pointer; font-weight: 600; font-size: 15px; padding: 12px 0; } .dk-s-det > div { display: grid; gap: 14px; } .dk-form details.dk-bloc, details.dk-bloc { scroll-margin-top: 185px; } .dk-s-fini { position: sticky; top: 60px; z-index: 6; padding: 10px 0; background: #F4F6F8; } .dk-s-fini .btn { width: 100%; min-height: 44px; } .dk-s-liens { display: flex; flex-wrap: wrap; gap: 8px; }',
     '@media (max-width: 760px) { .dk-s-hero img { width: 100%; opacity: .22; -webkit-mask-image: none; mask-image: none; } .dk-s-txt { padding: 18px; } .dk-s-gestes .btn { width: 100%; } .dk-s-barre { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .dk-s-barre button { max-width: none; min-width: 0; } .dk-s-barre button:first-child { grid-column: 1 / -1; } .dk-s-cartes { grid-template-columns: 1fr; } .dk-s-carte { min-height: 0; } .dk-s-rab li { grid-template-columns: 26px minmax(0, 1fr); } .dk-s-rab .mont { grid-column: 2; } }'
+    ,'.dk-pc { display: grid; gap: 14px; } .dk-pc h3 { margin: 0 0 8px; font-size: 17px; } .dk-pc p { margin: 6px 0; font-size: 15px; } .dk-pc-haut, .dk-pc-b { background: #fff; border-radius: 16px; padding: 18px; } .dk-pc-haut { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; align-items: center; } .dk-pc-l { display: flex; gap: 12px; align-items: center; padding: 8px 0; border-bottom: 1px solid #E9EDF1; font-size: 15px; } .dk-pc-l span { flex: 1; min-width: 0; } .dk-pc-l.total { border: 0; font-size: 17px; } .dk-pc-c { display: flex; width: 100%; gap: 12px; justify-content: space-between; text-align: left; border: 2px solid #E1E6EB; background: #fff; border-radius: 12px; padding: 12px 14px; min-height: 48px; margin: 0 0 8px; font: inherit; font-size: 15px; cursor: pointer; } .dk-pc-c b { white-space: nowrap; } .dk-pc-c[aria-pressed="true"] { border-color: #008840; background: #EDF8F1; } .dk-pc-r { display: flex; gap: 8px; align-items: center; } .dk-pc-non { color: #955F10; } .dk-pc input.saisie { width: 100%; } @media (max-width: 760px) { .dk-pc-haut { grid-template-columns: 1fr; } }'
     ,'.dk-p-switch { display: inline-flex; margin-left: auto; align-items: center; background: #E9EDF1; border-radius: 12px; padding: 4px; } .dk-s-barre .dk-p-switch button { border: 0; background: none; border-radius: 9px; min-height: 40px; padding: 6px 16px; font-size: 15px; font-weight: 600; } .dk-s-barre .dk-p-switch button[aria-pressed="true"] { background: #fff; color: #00602D; box-shadow: 0 1px 3px rgba(0,0,0,.18); }',
     '.dk-p-etapes { list-style: none; margin: 0; padding: 0; background: var(--carte, #fff); border: 1px solid var(--ligne, #dfe3e8); border-radius: 18px; overflow: hidden; } .dk-p-etapes > li { padding: 16px 20px 16px 58px; position: relative; } .dk-p-etapes > li + li { border-top: 1px solid var(--ligne, #eceff2); } .dk-p-etapes > li:not(:last-child)::after { content: ""; position: absolute; left: 33px; top: 48px; bottom: -14px; width: 2px; background: #CFE6D8; z-index: 1; }',
+    '.dk-p-ech { margin-top: 10px; } .dk-p-ech:empty { display: none; } .dk-g3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; align-items: end; margin-top: 8px; } .dk-eval-voile .modale { width: min(1200px, 96vw); max-width: 96vw; } .dk-eval-cadre { width: 100%; height: 72vh; border: 0; display: block; }',
     '.dk-p-tete { display: flex; align-items: center; gap: 10px; min-height: 30px; } .dk-p-tete h2 { font-size: 17px; margin: 0; } .dk-p-tete strong { margin-left: auto; font-size: 20px; font-variant-numeric: tabular-nums; white-space: nowrap; } .dk-p-tete .dk-p-mod { font-size: 13.5px; min-height: 30px; } .dk-p-num { position: absolute; left: 20px; width: 28px; height: 28px; border-radius: 50%; background: #008840; color: #fff; font-weight: 700; font-size: 14.5px; display: flex; align-items: center; justify-content: center; z-index: 2; }',
     '.dk-p-l { display: flex; justify-content: space-between; gap: 14px; font-size: 14.5px; color: var(--encre-3, #4B5563); padding: 3px 0; font-variant-numeric: tabular-nums; } .dk-p-l span:last-child { white-space: nowrap; } .dk-p-cur { margin: 10px 0 4px; } .dk-p-zone > .dk-bloc { border: 0; padding: 0; margin: 0; box-shadow: none; background: none; } .dk-p-zone .dk-s-tete { display: none; } .dk-p-zone .dk-s-gestes .btn { font-size: 14px; padding: 8px 14px; min-height: 40px; } .dk-p-zone .dk-s-rab { margin-top: 4px; } .dk-p-zone .dk-s-rab li { padding: 9px 0; }',
     '.dk-p-zone .dk-s-cartes { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-top: 10px; } .dk-p-zone .dk-s-carte { min-height: 0; padding: 12px 14px; } .dk-p-zone .dk-s-carte b { font-size: 22px; } .dk-p-duree { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 14px 0 8px; font-size: 14.5px; } .dk-p-duree .dk-puces button { min-height: 40px; min-width: 46px; font-size: 15px; }',
-    '.dk-p-cli .dk-p-mod, .dk-p-cli .dk-p-cur, .dk-p-cli .dk-s-vise { display: none; } .dk-p-bas { display: none; } ::view-transition-old(root), ::view-transition-new(root) { animation-duration: .28s; }',
+    '.dk-p-cli .dk-p-mod, .dk-p-cli .dk-p-ech, .dk-p-cli .dk-p-cur, .dk-p-cli .dk-s-vise { display: none; } .dk-p-bas { display: none; } ::view-transition-old(root), ::view-transition-new(root) { animation-duration: .28s; }',
     '@media (min-width: 1000px) { .dk-res.dk-s-deux { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); } .dk-s-deux > .dk-s-elev { grid-column: 1; order: 2; } .dk-s-deux .dk-s-corps > .dk-s-hero { grid-column: 2; order: 3; align-self: start; position: sticky; top: 84px; } .dk-s-deux .dk-s-gros { font-size: clamp(38px, 4vw, 58px); } .dk-s-deux .dk-s-hero { flex-direction: column-reverse; align-items: stretch; } .dk-s-deux .dk-s-hero img { position: static; width: 100%; height: 210px; opacity: 1; -webkit-mask-image: linear-gradient(#000 70%, transparent); mask-image: linear-gradient(#000 70%, transparent); } .dk-s-deux .dk-s-hero:not(.sans) .dk-s-txt { padding-top: 6px; } }',
     '@media (max-width: 999px) { .dk-p-bas:not([hidden]) { display: flex; align-items: baseline; gap: 8px; position: sticky; bottom: 78px; z-index: 5; background: #141A1F; color: #E6EAEE; border-radius: 14px; padding: 10px 16px; font-size: 14px; margin-right: 64px; } .dk-p-bas b { font-size: 22px; color: #fff; font-variant-numeric: tabular-nums; white-space: nowrap; } }',
     '@media (max-width: 760px) { .dk-p-switch { grid-column: 1 / -1; margin: 0; } .dk-s-barre .dk-p-switch button { flex: 1; text-align: center; } .dk-p-etapes > li { padding: 14px 14px 14px 50px; } .dk-p-num { left: 13px; } .dk-p-etapes > li:not(:last-child)::after { left: 26px; } .dk-p-tete { flex-wrap: wrap; } .dk-p-tete strong { font-size: 18px; } }'
@@ -1421,6 +1427,111 @@
   };
   function pastille(titre, valeur, manque, clic) { return h('button' + (manque ? '.manque' : ''), { type: 'button', onclick: clic }, [h('small', { text: titre }), h('b', { text: valeur })]); }
 
+  /* -- Flotte (parc) : primes GM servies par ?desking=parc, jamais écrites ici. -- */
+  var parcCache = { d: null, le: 0, enCours: null };
+  function chargerParc(force) {
+    if (!force && parcCache.d && Date.now() - parcCache.le < 1800000) return Promise.resolve(parcCache.d);
+    if (parcCache.enCours) return parcCache.enCours;
+    parcCache.enCours = A.get({ desking: 'parc' }, { secours: false, delai: 60000 }).then(function (d) {
+      parcCache.enCours = null; if (d && d.refuse) throw new Error(d.erreur || 'Accès refusé.');
+      if (!d || !d.parc) throw new Error('Les rabais de flotte ne sont pas encore en ligne sur le serveur.');
+      parcCache.d = d; parcCache.le = Date.now(); return d;
+    }, function (e) { parcCache.enCours = null; throw e; });
+    return parcCache.enCours;
+  }
+  var PARC_MOTS = ['EV', 'ESV', 'IQ', 'IQL', 'XL', 'GX', 'LIMITED', 'V', 'TRONQUEE'];
+  /** Primes de base possibles pour ce véhicule : [{ nom, montant }]. Plusieurs = la personne choisit ; aucune = pas dans la lettre. */
+  function parcPrimes(P, v) {
+    var t = traits(v), an = String(t.an || ''), mots = norm([v.modele, v.version].join(' ')).split(' '), num = norm(v.modelNum).replace(/\s/g, ''), a = function (l) { return l.map(function (z) { return { nom: z[0], montant: z[1] }; }); };
+    if (/^(SILVERADO|SIERRA) (1500|HD)$/.test(t.modele)) {
+      var serie = '1500';
+      if (/HD$/.test(t.modele)) { var c = /^[CT][CK]([23])(\d)/.exec(num), tx = t.texte; serie = (c && c[1] === '3') || / 3500/.test(tx) ? '3500HD' : '2500HD'; if (serie === '3500HD' && ((c && c[2] === '1') || /CHASSIS|CAB CHASSIS/.test(tx))) serie = '3500HD CHASSIS'; }
+      var cam = ((P.camions || {})[an] || []).filter(function (z) { var n = norm(z[0]), m = n.replace(/ (CREW|DOUBLE|REGULAR)$/, ''); return m === serie && (!t.cab || n.slice(-t.cab.length) === t.cab.toUpperCase()); });
+      return a(cam);
+    }
+    if (t.cab === 'tronque') mots.push('TRONQUEE');
+    var tous = []; Object.keys((P.annees || {})[an] || {}).forEach(function (m) { tous = tous.concat(P.annees[an][m]); });
+    var base = function (z) { return norm(z[0]).split(/ (?:AVEC|EXCLURE) /)[0].split(' '); };
+    var l = tous.filter(function (z) { var b = base(z); return mots.indexOf(b[0]) >= 0 && b.every(function (m) { return PARC_MOTS.indexOf(m) < 0 || mots.indexOf(m) >= 0; }); });
+    PARC_MOTS.forEach(function (m) { if (mots.indexOf(m) < 0) return; var q = l.filter(function (z) { return base(z).indexOf(m) >= 0; }); if (q.length) l = q; });
+    var codes = l.filter(function (z) { var q = / (AVEC|EXCLURE) (.+)$/.exec(norm(z[0])); if (!q || !/\b1S[A-Z]\b|\b\dWT\b|\b\dSP\b/.test(t.texte)) return true; var a1 = q[2].split(' ').some(function (k) { return t.texte.indexOf(' ' + k + ' ') >= 0; }); return q[1] === 'AVEC' ? a1 : !a1; });
+    return a(codes.length ? codes : l);
+  }
+  function primesClient(d, cie, client) { var c = norm(client); return (d.primes || []).filter(function (x) { return x.compagnie === cie && norm(x.client) === c; }); }
+  /** Prix pour la flotte, avant taxes. Prime de base OU prime anticoncurrentielle, jamais les deux. */
+  function calculParc(P, prix, rabais, choix) {
+    var af = (P.affaires || []).filter(function (x) { return x.nom === choix.affaires; })[0], prime = nombre(choix.montant), q = af ? nombre(choix.montantAffaires) || nombre(af.montant) : 0;
+    if (af && af.max) q = Math.min(q, nombre(af.montant));
+    return { prime: prime, affaires: q, nomAffaires: af ? af.nom : '', net: Math.max(0, prix - rabais - prime - q) };
+  }
+  Vue.prototype.vueFlotte = function (el, r) {
+    var self = this, zone = h('section.dk-pc'); el.appendChild(zone); zone.appendChild(h('p.dk-aide', 'Lecture des rabais de flotte…'));
+    chargerParc().then(function (d) { if (!self.detruit && zone.isConnected) self.dessinerFlotte(zone, r, d); }, function (e) { A.vider(zone); zone.appendChild(h('p.dk-aide', { text: e.message })); });
+  };
+  Vue.prototype.dessinerFlotte = function (z, r, d) {
+    var self = this, o = this.o, P = d.parc, v = this.v, cie = this.cie, L = parcPrimes(P, v), c = o.parc || (o.parc = { client: o.client || '', type: 'base', nom: '', montant: 0, affaires: '' });
+    var refaire = function () { A.vider(z); self.dessinerFlotte(z, r, d); }, hors = o.date < P.du || o.date > P.au;
+    if (c.type === 'base') { var b = L.filter(function (x) { return x.nom === c.nom; })[0] || (L.length === 1 ? L[0] : null); c.nom = b && !hors ? b.nom : ''; c.montant = b && !hors ? b.montant : 0; }
+    var k = calculParc(P, r.e.prix, r.e.rabaisConcession, c), ligne = function (t, m, cl) { return h('div.dk-pc-l' + (cl || ''), [h('span', { text: t }), h('b', { text: m })]); };
+    var choix = function (on, t, m, f) { return h('button.dk-pc-c', { type: 'button', 'aria-pressed': String(on), onclick: f }, [h('span', { text: t }), h('b', { text: m })]); };
+    z.appendChild(h('div.dk-pc-haut', [h('div', [h('div.dk-s-mode', { text: [v.annee, v.marque, v.modele, v.version].filter(Boolean).join(' ') }), h('div.dk-s-gros', { text: arg(k.net) }), h('div.dk-s-par', { text: 'prix flotte, avant taxes' })]),
+      h('div.dk-pc-t', [ligne('Prix de vente', arg(r.e.prix)), r.e.rabaisConcession ? ligne('Rabais de la concession', '− ' + arg(r.e.rabaisConcession)) : null, k.prime ? ligne(c.type === 'base' ? 'Prime de base des parcs' : 'Prime anticoncurrentielle', '− ' + arg(k.prime)) : null, k.affaires ? ligne(k.nomAffaires, '− ' + arg(k.affaires)) : null, ligne('Avant taxes', arg(k.net), '.total')])]));
+    /* 1. Le client. */
+    var noms = {}; (d.primes || []).forEach(function (x) { if (x.compagnie === cie) noms[x.client] = 1; });
+    var inp = h('input.saisie', { type: 'text', id: 'dk-pc-client', list: 'dk-pc-noms', value: c.client, placeholder: 'Nom de l\'entreprise', autocomplete: 'off' });
+    inp.addEventListener('change', function () { c.client = inp.value.trim(); if (c.type === 'cnt') { c.type = 'base'; c.nom = ''; c.montant = 0; } refaire(); });
+    z.appendChild(h('div.dk-pc-b', [h('h3', '1. Le client'), h('label', { 'for': 'dk-pc-client', text: 'Entreprise' }), inp, h('datalist#dk-pc-noms', Object.keys(noms).sort().map(function (n) { return h('option', { value: n }); })),
+      h('p.dk-aide', [h('span', 'Le client doit avoir un numéro de parc (NCP) en règle chez GM. '), h('a', { href: 'https://fan.vsp.autopartners.net/search', target: '_blank', rel: 'noopener', text: 'Chercher son NCP ↗' })])]));
+    /* 2. La prime : de base ou du client. */
+    var bl = [h('h3', '2. La prime de GM (une seule)')];
+    if (hors) bl.push(h('p.dk-aide.dk-pc-non', { text: 'La lettre ' + P.lettre + ' vaut pour une livraison du ' + A.fmtDate(P.du) + ' au ' + A.fmtDate(P.au) + '.' }));
+    else if (!L.length) bl.push(h('p.dk-aide.dk-pc-non', { text: 'Ce véhicule n\'est pas dans la lettre ' + P.lettre + '. Demandez une prime à GM.' }));
+    else L.forEach(function (x) { bl.push(choix(c.type === 'base' && c.nom === x.nom, 'Prime de base · ' + x.nom, arg(x.montant), function () { c.type = 'base'; c.nom = x.nom; c.montant = x.montant; refaire(); })); });
+    var pc = c.client ? primesClient(d, cie, c.client) : [], regl = pc.filter(function (x) { return x.source === 'direction' && (!x.fin || x.fin >= o.date); }), vues = pc.filter(function (x) { return x.source !== 'direction'; });
+    regl.forEach(function (x) { bl.push(h('div.dk-pc-r', [choix(c.type === 'cnt' && c.id === x.id, 'Prime de ' + x.client + ' · ' + x.modele + (x.noCA ? ' · CA ' + x.noCA : '') + (x.fin ? ' · jusqu\'au ' + A.fmtDate(x.fin) : ''), arg(x.montant), function () { c.type = 'cnt'; c.id = x.id; c.nom = x.noCA || ''; c.montant = x.montant; refaire(); }),
+      d.peutRegler ? h('button.btn.petit.fantome', { type: 'button', text: 'Retirer', onclick: function () { self.poserPrime(z, r, { op: 'retirer', id: x.id }); } }) : null])); });
+    if (c.client && !regl.length) bl.push(h('p.dk-aide', { text: 'Aucune prime anticoncurrentielle inscrite pour ' + c.client + '.' }));
+    if (vues.length) bl.push(h('details.dk-s-det', [h('summary', 'Déjà réclamé à GM pour ce client (' + vues.length + ')'), h('p.dk-aide', 'Pour information : GM approuve chaque demande.')].concat(vues.map(function (x) { return ligne((x.modele || 'Modèle inconnu') + ' · ' + x.n + (x.n > 1 ? ' véhicules' : ' véhicule') + (x.date ? ' · ' + A.fmtDate(x.date) : ''), arg(x.montant)); }))));
+    bl.push(h('div.dk-s-liens', [h('a.btn', { href: 'https://www.gmdealerdirect.ca/apps/fleet/', target: '_blank', rel: 'noopener', text: 'Demander une prime à GM ↗' }), d.peutRegler ? h('button.btn', { type: 'button', text: 'Inscrire la prime d\'un client', onclick: function () { self.saisirPrime(z, r, c.client); } }) : null]));
+    z.appendChild(h('div.dk-pc-b', bl));
+    /* 3. Solutions d'affaires. */
+    z.appendChild(h('div.dk-pc-b', [h('h3', '3. Solutions d\'affaires (une seule)'), choix(!c.affaires, 'Aucune', '', function () { c.affaires = ''; refaire(); })].concat((P.affaires || []).map(function (x) {
+      return choix(c.affaires === x.nom, x.nom, (x.max ? 'jusqu\'à ' : '') + arg(nombre(x.montant)), function () { c.affaires = x.nom; c.montantAffaires = nombre(x.montant); refaire(); }); }))));
+    var tx = P.taux || {}, tp = tx[String(v.marque || '').toUpperCase()] || tx.defaut;
+    z.appendChild(h('div.dk-pc-b', [h('h3', 'À savoir'), tp ? h('p', { text: 'Taux parc de GM : ' + pct(tp) + ', jusqu\'à ' + tx.mois + ' mois (lettre ' + tx.lettre + ').' }) : null, h('p', { text: 'Va avec la prime de base : ' + (P.oui || []).join(', ') + '.' }), h('p', { text: 'Ne va pas avec : ' + (P.non || []).join(', ') + '.' }), (P.casParCas || []).length ? h('p', { text: 'Au cas par cas : ' + P.casParCas.join(', ') + '.' }) : null, d.avertissement ? h('p.dk-pc-non', { text: d.avertissement }) : null]));
+    z.appendChild(h('div.dk-s-liens', [h('button.btn', { type: 'button', text: 'Préparer la livraison GM', onclick: function () { self.livraisonGm(r); } })]));
+  };
+  Vue.prototype.poserPrime = function (z, r, corps) {
+    var self = this;
+    return A.post(Object.assign({ action: 'deskOffreParcPrime' }, corps), { delai: 60000 }).then(function (d) {
+      if (!d || !d.parc) throw new Error((d && d.erreur) || 'Pas enregistré : le serveur n\'est pas à jour.');
+      parcCache.d = d; parcCache.le = Date.now(); if (corps.op === 'retirer' && self.o.parc && self.o.parc.id === corps.id) { self.o.parc.type = 'base'; self.o.parc.id = ''; }
+      if (!self.detruit && z.isConnected) { A.vider(z); self.dessinerFlotte(z, r, d); } return true;
+    }).then(null, function (e) { A.toast(e.message || 'Pas enregistré.', 'erreur'); return false; });
+  };
+  Vue.prototype.saisirPrime = function (z, r, client) {
+    var self = this, ch = {}, v = this.v, champ = function (id, t, val, type) { ch[id] = h('input.saisie', { type: type || 'text', id: 'dk-pp-' + id, value: val || '' }); return h('div.champ', [h('label', { 'for': 'dk-pp-' + id, text: t }), ch[id]]); };
+    var m = A.modale({ titre: 'Prime anticoncurrentielle d\'un client', corps: h('div', [h('p.dk-aide', 'Inscrivez seulement ce que GM a approuvé.'), champ('client', 'Entreprise', client), champ('modele', 'Modèle', [v.annee, v.modele].filter(Boolean).join(' ')), champ('montant', 'Montant par véhicule'), champ('noCA', 'Numéro d\'entente (CA)'), champ('fin', 'Valide jusqu\'au', '', 'date'), champ('note', 'Note')]),
+      boutons: [{ texte: 'Annuler' }, { texte: 'Inscrire', classe: 'primaire', action: function () {
+        var c = { op: 'ajouter', compagnie: self.cie, marque: v.marque || '' }; Object.keys(ch).forEach(function (k) { c[k] = ch[k].value.trim(); });
+        if (!c.client || !c.modele || !nombre(c.montant)) { A.toast('Inscrivez l\'entreprise, le modèle et le montant.', 'erreur'); return false; }
+        self.poserPrime(z, r, c).then(function (ok) { if (ok) { m.fermer(); A.toast('Prime inscrite.', 'succes'); } }); return false; } }] });
+  };
+  /** Ce qu'il faut inscrire dans l'outil de livraison de GM. Rien n'est envoyé d'ici. */
+  Vue.prototype.livraisonGm = function (r) {
+    var o = this.o, v = this.v, fl = this.flotte && o.parc, x = r.parMode[this.modeChoisi(r)], inc = [];
+    if (fl) { var P = (parcCache.d || {}).parc || {}, k = calculParc(P, r.e.prix, r.e.rabaisConcession, o.parc); if (k.prime) inc.push([o.parc.type === 'base' ? 'Prime de base des parcs (CKG, lettre ' + P.lettre + ')' : 'Prime anticoncurrentielle' + (o.parc.nom ? ' (CA ' + o.parc.nom + ')' : ''), arg(k.prime)]); if (k.affaires) inc.push([k.nomAffaires, arg(k.affaires)]); }
+    else (x.rabais || []).forEach(function (y) { if (y.montant) inc.push([y.nom, arg(y.montant)]); });
+    var L = [['NIV', v.vin || ''], ['# stock', v.stock || ''], ['Date de livraison', o.date || ''], ['Client', (fl ? o.parc.client : '') || o.client || ''], ['Type de livraison', fl ? 'Parc (flotte)' : 'Détail'], ['Vendeur', A.memo.lire('desk_conseiller', '') || (A.session && A.session.nom) || '']];
+    var texte = L.concat([['Incitatifs à réclamer', inc.length ? '' : 'aucun']], inc).map(function (y) { return y[0] + ' : ' + y[1]; }).join('\n');
+    var rang = function (y) { return h('div.dk-pc-l', [h('span', { text: y[0] }), h('b', { text: y[1] || 'à inscrire' }), y[1] ? h('button.btn.petit.fantome', { type: 'button', text: 'Copier', 'aria-label': 'Copier ' + y[0], onclick: function () { A.copier(String(y[1]), 'Copié.'); } }) : null]); };
+    A.modale({ titre: 'Livraison GM', large: true, corps: h('div.dk-pc', [
+      this.suivi.etape !== 'vendu' ? h('p.dk-pc-non', 'Cette vente n\'est pas encore marquée « Vendu ».') : null,
+      h('p', 'Rien n\'est envoyé à GM d\'ici. Ouvrez l\'outil de GM, inscrivez ces renseignements, vérifiez et envoyez vous-même.'),
+      h('h3', 'Étape 1 : la livraison'), h('div', L.map(rang)), h('h3', 'Étape 3 : les incitatifs à réclamer'), inc.length ? h('div', inc.map(rang)) : h('p.dk-aide', 'Aucun incitatif en argent dans ce calcul.')]),
+      boutons: [{ texte: 'Copier tout', action: function () { A.copier(texte, 'Tout est copié.'); return false; } }, { texte: 'Ouvrir l\'outil de GM ↗', classe: 'primaire', action: function () { window.open('https://owb.vsp.autopartners.net/', '_blank', 'noopener'); return false; } }] });
+  };
+
   Vue.prototype.ecran = function (el, r) {
     var self = this, o = this.o, v = this.v, k = this.modeChoisi(r), x = r.parMode[k], cli = this.onglet === 'client'; css2(); this.ecranVu = true;
     var nom = String(o.client || '').trim();
@@ -1429,9 +1540,11 @@
     el.appendChild(h('div.dk-s-barre', [
       cli ? null : pastille('Véhicule', [v.annee, v.modele].filter(Boolean).join(' ') + (v.stock ? ' · ' + v.stock : ''), false, function () { self.ouvrirSaisie(); }),
       cli ? null : pastille('Client', nom || 'À inscrire', !nom, function () { self.ouvrirSaisie('Client', 'client'); }),
-      h('div.dk-p-switch', { role: 'group', 'aria-label': 'Qui regarde l\'écran' }, [
+      cli ? null : h('div.dk-p-switch', { role: 'group', 'aria-label': 'Sorte de vente' }, [bascule('Détail', !this.flotte, function () { self.flotte = false; self.calculer(); }), bascule('Flotte', !!this.flotte, function () { if (self.formOuvert) { self.formOuvert = false; self.placer(); } self.flotte = true; self.calculer(); })]),
+      this.flotte && !cli ? null : h('div.dk-p-switch', { role: 'group', 'aria-label': 'Qui regarde l\'écran' }, [
         bascule('Vue vendeur', !cli, function () { self.fluide(function () { self.onglet = 'transaction'; self.calculer(); }); }), bascule('Vue client', cli, client)])
     ]));
+    if (this.flotte && !cli) { A.vider(this.elLeviers); delete this.elLeviers.dataset.cle; A.vider(this.elPlus); this.elBas.textContent = ''; this.vueFlotte(el, r); return; }
     /* Le gros paiement. */
     var compt = k === 'comptant', url = '', ph = A.photosD2c && A.photosD2c.image ? A.photosD2c.image(v.vin) : null; url = (ph && ph.url) || '';
     if (!url && A.photosD2c && A.photosD2c.charger && !this.photoDemandee) { this.photoDemandee = true; A.photosD2c.charger().then(function () { if (!self.detruit && /^(transaction|client)$/.test(self.onglet) && self.v && A.photosD2c.image(self.v.vin)) self.calculer(); }, function () {}); }
@@ -1453,7 +1566,7 @@
     if (cli) { this.pageClient(this.elPlus, r); [].forEach.call(this.elPlus.querySelectorAll('.dk-cartes, .dk-client > .dk-ligne'), function (z) { z.parentNode.removeChild(z); }); return; }
     var det = h('div'), n = h('details.dk-s-det', [h('summary', 'Plus de détails : comparaison, grille des paiements, profit'), det]), plein = false;
     var remplir = function () { if (plein) return; plein = true; self.reco(det, r); if (!compt) self.grilleVisuelle(det, r, k, 'Paiement selon la durée et le comptant (' + (x.nom || NOMS[k]) + ')'); self.carteProfit(det, r); self.idees(det, r); self.tableau(det, r); self.blocLuxe(det, r); if (self.versions.length) self.panneauVersions(det, r, r.meilleur || r.parMode.comptant); };
-    this.elPlus.appendChild(h('div.dk-s-liens', [['negocier', 'Négocier avec le client']].map(function (z) { return h('button.btn', { type: 'button', text: z[1], onclick: function () { self.onglet = z[0]; self.calculer(); window.scrollTo(0, 0); } }); })));
+    this.elPlus.appendChild(h('div.dk-s-liens', [['negocier', 'Négocier avec le client']].map(function (z) { return h('button.btn', { type: 'button', text: z[1], onclick: function () { self.onglet = z[0]; self.calculer(); window.scrollTo(0, 0); } }); }).concat([h('button.btn', { type: 'button', text: 'Préparer la livraison GM', onclick: function () { self.livraisonGm(r); } })])));
     if (this.detOuvert) { n.open = true; remplir(); } n.addEventListener('toggle', function () { self.detOuvert = n.open; if (n.open) remplir(); }); this.elPlus.appendChild(n);
   };
 
@@ -1467,7 +1580,7 @@
     var self = this, o = this.o, e = r.e, x = r.parMode[k], L = this.elLeviers, cli = this.onglet === 'client', compt = k === 'comptant', loc = k === 'location', cle = [this.v.vin || this.v.stock, compt, loc].join('|');
     var champ = function (c, n) { o[c] = n ? String(n) : ''; var i = document.getElementById('dk-' + c); if (i) i.value = o[c]; }; this.kVise = k;
     if (L.dataset.cle !== cle) {
-      L.dataset.cle = cle; A.vider(L); this.curseurs = {}; this.zones = {};
+      L.dataset.cle = cle; A.vider(L); this.sigEch = null; this.curseurs = {}; this.zones = {};
       var curseur = function (c, lib, max, pas) {
         var s = h('input', { type: 'range', min: 0, max: max, step: pas, 'aria-label': lib }), out = h('output'), att = 0; s.value = nombre(o[c]); self.curseurs[c] = { s: s, out: out };
         s.addEventListener('input', function () { champ(c, Number(s.value)); out.textContent = arg(Number(s.value)); if (att) return; att = setTimeout(function () { att = 0; self.calculer(); }, 60); });
@@ -1481,12 +1594,16 @@
       vis.addEventListener('input', function () { self.viseSimple(rv, vis, self.kVise); }); this.viseRefaire = function () { if (vis.value) self.viseSimple(rv, vis, self.kVise); };
       L.appendChild(h('ol.dk-p-etapes', [
         etape('prix', 1, 'Prix du véhicule', function () { self.ouvrirSaisie('Prix', 'prix'); }),
-        etape('rabais', 2, 'Rabais', null, curseur('rabaisConcession', 'Rabais de la concession', Math.max(10000, nombre(o.rabaisConcession)), 100)),
-        etape('echange', 3, compt ? 'Échange' : 'Échange et comptant', function () { self.ouvrirSaisie('Échange'); }, compt ? null : curseur('comptant', 'Comptant du client', Math.max(20000, nombre(o.comptant)), 250)),
+        etape('rabais', 2, 'Rabais et incitatifs', null, curseur('rabaisConcession', 'Rabais de la concession', Math.max(10000, nombre(o.rabaisConcession)), 100)),
+        etape('echange', 3, compt ? 'Échange' : 'Échange et comptant', null, compt ? null : curseur('comptant', 'Comptant du client', Math.max(20000, nombre(o.comptant)), 250), (this.elEch = h('div.dk-p-ech'))),
         etape('taxes', 4, 'Taxes', function () { self.ouvrirSaisie(); }),
         etape('payer', 5, 'Façon de payer', null, null, compt ? null : h('div.dk-s-vise', [h('span', 'Le client veut payer'), vis, h('span', '$ par mois'), rv]))]));
     }
     Object.keys(this.curseurs).forEach(function (c) { var z = self.curseurs[c], n = nombre(o[c]); if (n > Number(z.s.max)) z.s.max = n; if (document.activeElement !== z.s) z.s.value = n; z.out.textContent = arg(n); });
+    /* L'échange n'est redessiné que s'il a changé : on ne perd jamais la case où on écrit. */
+    var sig = cli ? 'client' : JSON.stringify([this.portail, o.echanges.map(function (y) { return [y.vin, y.annee, y.marque, y.modele, y.km, y.etat, y.evalue, y.expiree, y.valideJusqu, y.demande]; })]), vals = JSON.stringify(o.echanges.map(function (y) { return [y.valeur, y.marchand, y.solde]; }));
+    if (sig !== this.sigEch || (vals !== this.valsEch && !this.elEch.contains(document.activeElement))) { A.vider(this.elEch); if (!cli) this.corpsEchanges().forEach(function (n) { self.elEch.appendChild(n); }); this.sigEch = sig; }
+    this.valsEch = vals;
     if (this.viseRefaire && !compt && !cli) this.viseRefaire();
     var mont = function (id, t, l) { var z = self.zones[id]; z.m.textContent = t; A.vider(z.z); (l || []).forEach(function (n) { if (n) z.z.appendChild(n); }); };
     var li = function (a, b) { return h('div.dk-p-l', [h('span', { text: a }), h('span', { text: b })]); }, moins = function (n) { return n ? '−' + arg(n) : arg(0); };
@@ -1522,6 +1639,7 @@
   };
 
   /* Les rabais en cases ; GM ne permet pas toutes les combinaisons : on dit laquelle bloque et on offre l'échange. */
+  var UN_SEUL = ['heros', 'etudiant', 'arrivant'];
   Vue.prototype.rabaisEcran = function (el, r, k) {
     var self = this, o = this.o, P = this.P, x = r.parMode[k], tous = tousProgrammes(P, r).filter(function (y) { return y.modes.indexOf(k) >= 0; });
     var pris = x.rabais || [], ids = pris.map(function (y) { return y.id; }), parId = {}; pris.forEach(function (y) { parId[y.id] = y; });
@@ -1532,12 +1650,12 @@
       var m = y.montant ? arg(y.montant) : y.baisse || y.baisseTaux ? '−' + pct(y.baisse || y.baisseTaux) : '';
       return h('li' + (clic ? '' : '.non'), [c, h('div', [h('b', { text: y.nom })].concat(sous || [], extra || [])), h('span.mont', { text: m })]);
     };
-    var total = pris.reduce(function (s, y) { return s + (y.montant || 0); }, 0), l = [h('div.dk-s-tete', [h('h2', 'Rabais appliqués'), h('strong', { text: arg(total) })])];
+    var total = pris.reduce(function (s, y) { return s + (y.montant || 0); }, r.e.rabaisConcession || 0), l = [h('div.dk-s-tete', [h('h2', 'Rabais et incitatifs'), h('strong', { text: arg(total) })])];
     l.push(h('p.dk-aide', { text: pris.length ? 'La combinaison la plus avantageuse que GM permet pour « ' + (x.nom || NOMS[k]) + ' ».' : 'Aucun rabais GM pour cette façon de payer.' }));
     var lignePris = function (y) { var cd = y.cond && (P.conditions || []).filter(function (z) { return z.id === y.cond; })[0]; return ligne(y, true, cd && cd.preuve ? [h('small', { text: 'Preuve : ' + cd.preuve })] : [], function () { if (y.cond) o.conds[y.cond] = false; else o.retires[y.id] = true; refaire(); }); };
     var gvt = {}; tous.forEach(function (y) { if (y.gouv) gvt[y.id] = 1; });
     var rang = function (y) { return !y.montant ? 3 : y.gouv || gvt[y.id] ? 2 : y.avant ? 0 : 1; };
-    ['Avant les taxes', 'Après les taxes, versés par GM', 'Gouvernement, après les taxes', 'Sur le taux d\'intérêt'].forEach(function (t, n) { var g = pris.filter(function (y) { return rang(y) === n; }); if (g.length) { l.push(h('h3.dk-s-h3', { text: t })); l.push(h('ul.dk-s-rab', g.map(lignePris))); } });
+    ['Avant les taxes', 'Après les taxes, versés par GM', 'Gouvernement, après les taxes', 'Sur le taux d\'intérêt'].forEach(function (t, n) { var g = pris.filter(function (y) { return rang(y) === n; }).map(lignePris); if (n === 0 && r.e.rabaisConcession) g.unshift(ligne({ nom: 'Rabais de la concession', montant: r.e.rabaisConcession }, true, [], function () { o.rabaisConcession = ''; refaire(); })); if (g.length) { l.push(h('h3.dk-s-h3', { text: t })); l.push(h('ul.dk-s-rab', g)); } });
     /* À demander : une question par condition. */
     var dem = tous.filter(function (y) { return y.etat === 'demander' && y.cond; }), vus = {}, qs = [];
     dem.forEach(function (y) { if (!vus[y.cond]) { vus[y.cond] = []; qs.push(y.cond); } vus[y.cond].push(y); });
@@ -1547,7 +1665,7 @@
         var cd = (P.conditions || []).filter(function (z) { return z.id === id; })[0] || { q: id }, ys = vus[id], b = [];
         ys.forEach(function (y) { conflits(y).forEach(function (z) { if (b.indexOf(z.nom) < 0) b.push(z.nom); }); });
         return ligne({ nom: cd.q, montant: Math.max.apply(null, ys.map(function (y) { return y.montant || 0; })), baisse: ys[0].baisse }, false,
-          [h('small', { text: ys.map(function (y) { return y.nom; }).join(' · ') })], function (oui) { if (oui && ys.some(function (y) { return y.employe; })) ['empGm', 'empConc', 'empPref'].forEach(function (z) { if (o.conds[z]) o.conds[z] = false; }); o.conds[id] = oui; refaire(); },
+          [h('small', { text: ys.map(function (y) { return y.nom; }).join(' · ') })], function (oui) { if (oui && ys.some(function (y) { return y.employe; })) ['empGm', 'empConc', 'empPref'].forEach(function (z) { if (o.conds[z]) o.conds[z] = false; }); if (oui && UN_SEUL.indexOf(id) >= 0) UN_SEUL.forEach(function (z) { if (z !== id && o.conds[z]) o.conds[z] = false; }); o.conds[id] = oui; refaire(); },
           b.length ? [h('small.conflit', { text: 'Ne s\'additionne pas avec : ' + b.join(', ') })] : []);
       })));
     }
@@ -1562,9 +1680,13 @@
     }
     var re = tous.filter(function (y) { return o.retires[y.id]; });
     if (re.length) { l.push(h('h3.dk-s-h3', 'Retirés par vous')); l.push(h('ul.dk-s-rab', re.map(function (y) { return ligne(y, false, [], function () { delete o.retires[y.id]; refaire(); }); }))); }
+    /* Un rabais à condition qu'on décoche reste ici : on peut le remettre. */
+    var pas = (P.conditions || []).filter(function (c) { return o.conds[c.id] === false && tous.some(function (y) { return y.cond === c.id; }); });
+    if (pas.length) { l.push(h('h3.dk-s-h3', 'Pas pour ce client')); l.push(h('ul.dk-s-rab', pas.map(function (c) { var ys = tous.filter(function (y) { return y.cond === c.id; }); return ligne({ nom: c.q, montant: Math.max.apply(null, ys.map(function (y) { return y.montant || 0; })) }, false, [h('small', { text: ys.map(function (y) { return y.nom; }).join(' · ') })], function () { delete o.conds[c.id]; refaire(); }); }))); }
     var ver = tous.filter(function (y) { return y.etat === 'verifier' || y.etat === 'cout'; }).length;
     l.push(h('div.dk-s-gestes', [re.length ? h('button.btn', { type: 'button', text: 'Revenir au meilleur choix', onclick: function () { o.retires = {}; refaire(); } }) : null,
-      h('button.btn.fantome', { type: 'button', text: 'Voir tous les programmes GM' + (ver ? ' (' + ver + ' à confirmer)' : ''), onclick: function () { self.onglet = 'programmes'; self.calculer(); window.scrollTo(0, 0); } })]));
+      h('button.btn.fantome', { type: 'button', 'aria-expanded': String(!!self.progsOuverts), text: (self.progsOuverts ? 'Cacher' : 'Voir') + ' tous les programmes GM' + (ver ? ' (' + ver + ' à confirmer)' : ''), onclick: function () { self.progsOuverts = !self.progsOuverts; self.calculer(); } })]));
+    if (self.progsOuverts) { var tp = h('div.dk-p-progs'); self.pageProgrammes(tp, r); l.push(tp); }
     el.appendChild(h('section.dk-bloc', l));
   };
   /* Garde ce rabais et retire, un à la fois, ceux que GM ne permet pas avec lui. */
@@ -1589,6 +1711,6 @@
   };
 
   A.section('desking', { titre: 'Desking GM', icone: 'vente', ordre: 17, visible: function () { return peutVoir(); }, monter: function (c, ctx) { return new Vue(c, ctx); } });
-  A.desking = { calcul: Calcul, peutVoir: peutVoir, residuels: residuels, feuilleHtml: feuilleHtml };
+  A.desking = { parcPrimes: parcPrimes, calculParc: calculParc, calcul: Calcul, peutVoir: peutVoir, residuels: residuels, feuilleHtml: feuilleHtml };
 
 }(this));

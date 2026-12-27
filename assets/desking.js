@@ -1309,6 +1309,29 @@
   function aCopier(y) { return h('div.dk-pc-l', [h('span', { text: y[0] }), h('b', { text: y[1] || 'à inscrire' }), y[1] ? h('button.btn.petit.fantome', { type: 'button', text: 'Copier', 'aria-label': 'Copier ' + y[0], onclick: function () { A.copier(String(y[1]), 'Copié.'); } }) : h('span')]); }
   function enTexte(l) { return l.map(function (y) { return y[0] + ' : ' + y[1]; }).join('\n'); }
 
+  /* 27 déc. : le dossier remis à l'extension (3.18 et plus), qui remplit la demande Dealertrack. La personne relit, tape NAS, naissance,
+     emploi et revenus, puis soumet elle-même. Rien n'est gardé ni envoyé par ScanAutomax. */
+  function extRemplit() { var m = /^(\d+)\.(\d+)/.exec(document.documentElement.getAttribute('data-amx-ext') || ''); return !!m && Number(m[1]) * 1000 + Number(m[2]) >= 3018; }
+  Vue.prototype.dossierDealertrack = function (r) {
+    var o = this.o, v = this.v, s = o.offre || {}, mode = this.modeChoisi(r), x = r.parMode[mode] || {}, e = r.e, nom = String(o.client || '').trim().split(/\s+/), z = (o.echanges || [])[0], ad = /^\s*(\d+[A-Za-z]?)[\s,]+(.+)$/.exec(s.adresse || ''), notes = [];
+    if (e.frais) notes.push('Frais et accessoires avant taxes : ' + arg(e.frais, 2)); if (x.luxe) notes.push('Taxe de luxe : ' + arg(x.luxe, 2)); if ((o.echanges || []).length > 1) notes.push('Il y a ' + o.echanges.length + ' échanges : seul le premier est rempli');
+    if (mode === 'location') notes.push('C\'est une location : la demande doit être un crédit-bail');
+    return { client: { prenom: nom.length > 1 ? nom[0] : '', nom: nom.length > 1 ? nom.slice(1).join(' ') : nom[0] || '', telephone: o.telephone || '', courriel: s.courriel || '', cp: s.cp || '', ville: s.ville || '', noCivique: ad ? ad[1] : '', rue: ad ? ad[2] : '' },
+      veh: { nom: [v.annee, v.marque, v.modele].filter(Boolean).join(' '), niv: v.vin || '', stock: v.stock || '', km: nombre(o.kmDemo) || '', pdsf: e.pdsfTransport || 0 },
+      fin: { prix: x.prixNet || 0, comptant: e.comptant || 0, rabaisApres: x.apres || 0, terme: x.terme || (mode === 'location' ? o.termeLoc : o.terme) || '', taux: x.taux || '', livraison: o.date || '' },
+      echange: z ? { annee: z.annee || '', marque: z.marque || '', modele: z.modele || '', niv: z.vin || '', km: z.km || '', valeur: nombre(z.valeur), solde: nombre(z.solde) } : null,
+      produits: o.produits.filter(function (y) { return y.nom && nombre(y.prix); }).map(function (y) { return { nom: y.nom, prix: nombre(y.prix) }; }), notes: notes };
+  };
+  Vue.prototype.versDealertrack = function (r) {
+    var fini = false, w = window.open('', '_blank'), fin = function (ok) {
+      if (fini) return; fini = true; window.removeEventListener('message', ec);
+      if (!ok) { if (w) w.close(); A.toast('L\'extension Automax ne répond pas. Rechargez cette page et réessayez.', 'erreur'); return; }
+      if (w) { w.opener = null; w.location = 'https://www.dealertrack.ca/default1.aspx'; } A.toast('Le dossier est prêt. Dans Dealertrack : Créer App, puis « Remplir cette page ».', 'ok');
+    }, ec = function (ev) { if (ev.source === window && ev.origin === location.origin && ev.data && ev.data.type === 'amx:dealertrack-recu') fin(!!ev.data.ok); };
+    window.addEventListener('message', ec); setTimeout(function () { fin(false); }, 3000);
+    window.postMessage({ type: 'amx:dealertrack', dossier: this.dossierDealertrack(r) }, location.origin);
+  };
+
   /* Étape 3 : les produits du financement, le crédit, puis la signature finale. */
   Vue.prototype.pageFi = function (el, r) {
     var self = this, o = this.o, v = this.v, voit = this.montants(), mode = this.modeChoisi(r), x = r.parMode[mode] || {}, p = this.parc(), cr = p.fi || {}, of = this.suivi.offre, fin = this.finale();
@@ -1325,7 +1348,8 @@
       mode === 'comptant' ? h('section.dk-volet', [h('h3', '2. Crédit'), h('p', 'Vente comptant : aucune demande de crédit.')]) : h('section.dk-volet', [h('h3', '2. Demande de crédit dans Dealertrack'), A.creditDt ? A.creditDt.bloc(this.cie || v.compagnie, o.client) : null, cr.credit ? coche(cr.credit === 'approuve', cr.credit === 'approuve' ? 'Crédit approuvé' : cr.credit === 'refuse' ? 'Crédit refusé' : 'Demande envoyée, réponse à venir', faitLe(cr)) : null,
         h('details.dk-bloc', [h('summary', 'La transaction à inscrire dans Dealertrack'), h('div.dk-pc', fiche.map(aCopier))]),
         h('p.dk-aide', 'Le numéro d\'assurance sociale et les revenus s\'inscrivent seulement dans Dealertrack, jamais ici.'),
-        h('div.dk-gestes', [h('button.btn', { type: 'button', text: 'Copier la transaction et ouvrir Dealertrack', onclick: function () { A.copier(enTexte(fiche), 'Transaction copiée.'); window.open('https://www.dealertrack.ca/', '_blank', 'noopener'); } }),
+        extRemplit() ? h('p.dk-aide', 'L\'extension remplit la demande. Vous relisez et vous soumettez vous-même.') : null,
+        h('div.dk-gestes', [extRemplit() ? h('button.btn.primaire', { type: 'button', text: 'Remplir dans Dealertrack', onclick: function () { self.versDealertrack(analyser(self.P, self.v, self.entrees())); } }) : h('button.btn', { type: 'button', text: 'Copier la transaction et ouvrir Dealertrack', onclick: function () { A.copier(enTexte(fiche), 'Transaction copiée.'); window.open('https://www.dealertrack.ca/', '_blank', 'noopener'); } }),
           cr.credit ? null : h('button.btn', { type: 'button', text: 'Demande envoyée', onclick: function () { credit('envoye', 'Demande notée.'); } }), cr.credit === 'approuve' ? h('button.btn.fantome', { type: 'button', text: 'Annuler', onclick: function () { self.marquer('fi', null); } }) : h('button.btn', { type: 'button', text: 'Crédit approuvé', onclick: function () { credit('approuve', 'Crédit approuvé.'); } })])]),
       h('section.dk-volet', [h('h3', '3. Signature finale du client'),
         fin ? coche(true, 'Contrat final signé', 'Les chiffres signés sont ceux d\'aujourd\'hui.') : coche(false, of ? 'Les chiffres ont changé, ou la concession n\'a pas encore accepté' : 'Aucun contrat signé', 'Le client signe sur place, par courriel ou par texto.'),

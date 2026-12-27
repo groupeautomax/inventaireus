@@ -20,7 +20,7 @@
   window.AMX = window.AMX || {};
 
   AMX.AIDE_CONTENU = {
-    version: '20 décembre 2026',
+    version: '27 décembre 2026',
 
     frequentes: ['inv-statut', 'inv-stock-km', 'achat-quand', 'svc-autoriser', 'svc-rdv-prendre', 'avis-repondre', 'eval-lancer', 'dem-connexion', 'app-installer', 'app-android', 'inv-recherche', 'svc-refus', 'offre-publier', 'offre-signer', 'dep-deconnecte', 'dep-lent'],
 
@@ -873,6 +873,7 @@
     ],
 
     nouveautes: [
+      { date: '27 décembre 2026', titre: 'Einstein Desking', texte: 'Le Desking change de visage. Les clients sont en tuiles ou dans un calendrier, et chaque dossier dit chez qui il est : au représentant (bleu) ou au F&I (mauve). Le calcul montre la grille des paiements, avec le profit pour ceux qui y ont accès, et jusqu\'à trois choix côte à côte pour le client. Einstein propose des idées calculées pour chaque vente : reprendre un rabais, louer, une autre unité, un usagé semblable, quoi faire après un refus. Le bouton « Ancien Desking » ramène l\'ancienne page.' },
       { date: '25 décembre 2026', titre: 'DealerSource : plus de zéro sans explication', texte: 'Opportunités d\'achat : quand les enchères de la dernière lecture sont finies, la source le dit (« enchères terminées ») au lieu d\'un simple 0. Avec l\'extension Automax 3.16, les véhicules à vendre se relisent tout seuls aux 3 heures, et les achats de Ste-Marie et de Hawkesbury une fois par jour, si Chrome est ouvert et connecté à DealerSource.' },
       { date: '25 décembre 2026', titre: 'Les synchronisations ne s\'arrêtent plus', texte: 'Une synchronisation continue quand vous changez de page, et même quand une nouvelle version du site est publiée. Les lectures OpenLane reprennent toutes seules où elles étaient si l\'onglet est fermé ou rechargé. Rien n\'est lu deux fois : un NIV lu chez OpenLane depuis moins de 24 h garde sa valeur, et un import déjà en cours ne repart pas en double. Pour un envoi de fichier, gardez le site ouvert jusqu\'à la fin.' },
       { date: '25 décembre 2026', titre: 'Neufs : des chiffres qui suivent vos choix, et les échanges GM en un coup d\'œil', texte: 'Les tuiles du haut comptent maintenant avec tous les choix du bas (disponibilité, statut, type, marque, menus, recherche). Chez GM, l\'inventaire s\'ouvre par modèle : touchez un chiffre pour voir les véhicules. « En route » compte aussi les commandés et ceux que le portail GM dit en transit. La bulle « Échanges » montre Ste-Marie et Hawkesbury côte à côte, avec un bouton Demander sur chaque véhicule.', liens: [{ t: 'Neufs', s: 'inventaire', o: 'neufs' }, { t: 'Neufs › Échanges', s: 'inventaire', o: 'neufs', p: { onglet: 'echanges' } }] },

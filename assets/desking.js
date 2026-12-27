@@ -551,7 +551,7 @@
     this.cie = CIES[choisie] ? choisie : cies()[0]; this.v = null; this.P = null; this.neufs = null; this.banques = null; this.progs = {}; this.detruit = false; this.onglet = 'suivi'; this.recherche = ''; this.triStock = 'jours'; this.portail = !!(A.representantEval && A.representantEval());
     this.remiseAZero();
     this.el = h('div.page.dk-page'); c.appendChild(this.el);
-    this.el.appendChild(h('div.entete-page', [h('div', [h('h1', 'Desking GM'), h('p', { text: 'Montez la transaction, présentez-la au client et suivez-le jusqu\'à la vente.' })]), h('div.actions', [h('button.btn', { type: 'button', text: 'Nouvelle transaction', onclick: function () { self.quitter('transaction'); } })])]));
+    this.elTete = this.entete(); this.el.appendChild(this.elTete);
     this.elEtapes = h('div'); this.el.appendChild(this.elEtapes);
     this.elForm = h('div.dk-form'); this.elRes = h('div.dk-res'); this.elOnglets = h('div.dk-onglets', { role: 'tablist' }); this.elCorps = h('div.dk-res'); this.elRes.appendChild(this.elOnglets); this.elRes.appendChild(this.elCorps);
     this.elCols = h('div.dk-cols', [this.elForm, this.elRes]); this.el.appendChild(this.elCols); this.tout();
@@ -1322,7 +1322,7 @@
         h('div', o.produits.map(function (z, i) { return h('div.dk-prod' + (voit ? '' : '.sans-cout'), [ch(z, 'nom', 'Produit', {}), ch(z, 'prix', 'Prix'), voit ? ch(z, 'cout', 'Coût') : null, h('button.btn.petit', { type: 'button', text: '×', 'aria-label': 'Enlever ' + (z.nom || 'ce produit'), onclick: function () { o.produits.splice(i, 1); self.calculer(); } })]); })),
         h('div.dk-puces', ['Garantie prolongée', 'Protection de remplacement', 'Pneus et jantes', 'Antirouille', 'Autre'].map(function (n) { return h('button.btn.petit', { type: 'button', text: '+ ' + n, onclick: function () { ajoute(n); } }); })),
         h('div.dk-totaux', [h('span', ['Produits : ', tot]), h('span', ['Paiement : ', paie])])]),
-      mode === 'comptant' ? h('section.dk-volet', [h('h3', '2. Crédit'), h('p', 'Vente comptant : aucune demande de crédit.')]) : h('section.dk-volet', [h('h3', '2. Demande de crédit dans Dealertrack'), A.creditDt ? A.creditDt.bloc(this.cie || v.compagnie, o.client) : null, cr.credit ? coche(cr.credit === 'approuve', cr.credit === 'approuve' ? 'Crédit approuvé' : 'Demande envoyée, réponse à venir', faitLe(cr)) : null,
+      mode === 'comptant' ? h('section.dk-volet', [h('h3', '2. Crédit'), h('p', 'Vente comptant : aucune demande de crédit.')]) : h('section.dk-volet', [h('h3', '2. Demande de crédit dans Dealertrack'), A.creditDt ? A.creditDt.bloc(this.cie || v.compagnie, o.client) : null, cr.credit ? coche(cr.credit === 'approuve', cr.credit === 'approuve' ? 'Crédit approuvé' : cr.credit === 'refuse' ? 'Crédit refusé' : 'Demande envoyée, réponse à venir', faitLe(cr)) : null,
         h('details.dk-bloc', [h('summary', 'La transaction à inscrire dans Dealertrack'), h('div.dk-pc', fiche.map(aCopier))]),
         h('p.dk-aide', 'Le numéro d\'assurance sociale et les revenus s\'inscrivent seulement dans Dealertrack, jamais ici.'),
         h('div.dk-gestes', [h('button.btn', { type: 'button', text: 'Copier la transaction et ouvrir Dealertrack', onclick: function () { A.copier(enTexte(fiche), 'Transaction copiée.'); window.open('https://www.dealertrack.ca/', '_blank', 'noopener'); } }),
@@ -1878,7 +1878,9 @@
     if (!fini && montre) this.elForm.insertBefore(h('div.dk-s-fini', [h('button.btn.primaire', { type: 'button', text: 'Fini, fermer cette colonne', onclick: function () { self.formOuvert = false; self.placer(); self.calculer(); self.elRes.scrollIntoView({ block: 'start' }); } })]), this.elForm.firstChild);
   };
 
-  A.section('desking', { titre: 'Desking GM', icone: 'vente', ordre: 17, visible: function () { return peutVoir(); }, monter: function (c, ctx) { return new Vue(c, ctx); } });
-  A.desking = { parcPrimes: parcPrimes, comparerParc: comparerParc, calculParc: calculParc, calcul: Calcul, peutVoir: peutVoir, residuels: residuels, feuilleHtml: feuilleHtml };
+  A.section('desking', { titre: 'Einstein Desking', icone: 'vente', ordre: 17, visible: function () { return peutVoir(); }, monter: function (c, ctx) { return new Vue(c, ctx); } });
+  A.desking = { parcPrimes: parcPrimes, comparerParc: comparerParc, calculParc: calculParc, calcul: Calcul, peutVoir: peutVoir, residuels: residuels, feuilleHtml: feuilleHtml,
+    /* einstein-desking.js (27 déc.) : la présentation par-dessus ce calcul. */
+    interne: { Vue: Vue, nombre: nombre, norm: norm, arg: arg, pct: pct, clone: clone, role: role, dirige: dirige, cies: cies, cleDe: cleDe, aRelancer: aRelancer, moiNom: moiNom, nomDe: nomDe, jourHeure: jourHeure, dateAffiche: dateAffiche, analyserUn: analyserUn, viser: viser, profit: profit, gainDe: gainDe, parFrequence: parFrequence, RANG: RANG, NOM_ETAPE: NOM_ETAPE, NOMS: NOMS, LF: LF, TERMES: TERMES, TERMES_LOC: TERMES_LOC } };
 
 }(this));

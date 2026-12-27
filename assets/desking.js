@@ -1268,7 +1268,7 @@
   Vue.prototype.perdre = function (id, client, fini) { var self = this, i = h('input.saisie', { type: 'text', maxlength: 150, id: 'dk-raison', placeholder: 'ex. acheté ailleurs, paiement trop haut' }); A.modale({ titre: 'Marquer perdu', corps: h('div.champ', [h('label', { 'for': 'dk-raison', text: 'Pourquoi ' + client + ' n\'achète pas ?' }), i]), boutons: [{ texte: 'Annuler', action: function (f) { f(); } }, { texte: 'Marquer perdu', classe: 'primaire', action: function (f) { f(); self.geste({ geste: 'etape', id: id, etape: 'perdu', note: i.value }).then(function (d) { if (d) fini(d); }); } }] }); };
 
   /* L'en-tête d'une transaction ouverte : le client, les quatre étapes, ce qui manque. */
-  function nomCalcul() { return dirige() ? 'Calcul direction' : 'Nouveau calcul'; }
+  function nomCalcul() { return dirige() ? 'Calcul rapide' : 'Transaction'; }
   /* 27 déc. : un calcul sans client (ni nom, ni dossier). « Commencer une transaction » garde le calcul et demande le client. */
   Vue.prototype.calculLibre = function () { return !!this.v && !this.id && !String(this.o.client || '').trim(); };
   /* Passe à une étape en gardant d'abord ce qui a changé : plus besoin de « Sauvegarder » entre deux étapes. */

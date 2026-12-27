@@ -91,7 +91,7 @@
     var self = this; A.vider(zone); zone.appendChild(A.chargeur ? A.chargeur('Dossier') : h('p.dk-aide', 'Lecture…'));
     return Promise.all([this.lireSauvees({ id: id, leger: '' }), A.neufs.charger().then(function (d) { self.neufs = d; })]).then(function (t) {
       var x = t[0].filter(function (y) { return y.id === id; })[0]; if (!x) throw new Error('Transaction introuvable.'); if (self.detruit) return;
-      self.chargerSauvee(x); self.onglet = 'etat'; self.calculer(); window.scrollTo(0, 0);
+      self.chargerSauvee(x); self.reprendreIci(); self.calculer(); window.scrollTo(0, 0);
     }).catch(function (e) { A.toast(A.erreurTexte ? A.erreurTexte(e) : e.message, 'erreur'); if (!self.detruit && zone.isConnected && echec) echec(); });
   };
   P0.pageSuivi = function (el) {
@@ -103,16 +103,14 @@
     var ouvrir = function (x) { self.ouvrirDossier(x.id, zone, dessiner); };
     var tuile = function (x) {
       var o = oDe(x), k = phase(x, o), w = k < 4 ? PH[k].de : '', d = o ? dates(x, o)[0] : null, p = paieDe(x), alerte = x.statut === 'aapprouver' ? 'À approuver' : I.aRelancer(x);
-      return h('button.ed-tuile', { type: 'button', onclick: function () { ouvrir(x); } }, [
-        h('span', [h('span.ed-chez' + (w ? '.ed-' + w : ''), { text: w ? 'Au ' + NOM[w] : (x.etape === 'perdu' ? 'Perdu' : 'Terminé') }), h('strong', { text: x.client || 'Sans nom' }), h('small', { text: x.vehicule })]),
-        p ? h('span', [h('span.ed-gros', { text: p }), h('small', 'par mois')]) : h('small', { text: x.resume || 'Pas encore de calcul' }),
-        h('span', [x.etape === 'perdu' ? null : h('span.ed-pas', { 'aria-hidden': 'true' }, PH.map(function (q, i) { return h('i' + (i < k ? '.f' : i === k ? '.o.' + q.de : '')); })), h('small', { text: x.etape === 'perdu' ? (x.note || '') : k > 3 ? 'Dossier terminé' : 'À faire : ' + aFaire(x, o) })]),
-        alerte && k < 1 ? h('span.ed-date.ed-tard', { text: alerte }) : null,
-        d ? h('span.ed-date.' + ton(d), [h('b', { text: DATES[d.k][0] }), (d.t < auj() ? 'en retard, ' : '') + quand(d.t)]) : k < 4 && x.etape !== 'perdu' ? h('span.ed-date.ed-sans', 'Livraison : date à mettre') : null,
-        jours(x) ? h('small.ed-jours', { text: jours(x) }) : null,
-        plusieurs || moi === 'dir' ? h('small.ed-pied', { text: [x.parNom, plusieurs ? (x.compagnie === 'STM' ? 'Ste-Marie' : 'Hawkesbury') : ''].filter(Boolean).join(' · ') }) : null]);
+      return h('button.ep-rang', { type: 'button', onclick: function () { ouvrir(x); } }, [
+        h('span', [h('strong', { text: x.client || 'Sans nom' }), h('small', { text: [x.vehicule, x.parNom].filter(Boolean).join(' · ') })]),
+        h('span', { text: x.etape === 'perdu' ? 'Perdu' : k > 3 ? 'Dossier terminé' : 'À faire : ' + aFaire(x, o) }),
+        h('span', p ? [h('strong', { text: p }), h('small', 'par mois')] : [h('small', 'Pas de paiement')]),
+        h('span', [alerte && k < 1 ? h('span.ed-date.ed-tard', { text: alerte }) : null, d ? h('span.ed-date.' + ton(d), { text: DATES[d.k][0] + ' ' + quand(d.t) }) : null]),
+        h('em', k > 3 || x.etape === 'perdu' ? 'Voir ›' : 'Continuer ›')]);
     };
-    var groupe = function (titre, aide, l) { if (l.length) { zone.appendChild(h('div.ed-gt', [h('h2', { text: titre }), h('small', { text: aide })])); zone.appendChild(h('div.ed-tuiles', l.slice(0, 200).map(tuile))); } };
+    var groupe = function (titre, aide, l) { if (l.length) { zone.appendChild(h('div.ed-gt', [h('h2', { text: titre }), h('small', { text: aide })])); zone.appendChild(h('div.ep-clients', l.slice(0, 200).map(tuile))); } };
     var filtrer = function () {
       var mots = I.norm(f.mot).split(' ').filter(Boolean);
       return data.filter(function (x) { if (f.cie && x.compagnie !== f.cie) return false; if (f.par && x.parNom !== f.par) return false; var t = I.norm([x.client, x.telephone, x.vehicule, x.vin, x.parNom, x.id].join(' ')), tel = String(x.telephone || '').replace(/\D/g, ''); return mots.every(function (m) { return t.indexOf(m) >= 0 || (/^\d{3,}$/.test(m) && tel.indexOf(m) >= 0); }); });
@@ -132,7 +130,7 @@
     var enTete = function () {
       A.vider(outils); var bas = function (k, lib) { return h('button' + (f.mode === k ? '.actif' : ''), { type: 'button', 'aria-pressed': String(f.mode === k), text: lib, onclick: function () { f.mode = k; dessiner(); } }); };
       var q = h('input.saisie', { type: 'search', placeholder: 'Client, téléphone, véhicule', 'aria-label': 'Chercher un client', value: f.mot }); q.addEventListener('input', function () { f.mot = q.value; corps(); });
-      outils.appendChild(h('div.segment', { role: 'group', 'aria-label': 'Affichage' }, [bas('tuiles', 'Tuiles'), bas('cal', 'Calendrier')])); outils.appendChild(q);
+      outils.appendChild(h('div.segment', { role: 'group', 'aria-label': 'Affichage' }, [bas('tuiles', 'Liste'), bas('cal', 'Calendrier')])); outils.appendChild(q);
       var choix = function (k, lib, l) { var s = h('select.saisie', { 'aria-label': lib, onchange: function () { f[k] = s.value; corps(); } }, l.map(function (y) { return h('option', { value: y[0], text: y[1] }); })); s.value = f[k]; if (s.value !== f[k]) { f[k] = ''; s.value = ''; } outils.appendChild(s); };
       if (plusieurs) choix('cie', 'Concession', [['', 'Toutes les concessions'], ['STM', 'Ste-Marie'], ['HAWKS', 'Hawkesbury']]);
       var noms = data.map(function (x) { return x.parNom; }).filter(function (x, i, t) { return x && t.indexOf(x) === i; }).sort(); if (noms.length > 1) choix('par', 'Vendeur', [['', 'Tous les vendeurs']].concat(noms.map(function (n) { return [n, n]; }))); else f.par = '';
@@ -170,7 +168,7 @@
     var self = this, id = this.id; if (!this.edLu || Date.now() - this.edLe < 20000 || JSON.stringify(this.o) !== this.gardee) { f(); return; } if (this.edOccupe) return; this.edOccupe = true; A.toast('Vérification du dossier…');
     this.lireSauvees({ id: id, leger: '' }).then(function (l) {
       self.edOccupe = false; var x = l.filter(function (y) { return y.id === id; })[0]; if (self.detruit || self.id !== id) return; if (!x || (JSON.stringify((x.donnees || {}).o || null) === self.edLu && x.etape === self.suivi.etape)) { self.edLe = Date.now(); f(); return; }
-      self.chargerSauvee(x); self.onglet = 'etat'; self.calculer(); A.toast('Quelqu\'un vient de changer ce dossier. Le voici à jour : refaites votre geste.', 'erreur');
+      self.chargerSauvee(x); self.reprendreIci(); self.calculer(); A.toast('Quelqu\'un vient de changer ce dossier. Le voici à jour : refaites votre geste.', 'erreur');
     }, function (e) { self.edOccupe = false; A.toast('Pas enregistré : ' + (A.erreurTexte ? A.erreurTexte(e) : e.message), 'erreur'); });
   };
   P0.edRelais = function (chg, message) { var r = clone(this.parc().relais || {}); Object.keys(chg).forEach(function (k) { if (chg[k] === null) delete r[k]; else r[k] = chg[k]; }); return this.marquer('relais', r, message); };
@@ -305,7 +303,7 @@
 
   /* Chacun ses cases : le F&I ne change pas le prix ni l'échange, le représentant ne change pas les produits. La direction change tout. */
   P0.calculer = function () {
-    base.calculer.call(this); if (this.elNouv) this.elNouv.style.display = /^(transaction|negocier)$/.test(this.onglet) && (!this.v || this.calculLibre()) ? 'none' : ''; if (this.detruit || !this.elLeviers) return; var n = neuf(), w = n ? qui() : 'dir', on = this.onglet, fi = w === 'fi' && !!this.v && /^(transaction|negocier|programmes)$/.test(on);
+    base.calculer.call(this); if (this.elNouv) this.elNouv.style.display = !neuf() && /^(transaction|negocier)$/.test(this.onglet) && (!this.v || this.calculLibre()) ? 'none' : ''; if (this.detruit || !this.elLeviers) return; var n = neuf(), w = n ? qui() : 'dir', on = this.onglet, fi = w === 'fi' && !!this.v && /^(transaction|negocier|programmes)$/.test(on);
     if (!this.ecranVu || !n) this.elRes.classList.remove('ed-ecran');
     this.elLeviers.inert = fi; if (fi) this.elForm.inert = true; var bloque = (fi && on !== 'transaction') || (w === 'rep' && /^(fi|gm|reclam)$/.test(on)) || (w === 'fi' && on === 'prepa'); this.elCorps.inert = bloque;
     var t = fi ? 'Le prix et l\'échange viennent du représentant. Retournez-lui le dossier pour les changer.' : bloque ? (w === 'rep' ? 'Cette étape est au F&I. Vous pouvez la lire.' : 'Cette étape est au représentant. Vous pouvez la lire.') : '';
@@ -314,6 +312,139 @@
   };
 
   /* ------------------------------------------------------------ Le style */
+  /* ------------------------------------------------------------ Le reçu à droite : une partie à la fois, le reçu sert de menu */
+  base.pageStock = P0.pageStock;
+  base.placer = P0.placer;
+  /* « Représentant » vu par la direction : jamais le coûtant ni le profit */
+  base.montants = P0.montants;
+  P0.montants = function () { return !(neuf() && qui() === 'rep') && base.montants.call(this); };
+  P0.placer = function () { base.placer.call(this); if (this.enRecu() && !this.formOuvert) { this.elCols.style.gridTemplateColumns = 'minmax(0, 1fr)'; this.elForm.hidden = true; } };
+  var edCalc = P0.calculer, edEntete = P0.entete;
+  var PARTIES = [['client', 'Client'], ['vehicule', 'Véhicule'], ['prix', 'Prix'], ['rabais', 'Rabais'], ['echange', 'Échange'], ['taxes', 'Taxes et frais'], ['payer', 'Paiement']];
+  function clientDe(v) { return String(v.o.client || '').trim(); }
+  function vehDe(v) { return [v.annee, v.marque, v.modele, v.version].filter(Boolean).join(' ') || v.vin || ''; }
+  P0.enRecu = function () { return neuf() && !!this.v && !this.flotte && !/^(suivi|paiement|contrats|client|negocier|programmes)$/.test(this.onglet); };
+  P0.estRapide = function () { return qui() === 'dir' && this.edMode !== 'transaction' && !this.id && !clientDe(this); };
+  P0.versPartie = function (p) {
+    this.partie = p; if (this.formOuvert) { this.formOuvert = false; this.placer(); }
+    this.onglet = 'transaction'; this.calculer(); if (window.innerWidth < 1000) window.scrollTo(0, 0);
+  };
+  P0.edOu = function () {
+    var x = { etape: this.suivi.etape, terminee: this.suivi.terminee, offre: this.suivi.offre, vin: this.v && this.v.vin }, k = phase(x, this.o);
+    return { x: x, k: k, g: k < 4 && x.etape !== 'perdu' ? gestes(x, this.o)[k].filter(function (y) { return !y.fait; })[0] : null };
+  };
+  /* Ouvrir un client = reprendre la transaction où elle était rendue */
+  P0.reprendreIci = function () {
+    this.edMode = 'transaction'; this.edClientOk = true; this.edVieux = null;
+    if (!neuf() || !this.v) { this.onglet = 'etat'; return; }
+    var e = this.edOu(), g = e.g, w = qui(), va = g ? (g.va || (g.etape ? 'transaction' : 'etat')) : 'etat';
+    if (g && w !== 'dir' && PH[e.k].de !== w) va = 'etat';
+    if (va === 'offre') va = 'transaction';
+    this.onglet = va; if (va === 'transaction') this.partie = !clientDe(this) ? 'client' : !nombre(this.o.prix) ? 'prix' : 'payer';
+  };
+  P0.entete = function () {
+    var z = edEntete.call(this), self = this, a = this.elNouv; if (!neuf() || !a || !a.parentNode) return z;
+    var b = h('button.btn.primaire', { type: 'button', text: '+ Nouvelle transaction', onclick: function () { self.edMode = 'transaction'; self.edClientOk = false; self.edVieux = null; self.edLead = ''; self.partie = 'prix'; self.quitter('transaction'); } });
+    a.parentNode.replaceChild(b, a); this.elNouv = b;
+    b.parentNode.insertBefore(h('button.btn', { type: 'button', text: 'Suivi des clients', onclick: function () { if (self.v) self.quitter('suivi'); else { self.onglet = 'suivi'; self.calculer(); } } }), b);
+    if (qui() === 'dir') b.parentNode.insertBefore(h('button.btn', { type: 'button', text: 'Calcul rapide', title: 'Sans client, rien n\'est sauvegardé', onclick: function () { self.edMode = 'rapide'; self.edVieux = null; self.partie = 'payer'; self.quitter('transaction'); } }), b);
+    return z;
+  };
+  P0.pageStock = function (el) {
+    var self = this; if (!neuf()) return base.pageStock.call(this, el);
+    var rapide = qui() === 'dir' && this.edMode !== 'transaction';
+    if (!rapide && !this.edClientOk && !this.edVieux) { this.pageQui(el); return; }
+    el.appendChild(h('div.ep-bandeau', [
+      h('div', [h('strong', { text: rapide ? 'Calcul rapide' : clientDe(this) || 'Client sans nom' }), h('small', { text: rapide ? 'Rien n\'est sauvegardé. Choisissez un véhicule.' : this.edLead ? 'Demande reçue : ' + this.edLead : 'Choisissez le véhicule.' })]),
+      this.edVieux ? h('button.btn', { type: 'button', text: 'Garder le véhicule actuel', onclick: function () { self.v = self.edVieux; self.edVieux = null; self.tout(); } })
+        : rapide ? null : h('button.btn', { type: 'button', text: 'Changer de client', onclick: function () { self.edClientOk = false; self.calculer(); } })]));
+    return base.pageStock.call(this, el);
+  };
+  P0.pageQui = function (el) {
+    var self = this, o = this.o;
+    var n = h('input.saisie', { type: 'text', id: 'ep-nom', autocomplete: 'off', value: o.client || '' }), t = h('input.saisie', { type: 'tel', id: 'ep-tel', autocomplete: 'off', value: o.telephone || '' });
+    var liste = h('div.ep-clients', { 'data-sans-cycle': '' }), zone = h('div.ep-qui'), deja = [], leads = null;
+    var suite = function () { if (!n.value.trim()) { A.toast('Inscrivez le nom du client.', 'erreur'); n.focus(); return; } o.client = n.value.trim(); o.telephone = t.value.trim(); self.edLead = ''; self.edClientOk = true; self.calculer(); window.scrollTo(0, 0); };
+    zone.appendChild(h('section.dk-bloc', [h('h2', 'Pour quel client ?'), h('div.ep-champs', [h('div.champ', [h('label', { 'for': 'ep-nom', text: 'Nom' }), n]), h('div.champ', [h('label', { 'for': 'ep-tel', text: 'Téléphone' }), t]), h('button.btn.primaire', { type: 'button', text: 'Continuer ›', onclick: suite })])]));
+    [n, t].forEach(function (i) { i.addEventListener('keydown', function (e) { if (e.key === 'Enter') suite(); }); });
+    zone.appendChild(liste); el.appendChild(zone);
+    var rang = function (nom, sous, geste, f) { return h('button.ep-client', { type: 'button', onclick: f }, [h('span', [h('strong', { text: nom || 'Sans nom' }), h('small', { text: sous || '' })]), h('em', { text: geste })]); };
+    var dessine = function () {
+      A.vider(liste); var m = I.norm(n.value).trim(), ok = function (x) { return !m || I.norm(x).indexOf(m) >= 0; };
+      var d = deja.filter(function (x) { return x.etape !== 'perdu' && ok(x.client || ''); }).slice(0, m ? 8 : 4);
+      var l = (leads || []).filter(function (x) { return ok([x.nom, x.vehicule].join(' ')); }).slice(0, 8);
+      if (d.length) { liste.appendChild(h('h3', 'Déjà en cours')); d.forEach(function (x) { liste.appendChild(rang(x.client, x.vehicule, 'Continuer ›', function () { self.ouvrirDossier(x.id, zone, function () { self.calculer(); }); })); }); }
+      if (l.length) {
+        liste.appendChild(h('h3', 'Demandes reçues (leads)'));
+        l.forEach(function (x) { var s = [x.vehicule, x.source].filter(Boolean).join(' · '); liste.appendChild(rang(x.nom, s, 'Importer ›', function () { o.client = x.nom || ''; o.telephone = x.telephone || ''; self.edLead = s; self.edClientOk = true; self.calculer(); window.scrollTo(0, 0); })); });
+      } else if (leads === null) liste.appendChild(h('p.dk-aide', 'Lecture des demandes reçues…'));
+    };
+    n.addEventListener('input', dessine); dessine();
+    var vif = function () { return !self.detruit && zone.isConnected; };
+    this.lireSauvees({}).then(function (x) { deja = x || []; if (vif()) dessine(); }, function () {});
+    A.get({ crmLeads: 1 }, { secours: false, delai: 45000 }).then(function (d) { leads = (d && d.leads) || []; if (vif()) dessine(); }, function () { leads = []; if (vif()) dessine(); });
+    setTimeout(function () { if (vif()) n.focus(); }, 30);
+  };
+  P0.edPart = function (p) {
+    var self = this, o = this.o;
+    if (p === 'client') {
+      var ch = function (k, lib, type) {
+        var i = h('input.saisie', { type: type, id: 'ep-' + k, value: o[k] || '' });
+        i.addEventListener('change', function () { o[k] = i.value.trim(); if (k === 'client' && o[k]) self.edMode = 'transaction'; setTimeout(function () { if (!self.detruit) self.recu(self.r); }, 0); });
+        return h('div.champ', [h('label', { 'for': 'ep-' + k, text: lib }), i]);
+      };
+      return h('section.dk-bloc', [h('h2', 'Le client'), h('div.ep-champs', [ch('client', 'Nom', 'text'), ch('telephone', 'Téléphone', 'tel')])]);
+    }
+    if (p === 'prix') return h('section.dk-bloc', [h('h2', 'Le prix'), h('div.ep-champs', [this.champ('prix', 'Prix du collant GM'), this.champ('augmentation', 'Augmentation de prix')])]);
+    var im = A.photosD2c && A.photosD2c.image && A.photosD2c.image(this.v.vin);
+    return h('section.dk-bloc', [h('h2', 'Le véhicule'), im && im.url ? h('img.ep-photo', { src: im.url, alt: '' }) : null, h('p', [h('strong', { text: vehDe(this.v) })]), h('p.dk-aide', { text: [this.v.stock ? '# ' + this.v.stock : '', this.v.vin].filter(Boolean).join(' · ') }),
+      h('button.btn', { type: 'button', text: 'Changer de véhicule', onclick: function () { self.edVieux = self.v; self.v = null; self.onglet = 'transaction'; self.tout(); window.scrollTo(0, 0); } })]);
+  };
+  P0.recu = function (r) {
+    var self = this, o = this.o, on = this.onglet, tr = on === 'transaction', rap = this.estRapide(), Z = this.zones || {}, z = this.elRecu;
+    if (!z || z.parentNode !== this.elRes) { z = this.elRecu = h('aside.ep-recu', { 'aria-label': 'Résumé de la transaction', 'data-sans-cycle': '' }); this.elRes.appendChild(z); }
+    z.hidden = false; A.vider(z);
+    var M = this.edMontants || {}, k = r ? this.modeChoisi(r) : '', x = r && r.parMode[k];
+    Object.keys(Z).forEach(function (q) { if (tr && Z[q].m) M[q] = Z[q].m.textContent; }); this.edMontants = M;
+    var prix = nombre(o.prix); if (!prix) M = {};
+    var paie = !x || !prix ? '' : k === 'comptant' ? arg(x.total) : x.possible ? arg(I.parFrequence(x, o.freq), 2) : 'à voir';
+    var detail = { client: o.telephone || '', vehicule: this.v.stock ? '# ' + this.v.stock : '', payer: !prix ? '' : x && x.possible && k !== 'comptant' ? I.NOMS[k] + ', ' + x.terme + ' mois' : k ? I.NOMS[k] || '' : '' };
+    var val = { client: clientDe(this) || 'À inscrire', vehicule: vehDe(this.v), payer: paie };
+    var ligne = function (t, d, m, actif, f, non) { z.appendChild(h('button.ep-l' + (actif ? '.on' : ''), { type: 'button', 'aria-current': actif ? 'step' : null, disabled: non ? 'disabled' : null, onclick: f }, [h('span', [t, d ? h('small', { text: d }) : null]), h('em', { text: m || '' })])); };
+    PARTIES.forEach(function (p) { if (rap && p[0] === 'client') return; ligne(p[1], detail[p[0]], p[0] in val ? val[p[0]] : M[p[0]], tr && self.partie === p[0], function () { self.versPartie(p[0]); }); });
+    if (!rap) {
+      var e = this.edOu(), G = gestes(e.x, o), fait = function (i, n) { return G[i] && G[i][n] && G[i][n].fait ? '✓' : ''; };
+      z.appendChild(h('p.ep-titre', 'La suite du dossier'));
+      [['offre', 'Offre', fait(0, 2)], ['fi', 'Financement', e.k > 1 ? '✓' : ''], ['etat', 'Suivi et livraison', e.k > 2 ? '✓' : ''], ['gm', 'GM', fait(3, 0)], ['reclam', 'Réclamations', fait(3, 2)]].forEach(function (y) {
+        ligne(y[1], '', y[2], on === y[0] || (y[0] === 'etat' && on === 'prepa'), function () { if (y[0] === 'offre') self.presenter('offre'); else self.passerA(y[0]); }, !self.id && y[0] !== 'offre');
+      });
+    }
+    var i = -1; PARTIES.forEach(function (p, n) { if (p[0] === self.partie) i = n; }); var suite = null;
+    if (rap) suite = ['En faire une transaction ›', function () { self.edMode = 'transaction'; self.edClientOk = true; self.versPartie('client'); }];
+    else if (tr && i >= 0 && i < PARTIES.length - 1) suite = ['Suite : ' + PARTIES[i + 1][1].toLowerCase() + ' ›', function () { self.versPartie(PARTIES[i + 1][0]); }];
+    else if (!clientDe(this)) suite = ['Suite : client ›', function () { self.versPartie('client'); }];
+    else { var g = this.edOu().g; if (g) suite = [(g.dit || g.t) + ' ›', function () { if (g.etape || g.va === 'offre') self.presenter(g.etape ? 'client' : 'offre'); else self.passerA(g.va || 'etat'); }]; }
+    z.appendChild(h('div.ep-fin', [h('small', { text: k === 'comptant' ? 'Total' : I.LF && I.LF[o.freq] ? I.LF[o.freq] : 'Paiement' }), h('b', { text: paie || '—' }), suite ? h('button.btn.primaire', { type: 'button', text: suite[0], onclick: suite[1] }) : null,
+      h('div.ep-deux', [h('button.btn', { type: 'button', text: 'Montrer au client', onclick: function () { self.presenter('client'); } }), rap ? null : h('button.btn', { type: 'button', text: 'Sauvegarder', onclick: function () { self.sauver(); } })])]));
+  };
+  P0.calculer = function () {
+    edCalc.call(this); if (this.detruit || !this.elRes) return;
+    
+    if (neuf() && qui() !== 'dir' && this.el) Array.prototype.forEach.call(this.el.querySelectorAll('button, h2'), function (b) { if (b.textContent.trim() === 'Calcul rapide') b.textContent = 'Transaction'; });var on = this.enRecu(), self = this, tr = on && this.onglet === 'transaction';
+    if (tr && !this.partie) this.partie = 'payer';
+    if (tr && !nombre(this.o.prix) && !/^(client|vehicule)$/.test(this.partie)) this.partie = 'prix';
+    var p = tr ? this.partie : '', fiche = p === 'client' || p === 'vehicule';
+    this.elRes.classList.toggle('ep-duo', on); this.el.classList.toggle('ep-page', on);
+    var garde = this.elPart && this.elPartP === p && this.elPart.contains(document.activeElement);
+    if (this.elPart && !garde) { if (this.elPart.parentNode) this.elPart.parentNode.removeChild(this.elPart); this.elPart = null; }
+    var cache = function (z, oui) { if (z) z.classList.toggle('ep-cache', !!oui); };
+    cache(this.elCorps, tr && p !== 'payer'); cache(this.elPlus, tr && p !== 'payer'); cache(this.elLeviers, tr && (fiche || !nombre(this.o.prix)));
+    Object.keys(this.zones || {}).forEach(function (k) { var li = self.zones[k].m && self.zones[k].m.closest('li'); cache(li, tr && k !== p); });
+    if (!on) { if (this.elRecu) this.elRecu.hidden = true; return; }
+    if ((fiche || p === 'prix') && !garde) { this.elPartP = p; this.elPart = h('div.ep-part', [this.edPart(p)]); this.elRes.insertBefore(this.elPart, this.elRes.firstChild); }
+    this.recu(this.r);
+  };
+
   function css() {
     if (document.getElementById('css-einstein-desking')) return; var s = document.createElement('style'); s.id = 'css-einstein-desking'; s.textContent = [
       '.ed-tete { flex-wrap: wrap; } .ed-titre { display: flex; gap: 12px; align-items: center; } .ed-titre img { flex: none; border-radius: 50%; background: #fff; padding: 3px; border: 1px solid var(--ligne); } .ed-titre h1 { margin: 0; } .ed-roles { flex-basis: 100%; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; font-size: 13.5px; color: var(--encre-3); }',
@@ -335,7 +466,29 @@
       '.ed-profit { margin: 12px 0 0; background: var(--ambre-bg); color: #6B430A; border-radius: 9px; padding: 8px 12px; } .ed-profit.neg b { color: var(--rouge); } .ed-profit small { display: block; } .ed-grille { width: 100%; table-layout: fixed; border-collapse: separate; border-spacing: 5px; margin: 8px -5px 0; font-variant-numeric: tabular-nums; } .ed-grille th { font-size: 13px; font-weight: 500; color: var(--encre-3); text-align: left; padding: 2px; } .ed-grille th:first-child { width: 62px; } .ed-grille td { padding: 0; } .ed-grille button { position: relative; width: 100%; min-height: 54px; text-align: left; border: 2px solid var(--ligne); border-radius: 9px; background: var(--carte); color: var(--encre); padding: 5px 8px; font: inherit; cursor: pointer; } .ed-grille button.on { border-color: var(--vert); background: var(--vert-clair); } .ed-grille b { display: block; font-size: 16px; white-space: nowrap; } .ed-grille small { color: var(--vert-fonce); font-size: 12.5px; white-space: nowrap; } .ed-grille small.neg { color: var(--rouge); } .ed-grille i { position: absolute; top: -6px; right: -4px; width: 20px; height: 20px; border-radius: 50%; background: var(--noir); color: #fff; font-size: 12px; font-style: normal; display: grid; place-items: center; }',
       '.ed-viser { display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: 14px; margin-top: 12px; align-items: start; } .ed-leviers { list-style: none; margin: 0; padding: 0; } .ed-leviers li { display: flex; justify-content: space-between; gap: 10px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--ligne); font-size: 14px; } .ed-leviers small { display: block; color: var(--encre-3); } .ed-options { display: flex; justify-content: space-between; gap: 12px; align-items: center; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--ligne); } .ed-options > div { min-width: 0; } .ed-options b { display: block; font-size: 14px; } .ed-options .btn { flex: none; } .ed-op { display: flex; align-items: center; gap: 4px; } .ed-op .dk-lien { text-align: left; }',
       '.ed-cartes { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; grid-column: 1 / -1; order: 2; } .ed-carte { background: var(--carte); border: 1px solid var(--ligne); border-radius: 16px; padding: 20px; display: grid; align-content: start; gap: 4px; } .ed-carte.pris { border: 3px solid var(--vert); padding: 18px; } .ed-carte h2 { font-size: 17px; margin: 0; } .ed-paie { font-size: clamp(32px, 4vw, 44px); line-height: 1.05; color: var(--vert-fonce); white-space: nowrap; font-variant-numeric: tabular-nums; } .ed-carte > small { color: var(--encre-3); font-size: 14px; } .ed-carte dl { display: grid; grid-template-columns: 1fr auto; gap: 7px 10px; margin: 12px 0; padding-top: 12px; border-top: 1px solid var(--ligne); } .ed-carte dt { color: var(--encre-3); } .ed-carte dd { margin: 0; text-align: right; font-weight: 600; } .ed-carte .btn { justify-content: center; min-height: 44px; }',
-      '@media (max-width: 760px) { .ed-deux, .ed-viser { grid-template-columns: minmax(0, 1fr); } .ed-tuiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; } .ed-tuile { padding: 12px; border-radius: 15px; min-height: 210px; } .ed-tuile strong { font-size: 15.5px; } .ed-gros { font-size: 20px; } .dk-page .ed-outils input.saisie, .dk-page .ed-outils select.saisie { width: 100%; } .ed-titre img { width: 60px; height: 60px; } .ed-cal { padding: 9px; } .ed-nav h2 { flex-basis: 100%; } .ed-mois { gap: 3px; } .ed-mois > span { padding: 0; text-align: center; } .ed-jour { min-height: 54px; padding: 2px; align-items: center; } .ed-jour.pris { padding: 1px; } .ed-jour span { width: 100%; height: 7px; padding: 0; font-size: 0; background: currentColor; } .ed-grille { border-spacing: 3px; margin: 8px -3px 0; } .ed-grille th:first-child { width: 48px; } .ed-grille th { font-size: 12px; } .ed-grille button { padding: 5px 4px; } .ed-grille b { font-size: 14px; } .ed-grille small { font-size: 12px; } .ed-options { flex-direction: column; align-items: stretch; } .ed-options .btn:not(.petit) { justify-content: center; } }'
+      '@media (max-width: 760px) { .ed-deux, .ed-viser { grid-template-columns: minmax(0, 1fr); } .ed-tuiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; } .ed-tuile { padding: 12px; border-radius: 15px; min-height: 210px; } .ed-tuile strong { font-size: 15.5px; } .ed-gros { font-size: 20px; } .dk-page .ed-outils input.saisie, .dk-page .ed-outils select.saisie { width: 100%; } .ed-titre img { width: 60px; height: 60px; } .ed-cal { padding: 9px; } .ed-nav h2 { flex-basis: 100%; } .ed-mois { gap: 3px; } .ed-mois > span { padding: 0; text-align: center; } .ed-jour { min-height: 54px; padding: 2px; align-items: center; } .ed-jour.pris { padding: 1px; } .ed-jour span { width: 100%; height: 7px; padding: 0; font-size: 0; background: currentColor; } .ed-grille { border-spacing: 3px; margin: 8px -3px 0; } .ed-grille th:first-child { width: 48px; } .ed-grille th { font-size: 12px; } .ed-grille button { padding: 5px 4px; } .ed-grille b { font-size: 14px; } .ed-grille small { font-size: 12px; } .ed-options { flex-direction: column; align-items: stretch; } .ed-options .btn:not(.petit) { justify-content: center; } }',
+      '.ep-cache{display:none!important}',
+      '.dk-page .dk-res.ep-duo.ep-duo{display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:20px;align-items:start}',
+      '.dk-page .dk-res.ep-duo.ep-duo>*{grid-column:1;min-width:0}',
+      '.dk-page .dk-res.ep-duo.ep-duo>.dk-s-corps{display:flex;flex-direction:column;gap:16px}',
+      '.dk-page .dk-res.ep-duo.ep-duo>.ep-recu{grid-column:2;grid-row:1 / span 30;position:sticky;top:90px}',
+      '.ep-recu[hidden]{display:none!important}',
+      '.ep-page .dk-etapes,.ep-page .dk-gestes,.ep-page .dk-commencer,.ep-page .dk-tete.simple,.ep-page .dk-s-barre>button{display:none}.ep-clients{display:grid;gap:8px}.ep-rang{display:grid;grid-template-columns:2fr 2fr 1fr 1.3fr auto;gap:18px;align-items:center;width:100%;min-height:72px;padding:12px 18px;border:1px solid var(--bordure);border-radius:14px;background:#fff;font:inherit;font-size:16px;text-align:left;cursor:pointer}.ep-rang:hover{border-color:var(--vert)}.ep-rang strong,.ep-rang small{display:block}.ep-rang strong{font-size:18px}.ep-rang small{font-size:14px;color:var(--encre-3)}.ep-rang em{font-style:normal;font-weight:600;color:var(--vert-fonce);white-space:nowrap}@media(max-width:760px){.ep-rang{grid-template-columns:1fr auto;gap:6px 12px}.ep-rang>span:nth-child(2),.ep-rang>span:nth-child(4){grid-column:1/-1}.ep-rang>em{grid-column:1/-1}}',
+      '.ep-recu{background:#F4F6F8;border-radius:16px;padding:10px 0 0;overflow:hidden}',
+      '.ep-l{display:flex;justify-content:space-between;align-items:center;gap:14px;width:100%;min-height:50px;padding:6px 20px;border:0;border-bottom:1px solid #E3E7EB;background:none;font:inherit;font-size:16px;text-align:left;cursor:pointer;color:inherit}',
+      '.ep-l span{flex:0 0 auto;max-width:55%}.ep-l small{display:block;font-size:14px;color:var(--encre-3)}',
+      '.ep-bandeau+.dk-bloc>h2,.ep-bandeau+.dk-bloc>.dk-aide:nth-child(2){display:none}.ep-l em{font-style:normal;font-weight:600;text-align:right;min-width:0;font-variant-numeric:tabular-nums}',
+      '.ep-l:hover{background:#fff}.ep-l.on{background:#fff;box-shadow:inset 4px 0 0 var(--vert)}.ep-l[disabled]{color:var(--encre-4);cursor:default;background:none}',
+      '.ep-titre{margin:14px 20px 4px;font-size:14px;color:var(--encre-3)}',
+      '.ep-fin{padding:16px 20px;border-top:2px solid var(--encre,#141A1F);background:#F4F6F8;display:grid;gap:8px}.ep-fin small{font-size:14px}.ep-fin b{font-size:34px;line-height:1.1;font-variant-numeric:tabular-nums}',
+      '.ep-fin .btn{min-height:44px;justify-content:center;white-space:normal}.ep-deux{display:flex;gap:8px}.ep-deux .btn{flex:1}',
+      '.ep-qui h3{font-size:16px;margin:18px 0 2px}.ep-clients{display:grid;gap:8px}',
+      '.ep-client{display:flex;justify-content:space-between;align-items:center;gap:16px;min-height:60px;padding:8px 18px;border:1px solid #E3E7EB;border-radius:12px;background:#fff;font:inherit;font-size:16px;text-align:left;cursor:pointer;width:100%;color:inherit}',
+      '.ep-client:hover{border-color:var(--vert)}.ep-client strong,.ep-client small{display:block}.ep-client small{font-size:14px;color:var(--encre-3)}.ep-client em{font-style:normal;font-weight:600;color:var(--vert-fonce);white-space:nowrap}',
+      '.ep-champs{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px;align-items:end}.ep-champs .saisie{width:100%;font-size:16px;min-height:44px}.ep-champs .btn{min-height:44px;justify-content:center}',
+      '.ep-bandeau{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;padding:12px 18px;margin-bottom:14px;background:#fff;border-radius:14px}.ep-bandeau strong{display:block;font-size:18px}.ep-bandeau small{font-size:14px}',
+      '.ep-photo{display:block;width:100%;max-width:420px;border-radius:12px;margin-bottom:10px}',
+      '@media (max-width:1000px){.dk-page .dk-res.ep-duo.ep-duo{grid-template-columns:minmax(0,1fr)}.dk-page .dk-res.ep-duo.ep-duo>.ep-recu{grid-column:1;grid-row:auto;position:static;overflow:visible}}'
     ].join('\n'); document.head.appendChild(s);
   }
 }());

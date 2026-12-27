@@ -67,12 +67,12 @@
     var bascule = h('button.btn.fantome', { type: 'button', text: n ? 'Ancien Desking' : 'Revenir à Einstein Desking', onclick: function () {
       var go = function () { A.memo.ecrire('desking_ancien', n); comme = ''; self.refaireTete(); self.pageMontee = ''; self.refaire = true; self.tout(); window.scrollTo(0, 0); };
       go();
-    } }), nouv = h('button.btn.primaire', { type: 'button', text: n ? 'Nouveau calcul' : 'Nouvelle transaction', onclick: function () { self.quitter('transaction'); } });
+    } }), nouv = h('button.btn.primaire', { type: 'button', text: compte() === 'dir' ? 'Calcul direction' : 'Nouveau calcul', onclick: function () { self.quitter('transaction'); } }); this.elNouv = nouv;
     if (!n) { z.appendChild(h('div', [h('h1', 'Desking GM'), h('p', { text: 'Montez la transaction, présentez-la au client et suivez-le jusqu\'à la vente.' })])); z.appendChild(h('div.actions', [bascule, nouv])); }
     else {
       z.appendChild(h('div.ed-titre', [h('img', { src: 'assets/einstein-desking.png', alt: '', width: 76, height: 76 }), h('h1', 'Einstein Desking')]));
       z.appendChild(h('div.actions', [bascule, nouv]));
-      if (compte() === 'dir') z.appendChild(h('div.ed-roles', [h('span', 'Voir comme'), h('div.segment', { role: 'group', 'aria-label': 'Voir comme' }, [['', 'Direction'], ['rep', 'Représentant'], ['fi', 'F&I']].map(function (x) { return h('button' + (comme === x[0] ? '.actif' : ''), { type: 'button', 'aria-pressed': String(comme === x[0]), text: x[1], onclick: function () { comme = x[0]; self.refaireTete(); self.refaire = true; self.calculer(); } }); }))]));
+      if (compte() === 'dir') z.appendChild(h('div.ed-roles', [h('div.segment', { role: 'group', 'aria-label': 'Travail de' }, [['', 'Direction'], ['rep', 'Représentant'], ['fi', 'F&I']].map(function (x) { return h('button' + (comme === x[0] ? '.actif' : ''), { type: 'button', 'aria-pressed': String(comme === x[0]), text: x[1], onclick: function () { comme = x[0]; self.refaireTete(); self.refaire = true; self.calculer(); } }); }))]));
       else z.appendChild(h('div.ed-roles', [h('span.ed-chez.ed-' + compte(), { text: compte() === 'fi' ? 'F&I : crédit, produits, contrat et GM' : 'Représentant : vente et livraison' })]));
     }
     this.elTete = z; return z;
@@ -81,6 +81,11 @@
   /* ------------------------------------------------------------ Les clients : tuiles et calendrier */
   function paieDe(x) { var m = /([\d\s\u00a0\u202f]+,\d{2}\s?\$) par mois/.exec(x.resume || ''); return m ? m[1].trim() : ''; }
   function oDe(x) { return x.donnees && x.donnees.o; }
+  /* « Créé le 12 déc. · dernier geste hier » */
+  function jours(x) {
+    var j = function (v) { var t = v ? new Date(v) : null; return t && !isNaN(t) ? t : null; }, c = j(x.creeLe), m = j(x.majLe || x.depuis), f = function (t) { return t.toLocaleDateString('fr-CA', { day: 'numeric', month: 'short', timeZone: 'America/Toronto' }); };
+    return [c ? 'Créé le ' + f(c) : '', m && (!c || f(m) !== f(c)) ? 'dernier geste le ' + f(m) : ''].filter(Boolean).join(' · ');
+  }
   var ETAT = { mode: 'tuiles', mot: '', cie: '', par: '', fermes: false, mois: null, jour: '', miennes: true };
   P0.ouvrirDossier = function (id, zone, echec) {
     var self = this; A.vider(zone); zone.appendChild(A.chargeur ? A.chargeur('Dossier') : h('p.dk-aide', 'Lecture…'));
@@ -102,7 +107,9 @@
         h('span', [h('span.ed-chez' + (w ? '.ed-' + w : ''), { text: w ? 'Au ' + NOM[w] : (x.etape === 'perdu' ? 'Perdu' : 'Terminé') }), h('strong', { text: x.client || 'Sans nom' }), h('small', { text: x.vehicule })]),
         p ? h('span', [h('span.ed-gros', { text: p }), h('small', 'par mois')]) : h('small', { text: x.resume || 'Pas encore de calcul' }),
         h('span', [x.etape === 'perdu' ? null : h('span.ed-pas', { 'aria-hidden': 'true' }, PH.map(function (q, i) { return h('i' + (i < k ? '.f' : i === k ? '.o.' + q.de : '')); })), h('small', { text: x.etape === 'perdu' ? (x.note || '') : k > 3 ? 'Dossier terminé' : 'À faire : ' + aFaire(x, o) })]),
-        alerte && k < 1 ? h('span.ed-date.ed-tard', { text: alerte }) : d ? h('span.ed-date.' + ton(d), [h('b', { text: DATES[d.k][0] }), (d.t < auj() ? 'en retard, ' : '') + quand(d.t)]) : null,
+        alerte && k < 1 ? h('span.ed-date.ed-tard', { text: alerte }) : null,
+        d ? h('span.ed-date.' + ton(d), [h('b', { text: DATES[d.k][0] }), (d.t < auj() ? 'en retard, ' : '') + quand(d.t)]) : k < 4 && x.etape !== 'perdu' ? h('span.ed-date.ed-sans', 'Livraison : date à mettre') : null,
+        jours(x) ? h('small.ed-jours', { text: jours(x) }) : null,
         plusieurs || moi === 'dir' ? h('small.ed-pied', { text: [x.parNom, plusieurs ? (x.compagnie === 'STM' ? 'Ste-Marie' : 'Hawkesbury') : ''].filter(Boolean).join(' · ') }) : null]);
     };
     var groupe = function (titre, aide, l) { if (l.length) { zone.appendChild(h('div.ed-gt', [h('h2', { text: titre }), h('small', { text: aide })])); zone.appendChild(h('div.ed-tuiles', l.slice(0, 200).map(tuile))); } };
@@ -139,7 +146,7 @@
       var act = l.filter(function (x) { return x.etape !== 'perdu' && phase(x, oDe(x)) < 4; }).sort(tri), chez = function (w) { return act.filter(function (x) { return PH[phase(x, oDe(x))].de === w; }); };
       if (moi === 'dir') { groupe('Chez les représentants', String(chez('rep').length), chez('rep')); groupe('Chez le F&I', String(chez('fi').length), chez('fi')); }
       else { var w2 = moi === 'rep' ? 'fi' : 'rep'; groupe('À vous', 'c\'est votre tour', chez(moi)); if (!chez(moi).length && act.length) zone.appendChild(h('p.dk-aide', 'Aucun dossier à vous en ce moment.')); groupe('Chez le ' + NOM[w2], 'pour suivre seulement', chez(w2)); }
-      if (!act.length) zone.appendChild(h('section.dk-bloc', [h('p.dk-vide', { text: data.length ? 'Aucun client en cours ne correspond.' : 'Aucun client encore. Commencez par « Nouveau calcul ».' })]));
+      if (!act.length) zone.appendChild(h('section.dk-bloc', [h('p.dk-vide', { text: data.length ? 'Aucun client en cours ne correspond.' : 'Aucun client encore. Commencez par un calcul.' })]));
       var z = h('section.dk-bloc', { hidden: true, style: { marginTop: '18px' } }); zone.appendChild(z); self.listeOffres(z, function (x) { return !x.transaction && !/^(retiree|refusee)$/.test(x.statut); }, 'Offres à reprendre dans le calcul', function (x) { return [h('button.btn.petit.primaire', { type: 'button', text: 'Ouvrir dans le calcul', onclick: function () { self.ouvrirOffre(x); } })]; });
     };
     var dessiner = function () { enTete(); corps(); };
@@ -226,8 +233,8 @@
   P0.dessinerEtapes = function (r) {
     base.dessinerEtapes.call(this, r); if (!neuf() || !this.v) return;
     var ol = this.elEtapes.querySelector('.dk-etapes'), c = ['rep', 'rep', 'fi', 'rep', 'fi', 'fi'];
-    if (ol) { if (this.onglet === 'etat') ol.hidden = true; [].forEach.call(ol.querySelectorAll('button'), function (b, i) { b.classList.add('ed-e-' + c[i]); var t = b.querySelector('small'); if (t) t.textContent = (c[i] === 'fi' ? 'F&I · ' : 'Représentant · ') + t.textContent; }); }
-    [].forEach.call(this.elEtapes.querySelectorAll('.dk-gestes button'), function (b) { if (b.textContent === 'Historique') { b.textContent = 'Dossier'; b.classList.remove('fantome'); } });
+    if (ol) { [].forEach.call(ol.querySelectorAll('button'), function (b, i) { b.classList.add('ed-e-' + c[i]); var t = b.querySelector('small'); if (t) t.textContent = (c[i] === 'fi' ? 'F&I · ' : 'Représentant · ') + t.textContent; }); }
+    [].forEach.call(this.elEtapes.querySelectorAll('.dk-gestes button'), function (b) { if (b.textContent === 'Dossier du client') { b.classList.remove('fantome'); } });
     if (this.onglet === 'etat') { var x = { etape: this.suivi.etape }, k = phase(x, this.o), g = this.elEtapes.querySelector('.dk-tete-haut > div'); if (g && x.etape !== 'perdu') g.appendChild(h('span.ed-chez' + (k < 4 ? '.ed-' + PH[k].de : ''), { text: k < 4 ? 'Dossier au ' + NOM[PH[k].de] : 'Dossier terminé' })); }
   };
 
@@ -298,7 +305,7 @@
 
   /* Chacun ses cases : le F&I ne change pas le prix ni l'échange, le représentant ne change pas les produits. La direction change tout. */
   P0.calculer = function () {
-    base.calculer.call(this); if (this.detruit || !this.elLeviers) return; var n = neuf(), w = n ? qui() : 'dir', on = this.onglet, fi = w === 'fi' && !!this.v && /^(transaction|negocier|programmes)$/.test(on);
+    base.calculer.call(this); if (this.elNouv) this.elNouv.style.display = /^(transaction|negocier)$/.test(this.onglet) && (!this.v || this.calculLibre()) ? 'none' : ''; if (this.detruit || !this.elLeviers) return; var n = neuf(), w = n ? qui() : 'dir', on = this.onglet, fi = w === 'fi' && !!this.v && /^(transaction|negocier|programmes)$/.test(on);
     if (!this.ecranVu || !n) this.elRes.classList.remove('ed-ecran');
     this.elLeviers.inert = fi; if (fi) this.elForm.inert = true; var bloque = (fi && on !== 'transaction') || (w === 'rep' && /^(fi|gm|reclam)$/.test(on)) || (w === 'fi' && on === 'prepa'); this.elCorps.inert = bloque;
     var t = fi ? 'Le prix et l\'échange viennent du représentant. Retournez-lui le dossier pour les changer.' : bloque ? (w === 'rep' ? 'Cette étape est au F&I. Vous pouvez la lire.' : 'Cette étape est au représentant. Vous pouvez la lire.') : '';
@@ -313,6 +320,7 @@
       '.ed-rep { background: #dbe8fb; color: #0f3b78; } .ed-fi { background: #ebe0f8; color: #50217f; } .ed-tard { background: #fde0dc; color: #8c1d13; } .ed-fait { background: var(--gris-bg); color: var(--encre-3); } .ed-chez { display: inline-block; align-self: flex-start; border-radius: 8px; padding: 3px 9px; font-size: 13px; font-weight: 700; } .ed-chez:not(.ed-rep):not(.ed-fi) { background: var(--gris-bg); color: var(--encre); }',
       '.ed-outils { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 4px; } .dk-page .ed-outils input.saisie { width: 260px; } .dk-page .ed-outils select.saisie { width: 190px; } .ed-coche { display: inline-flex; gap: 6px; align-items: center; font-size: 13.5px; } .ed-gt { display: flex; gap: 10px; align-items: baseline; margin: 18px 0 10px; } .ed-gt h2 { font-size: 18px; margin: 0; } .ed-gt small { color: var(--encre-3); font-size: 14px; }',
       '.ed-tuiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(216px, 1fr)); gap: 14px; } .ed-tuile { display: flex; flex-direction: column; justify-content: space-between; gap: 8px; text-align: left; border: 1px solid var(--ligne); border-radius: 18px; padding: 16px; min-height: 232px; background: var(--carte); color: var(--encre); font: inherit; cursor: pointer; overflow-wrap: anywhere; } .ed-tuile:hover { border-color: var(--vert); box-shadow: 0 0 0 2px var(--vert); } .ed-tuile:focus-visible, .ed-jour:focus-visible, .ed-grille button:focus-visible, .ed-modes button:focus-visible { outline: 3px solid var(--vert); outline-offset: 2px; } .ed-tuile strong { display: block; font-size: 17px; line-height: 1.2; margin-top: 7px; } .ed-tuile small { display: block; color: var(--encre-3); font-size: 13px; } .ed-gros { display: block; font-size: 25px; font-weight: 700; line-height: 1.1; color: var(--vert-fonce); font-variant-numeric: tabular-nums; }',
+      '.ed-date.ed-sans { background: #f3f5f6; color: #56636d; } .ed-jours { display: block; font-size: 12px; color: #66737d; margin-top: 4px; }',
       '.ed-pas { display: flex; gap: 4px; margin-bottom: 5px; } .ed-pas i { flex: 1; height: 7px; border-radius: 4px; background: #dde3e7; } .ed-pas .f { background: #8fa3b0; } .ed-pas .o.rep { background: #2563b8; } .ed-pas .o.fi { background: #7b3bb5; } .ed-date { border-radius: 11px; padding: 7px 10px; font-size: 13.5px; line-height: 1.25; } .ed-date b { display: block; }',
       '.ed-cal { background: var(--carte); border: 1px solid var(--ligne); border-radius: 18px; padding: 14px; margin-top: 12px; } .ed-nav { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; } .ed-nav h2 { flex: 1; font-size: 19px; margin: 0; } .ed-nav label { display: inline-flex; gap: 5px; align-items: center; } .ed-mois { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 5px; } .ed-mois > span { font-size: 13px; color: var(--encre-3); padding: 0 6px; }',
       '.ed-jour { display: flex; flex-direction: column; gap: 3px; align-items: stretch; justify-content: flex-start; min-height: 92px; padding: 5px; text-align: left; border: 1px solid var(--ligne); border-radius: 10px; background: var(--carte); color: var(--encre); font: inherit; cursor: pointer; min-width: 0; } .ed-jour.hors { opacity: .45; } .ed-jour.pris { border: 2px solid var(--vert); padding: 4px; } .ed-jour em { font-style: normal; font-size: 13px; width: 25px; height: 25px; border-radius: 50%; display: grid; place-items: center; } .ed-jour.auj em { background: var(--noir); color: #fff; } .ed-jour span { font-size: 12.5px; border-radius: 6px; padding: 2px 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }',

@@ -83,7 +83,7 @@
       var g = p.gain || {}, vaut = Math.max(compt ? 0 : loc ? 0 : g.total || 0, compt ? g.comptant || 0 : 0), txt = loc && g.loc > 0.5 ? arg(g.loc, 2) + ' de moins par mois' : vaut > 1 ? arg(vaut) + ' de moins pour lui' : '';
       if (p.type === 'oublie' && txt) met(860, { id: 'oublie', titre: p.titre, dit: 'Le client y a droit : ' + txt + '. Ce rabais a été retiré à la main.', profit: 0, bouton: ['Le remettre', refaire(function () { delete o.retires[p.id]; })] });
       if (p.type === 'seuil' && w !== 'fi') met(850, { id: 'seuil', titre: p.titre, dit: 'Un petit effort de votre part en débloque un gros du gouvernement.', profit: -(p.action.rabais - e.rabaisConcession), bouton: ['Essayer', refaire(function () { o.rabaisConcession = String(p.action.rabais); })] });
-      if (p.type === 'question' && !question && txt) { question = true; met(800, { id: 'question', titre: 'Posez-lui cette question', dit: p.titre + ' Si oui, ' + txt + (p.preuve ? '. Preuve : ' + p.preuve : '') + '.', profit: 0, bouton: ['Oui, il y a droit', refaire(function () { o.conds[p.action.cond] = true; })], autre: ['Non', refaire(function () { o.conds[p.action.cond] = false; })] }); }
+      if (p.type === 'question' && !question && txt) { question = true; met(800, { id: 'question', titre: 'Posez-lui cette question', dit: p.titre + ' Si oui, ' + txt + (p.preuve ? '. Preuve : ' + String(p.preuve).replace(/[\s.]+$/, '') : '') + '.', profit: 0, bouton: ['Oui, il y a droit', refaire(function () { o.conds[p.action.cond] = true; })], autre: ['Non', refaire(function () { o.conds[p.action.cond] = false; })] }); }
       if (p.type === 'terme' && k === 'gm' && p.detail.total > 0) met(760, { id: 'terme60', titre: p.titre, dit: 'Le paiement passe à ' + arg(p.detail.mois, 2) + ', mais il paie ' + arg(p.detail.total) + ' de moins en tout, et il sera prêt à changer plus tôt.', profit: 0, bouton: ['Essayer', refaire(function () { o.terme = 60; })] });
       if (p.type === 'urgence') met(780, { id: 'urgence', titre: p.titre, dit: 'Après cette date, il perd ' + arg(Math.max(-(g.total || 0), -(g.comptant || 0))) + '. C\'est une vraie raison de signer maintenant.', profit: 0 });
       if (p.type === 'km' && loc && g.loc > 3) met(520, { id: 'km', titre: p.titre, dit: arg(g.loc, 2) + ' de moins par mois. Demandez-lui combien il roule vraiment.', profit: 0, bouton: ['Essayer', refaire(function () { o.km = p.action.km; })] });
@@ -128,7 +128,7 @@
   function troisChoix(vue, r, k, T) {
     var o = vue.o, ici = T.option(k), l = [ici], c = nombre(o.comptant), ok = function (q) { var y = T.calc(vue, q.m, q.t, q.c, q.km); return y.possible && y.paiement > 0 && !l.some(function (z) { return z.m === q.m && z.t === q.t; }); }, met = function (q) { if (l.length < 3 && ok(q)) l.push(q); };
     var pr = r.meilleur ? r.meilleur.mode : 'banque';
-    met({ m: 'location', t: o.termeLoc, c: c, km: o.km }); if (k === 'location' || k === 'comptant') met({ m: pr, t: o.terme, c: c, km: 0 });
+    met({ m: 'location', t: o.termeLoc, c: c, km: o.km }); if (k === 'location' || k === 'comptant') met({ m: pr, t: o.terme, c: c, km: 0 }); else met({ m: k === 'gm' ? (r.parMode.rcl.possible ? 'rcl' : 'banque') : 'gm', t: o.terme, c: c, km: 0 });
     var base = k === 'location' || k === 'comptant' ? pr : k; [o.terme >= 72 ? 60 : 84, 72, 48].forEach(function (t) { met({ m: base, t: t, c: c, km: 0 }); }); return l;
   }
 

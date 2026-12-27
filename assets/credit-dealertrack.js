@@ -86,10 +86,44 @@
     })), h('p.dt-note', { text: 'Demande ' + l.no + '. ' + luLe(l) + '.' })]);
   }
 
+  /* L'état du crédit d'une vente du livre : { code, texte, detail, couleur, alerte }. Chaque vente en a un (null : statuts pas disponibles).
+     alerte 'depart' : approuvé et livré depuis 48 h, escompte pas commencé ; 'probleme' : escompte commencé, problème, livré depuis 48 h.
+     MÊME RÈGLE dans gs/AlertesEscompte.gs. */
+  var GRIS = '#6b7280', JOURS_LUS = 30;
+  function etatVente(v, maintenant) {
+    if (!v || !cache || !cache.credit) return null;
+    var refus = /refus/i.test(String(v.annuleRaison || '') + ' ' + String(v.horsVente || ''));
+    if (v.statut === 'annulee' || v.horsVente) return refus ? { code: 'RE', texte: 'Refusé (au livre)', couleur: S.RE[1] } : { code: '×', texte: v.horsVente && v.statut !== 'annulee' ? 'Hors vente : ' + v.horsVente : 'Vente annulée', couleur: GRIS };
+    if (v.type === 'wholesale') return { code: 'G', texte: 'Vente au gros : pas de crédit', couleur: GRIS };
+    if (/comptant/i.test(v.paiement || '')) return { code: '$', texte: 'Comptant', couleur: '#067a3c' };
+    var date = v.dateLivraison || v.dateVente, l = trouver(v.compagnie, v.client, date), c = meilleur(l), t = maintenant || Date.now();
+    if (c) {
+      var e = { code: c, texte: 'Dealertrack : ' + S[c][0], couleur: S[c][1], detail: detail(l) + '\n' + luLe(l) }, liv = jour(v.dateLivraison);
+      if (liv && t - liv >= 2 * 86400000) {
+        if (c === 'AP' || c === 'AC') { e.alerte = 'depart'; e.texte = 'Livré depuis plus de 48 h : l\'escompte n\'est pas commencé (' + S[c][0] + ')'; }
+        else if (c === 'DI' || c === 'PS') { e.alerte = 'probleme'; e.texte = 'Escompte commencé, mais un problème après 48 h : ' + S[c][0]; }
+      }
+      return e;
+    }
+    if (!v.paiement) return { code: '?', texte: 'Type d\'achat pas indiqué : comptant, financement ou location', couleur: '#955f10' };
+    var lu = (cache.lu || {})[v.compagnie];
+    if (!lu) return { code: '…', texte: 'Dealertrack pas encore branché pour cette concession', couleur: GRIS };
+    if (chercher(v.compagnie, v.client).ambigu) return { code: '≈', texte: 'Plusieurs clients se ressemblent dans Dealertrack : vérifiez là-bas', couleur: '#955f10' };
+    if (jour(date) && jour(lu) - jour(date) > JOURS_LUS * 86400000) return { code: '–', texte: 'Vente d\'avant le suivi de Dealertrack', couleur: GRIS };
+    return { code: '0', texte: 'Aucune demande trouvée dans Dealertrack au ' + A.fmtDate(lu, true), couleur: '#955f10' };
+  }
+  function iconeVente(v, maintenant) {
+    var e = etatVente(v, maintenant); if (!e) return null;
+    var p = h('span.dt-ico' + (e.alerte ? '.dt-' + e.alerte : ''), { text: e.code + (e.alerte ? ' !' : ''), title: e.texte + (e.detail ? '\n' + e.detail : '') });
+    if (!e.alerte) { p.style.color = e.couleur; p.style.borderColor = e.couleur; }
+    p.setAttribute('role', 'img'); p.setAttribute('aria-label', e.texte); return p;
+  }
+
   var css = document.createElement('style'); css.id = 'css-credit-dt';
   css.textContent = '.dt-ico { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; min-width: 26px; height: 20px; padding: 0 4px; border: 2px solid; border-radius: 4px; background: #fff; font: 700 12px/1 Arial, sans-serif; }' +
+    '.dt-ico.dt-depart { background: #c62828; border-color: #c62828; color: #fff; } .dt-ico.dt-probleme { background: #fff; border: 2px dashed #c2410c; color: #c2410c; }' +
     '.dt-liste { list-style: none; margin: 8px 0; padding: 0; } .dt-liste li { display: flex; align-items: center; gap: 10px; padding: 6px 0; flex-wrap: wrap; } .dt-liste li + li { border-top: 1px solid var(--trait, #e5e8eb); }' +
     '.dt-note { margin: 4px 0 8px; font-size: 13px; color: var(--encre-3); }';
   document.head.appendChild(css);
-  A.creditDt = { charger: charger, trouver: trouver, icone: icone, bloc: bloc, vider: vider, statuts: S };
+  A.creditDt = { charger: charger, trouver: trouver, icone: icone, etatVente: etatVente, iconeVente: iconeVente, bloc: bloc, vider: vider, statuts: S };
 })();

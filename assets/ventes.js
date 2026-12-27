@@ -792,13 +792,15 @@
       var an = mc.slice(0, 4);
       opts.push([an, 'Toute l\'année ' + an]); opts.push(['tout', 'Toutes les ventes']);
       if (/^\d{4}(-\d{2})?$/.test(this.periode) && !opts.some(function (o) { return o[0] === self.periode; })) opts.splice(1, 0, [this.periode, capitale(this.periode.length === 4 ? 'Année ' + this.periode : moisLibelle(this.periode))]);
-      if (this.periode === 'avenir') opts.unshift(['avenir', 'À livrer plus tard']);
+      opts.push(['avenir', 'À livrer plus tard']);
       var parV = this.selon !== 'livraison';
       var selMois = h('select.saisie#ventes-mois', { 'aria-label': parV ? 'Mois de vente' : 'Mois de livraison' }, opts.map(function (o) { return h('option', { value: o[0], text: o[1], selected: o[0] === self.periode ? 'selected' : undefined }); }));
       selMois.addEventListener('change', function () { self.periode = selMois.value; self.rendreCies(); self.charger(false); });
-      var nAv = this.avenir[this.compagnie || ''];
-      var btnAvenir = h('button.btn.ventes-avenir' + (this.periode === 'avenir' ? '.actif' : ''), { type: 'button', 'aria-pressed': this.periode === 'avenir' ? 'true' : 'false', title: 'Ventes dont la livraison est prévue dans un mois suivant : elles passent dans le mois courant quand leur mois arrive',
-        onclick: function () { self.periode = self.periode === 'avenir' ? moisCourant() : 'avenir'; self.rendreCies(); self.charger(false); } }, [h('span', { text: 'À livrer plus tard' }), nAv ? h('b', { text: String(nAv) }) : null]);
+      var nAv = this.avenir[this.compagnie || ''], optAv = Array.prototype.filter.call(selMois.options, function (o) { return o.value === 'avenir'; })[0];
+      if (optAv && nAv) optAv.textContent = 'À livrer plus tard (' + nAv + ')';
+      var btnAvenir = this.btnALivrer = h('button.btn.ventes-avenir#ventes-a-livrer', { type: 'button', title: 'Ventes pas encore livrées : cachées de la liste, un clic les montre',
+        onclick: function () { self.voirALivrer = !self.voirALivrer; self.filtres.etat = ''; self.filtres.drapeau = ''; self.rendre(); } });
+      this.majALivrer();
       /* 6 nov. : ranger par date de vente (défaut : les ventes les plus récentes) ou par date de livraison (RDR, livraisons du mois). */
       var selon = h('div.segment.petit#ventes-selon', { role: 'group', 'aria-label': 'Ranger les ventes par' }, [['vente', 'Vente'], ['livraison', 'Livraison']].map(function (o) {
         return h('button' + (self.selon === o[0] ? '.actif' : ''), { type: 'button', 'aria-pressed': self.selon === o[0] ? 'true' : 'false', text: o[1],
@@ -1027,7 +1029,33 @@
     var d = cache.rep, p = this.periodeLivraison(); if (!d || !p) return [];
     return d.ventes.filter(function (v) { return !livreeDansPeriode(v, p); });
   };
+  /* 27 déc. (Maxime : « cache les unités à livrer et offre simplement de cliquer sur un bouton à livrer ») : les ventes pas encore livrées
+     sont cachées de la liste ; le bouton « À livrer (n) » les montre seules. Une recherche, un état ou une case (F&I à inscrire…) les
+     trouve toujours : rien n'est perdu de vue. */
+  VueVentes.prototype.aLivrerPossible = function () { return (this.vue || 'liste') === 'liste' && this.periode !== 'avenir' && !this.modeRachat(); };
+  VueVentes.prototype.aLivrerActif = function () { return !!this.voirALivrer && this.aLivrerPossible(); };
+  VueVentes.prototype.cacheALivrer = function () { var f = this.filtres; return this.aLivrerPossible() && !this.voirALivrer && !(f.recherche || '').trim() && !f.etat && !f.drapeau; };
+  VueVentes.prototype.aLivrerListe = function () {
+    var d = cache.rep, vus = {}; if (!d) return [];
+    return d.ventes.concat(Array.isArray(d.venduesAutres) ? d.venduesAutres : []).filter(function (v) { if (vus[v.id] || !estCommande(v)) return false; vus[v.id] = 1; return true; });
+  };
+  VueVentes.prototype.aLivrerDuType = function () {
+    var f = this.filtres;
+    return this.aLivrerListe().filter(function (v) { return (!typeFiltre(f.type) || v.type === f.type) && (!f.flotte || f.type !== 'neuf' || estFlotte(v) === (f.flotte === 'flotte')); });
+  };
+  VueVentes.prototype.majALivrer = function () {
+    var b = this.btnALivrer; if (!b) return;
+    var n = this.aLivrerPossible() ? this.aLivrerDuType().length : 0, actif = this.aLivrerActif();
+    b.style.display = this.aLivrerPossible() && (n || actif) ? '' : 'none';
+    b.classList.toggle('actif', actif); b.setAttribute('aria-pressed', actif ? 'true' : 'false');
+    AMX.vider(b); b.appendChild(h('span', { text: actif ? '‹ Revenir aux ventes' : 'À livrer' })); if (!actif) b.appendChild(h('b', { text: String(n) }));
+  };
   VueVentes.prototype.base = function () {
+    if (this.aLivrerActif()) return this.aLivrerListe();
+    var b = this.baseTout();
+    return this.cacheALivrer() ? b.filter(function (v) { return !estCommande(v); }) : b;
+  };
+  VueVentes.prototype.baseTout = function () {
     var d = cache.rep; if (!d) return [];
     var pl = this.periodeLivraison();
     if (pl) return d.ventes.filter(function (v) { return livreeDansPeriode(v, pl); });
@@ -1041,9 +1069,9 @@
      livrées dans le mois mais vendues un autre mois (rangement par vente) — ajoutées seulement sous leur case. */
   VueVentes.prototype.drapeauAutres = function () { return this.parVente() ? 'livrees' : 'vendues'; };
   VueVentes.prototype.autresMois = function () {
-    var d = cache.rep; if (!d || !this.moisCivil()) return [];
+    var d = cache.rep; if (!d || !this.moisCivil() || this.aLivrerActif()) return [];
     if (!this.parVente()) return this.venduesAutres().concat(this.horsLivraison());   /* 11 nov. : la case « Vendues » garde les ventes du mois pas encore livrées */
-    var b = {}; this.base().forEach(function (v) { b[v.id] = 1; });
+    var b = {}; this.baseTout().forEach(function (v) { b[v.id] = 1; });
     return d.ventes.filter(function (v) { return !b[v.id]; });
   };
   VueVentes.prototype.source = function () {
@@ -1110,7 +1138,7 @@
   VueVentes.prototype.compteurs = function () {
     var d = cache.rep, self = this, e = { '': 0, declaree: 0, completee: 0, comptabilisee: 0, annulee: 0, erreur: 0, sansFI: 0, rdr: 0, sansRdr: 0, vendues: 0, livrees: 0, venduesAutres: 0, annulVendues: 0 }, t = { '': 0, neuf: 0, usage: 0, wholesale: 0 }, a = { '': 0, recentes: 0, vieilles: 0 }, ach = { '': 0, echange: 0, achat: 0 }, cp = { '': 0, cpo: 0, petit: 0, gros: 0, non: 0, connu: 0 }, fl = { '': 0, detail: 0, flotte: 0 };
     if (!d) return { etat: e, type: t, age: a, achat: ach, cpo: cp, flotte: fl };
-    var mc = this.moisCivil(), pv = this.parVente(), b = this.base(), autres = this.autresMois(), avecAutres = this.drapeauRange() === this.drapeauAutres();
+    var mc = this.moisCivil(), pv = this.parVente(), cacheLes = this.cacheALivrer(), b = this.aLivrerActif() ? this.base() : this.baseTout(), autres = this.autresMois(), avecAutres = this.drapeauRange() === this.drapeauAutres();
     e.livreesAutres = 0;
     b.concat(autres).forEach(function (v, i) {
       var autre = i >= b.length;   /* rangée ailleurs : vendue dans le mois et livrée un autre mois, ou l'inverse (6 nov.) */
@@ -1119,6 +1147,11 @@
         else if (vendueDans(v, mc)) { e.vendues++; e.venduesAutres++; }
       }
       if (autre && !avecAutres) return;   /* ailleurs, elles ne sont pas dans la liste du mois */
+      if (!autre && cacheLes && estCommande(v)) {   /* cachée de la liste, mais trouvée par un état ou une case : le nombre = ce qu'on verra en cliquant */
+        if (self.garde(v, 'etat') && e[v.statut] !== undefined) e[v.statut]++;
+        if (self.garde(v, 'drapeau')) { if (v.livre === 'erreur') e.erreur++; if (besoinFI(v)) e.sansFI++; if (self.estRdr(v)) e.rdr++; if (self.sansRdr(v)) e.sansRdr++; if (vendueDans(v, mc)) e.vendues++; }
+        return;
+      }
       if (self.vue === 'commandes' && self.garde(v, 'age')) { a['']++; a[ageCommande(v)]++; }
       if (self.garde(v, 'etat')) { e['']++; if (e[v.statut] !== undefined) e[v.statut]++; }
       if (self.garde(v, 'type')) { t['']++; if (t[v.type] !== undefined) t[v.type]++; }
@@ -1232,10 +1265,13 @@
   VueVentes.prototype.rendrePortee = function () {
     var self = this, f = this.filtres, liste = this.visibles(), q = (f.recherche || '').trim();
     if (!this.elPortee) return;
+    this.majALivrer();
+    var nCachees = this.cacheALivrer() ? this.aLivrerDuType().length : 0;
     AMX.porteeChiffres(this.elPortee, { n: liste.length, unite: ['vente', 'ventes'],
       contexte: [libelleTypeOnglet(f.type) + (f.type === 'wholesale' && f.marche ? (f.marche === 'US' ? ' É.-U.' : ' Canada') : ''), this.vue === 'commandes' ? 'Commandes vendues, pas encore livrées' : this.periode === 'avenir' ? 'À livrer plus tard' : (this.periode === 'tout' ? 'Toutes les périodes' : capitale(this.periode.length === 4 ? 'année ' + this.periode : moisLibelle(this.periode)) + (this.parVente() ? ' · vendues' : ' · livrées')), this.compagnie ? (AMX.COMPAGNIES_TOUTES[this.compagnie] || this.compagnie) : ''],
-      filtres: [this.vue === 'commandes' && f.age ? (AGES_COMMANDE.filter(function (g) { return g[0] === f.age; })[0] || ['', ''])[1].toLowerCase() : '', f.etat ? libelleEtatVente(f.etat) : '', f.drapeau ? libelleEtatVente(f.drapeau) : '', f.achat && f.type === 'wholesale' ? (f.achat === 'achat' ? 'Achats' : 'Échanges') : '', f.flotte && f.type === 'neuf' ? (f.flotte === 'flotte' ? nomFlotte(this.compagnie || '', true) : 'Détail (sans les flottes)') : '', f.cpo && f.type === 'usage' ? (FILTRES_CPO.filter(function (g) { return g[0] === f.cpo; })[0] || ['', ''])[1] : '', q ? '« ' + q + ' »' : ''],
-      effacer: function () { self.filtres = { etat: '', type: self.filtres.type, drapeau: '', recherche: '', age: '', achat: '', cpo: '', flotte: '', marche: self.filtres.marche }; self.rendre(); } });
+      filtres: [this.aLivrerActif() ? 'à livrer' : '', this.vue === 'commandes' && f.age ? (AGES_COMMANDE.filter(function (g) { return g[0] === f.age; })[0] || ['', ''])[1].toLowerCase() : '', f.etat ? libelleEtatVente(f.etat) : '', f.drapeau ? libelleEtatVente(f.drapeau) : '', f.achat && f.type === 'wholesale' ? (f.achat === 'achat' ? 'Achats' : 'Échanges') : '', f.flotte && f.type === 'neuf' ? (f.flotte === 'flotte' ? nomFlotte(this.compagnie || '', true) : 'Détail (sans les flottes)') : '', f.cpo && f.type === 'usage' ? (FILTRES_CPO.filter(function (g) { return g[0] === f.cpo; })[0] || ['', ''])[1] : '', q ? '« ' + q + ' »' : ''],
+      effacer: function () { self.voirALivrer = false; self.filtres = { etat: '', type: self.filtres.type, drapeau: '', recherche: '', age: '', achat: '', cpo: '', flotte: '', marche: self.filtres.marche }; self.rendre(); } });
+    if (nCachees) this.elPortee.appendChild(h('span.doux.ventes-cachees', { text: ' · sans les ' + nCachees + ' à livrer' }));
     this.rendreHorsLivraison(liste);
   };
   /* 11 nov. (suggestion S4C7751913E) : pour balancer les livraisons du mois, la liste rangée par livraison dit ce qu'elle laisse
@@ -1247,31 +1283,12 @@
       var hors = this.horsLivraison().filter(duType);
       var annulees = hors.filter(function (v) { return v.statut === 'annulee'; }), pasLivrees = hors.filter(function (v) { return v.statut !== 'annulee'; });
       var autreMois = pasLivrees.filter(function (v) { return dateLivraisonOk(v) && !livraisonPrevue(v); });
-      var prevues = pasLivrees.filter(livraisonPrevue), sansDate = pasLivrees.filter(function (v) { return !dateLivraisonOk(v); }); /* 26 nov. : à livrer (date prévue à venir) / sans date */
-      /* 3 déc. (S406209C529, Mustafa Bhaloo : « inclure les livraisons prévues plus tard dans le mois ») : le total prévu du mois
-         = livrées + à livrer d'ici la fin du mois (date prévue dans le mois). Les livrées restent seules dans le compte du mois. */
-      if (pl.length === 7) {
-        var prevuesMois = prevues.filter(function (v) { return String(v.dateLivraison || '').slice(0, 7) === pl; });
-        if (prevuesMois.length) lignes.push(h('div.ventes-hors-livraison.ventes-prevues-mois', [h('span', { text: 'Prévu pour ' + moisLibelle(pl) + ' : ' +
-          pluriel(liste.length + prevuesMois.length, 'vente') + ' — ' + pluriel(liste.length, 'livrée') + ' + ' + prevuesMois.length + ' à livrer d\'ici la fin du mois.' })]));
+      if ((annulees.length || autreMois.length) && !this.aLivrerActif()) {   /* 27 déc. : les ventes à livrer ont leur bouton, elles ne sont plus nommées ici */
+        var lib = pl.length === 4 ? 'l\'année ' + pl : moisLibelle(pl);
+        var morceaux = [autreMois.length ? pluriel(autreMois.length, 'vente') + ' livrée' + (autreMois.length > 1 ? 's' : '') + ' un autre mois' : '', annulees.length ? pluriel(annulees.length, 'annulée') : ''].filter(Boolean).join(' · ');
+        lignes.push(h('div.ventes-hors-livraison', [h('span', { text: 'Pas comptées dans ' + lib + ' : ' + morceaux + '.', title: annulees.concat(autreMois).map(function (v) { return v.id + (v.stock ? ' # ' + v.stock : ''); }).join(', ') })]));
       }
-      if (hors.length) {
-      var lib = pl.length === 4 ? 'l\'année ' + pl : moisLibelle(pl);
-      var morceaux = [sansDate.length ? pluriel(sansDate.length, 'vente') + ' sans date de livraison' : '',
-      prevues.length ? pluriel(prevues.length, 'vente') + ' à livrer (date prévue à venir)' : '',
-      autreMois.length ? pluriel(autreMois.length, 'vente') + ' livrée' + (autreMois.length > 1 ? 's' : '') + ' un autre mois' : '',
-      annulees.length ? pluriel(annulees.length, 'annulée') : ''].filter(Boolean).join(' · ');
-      var aVoir = sansDate.concat(prevues); /* nommées une à une, cliquables : la comptabilité les retrouve sans changer de rangement */
-        lignes.push(h('div.ventes-hors-livraison', [
-          h('span', { text: 'Pas comptées dans les livraisons ' + (/^[aeiouyéèh]/i.test(lib) ? 'd\'' : 'de ') + lib + ' : ' + morceaux + ' (vendues dans la période, sans livraison dans la période).', title: hors.map(function (v) { return v.id + (v.stock ? ' # ' + v.stock : '') + ' · ' + (v.client || v.venduA || '') + ' · vendue le ' + (v.dateVente || '?') + (v.statut === 'annulee' ? ' · annulée' : (dateLivraisonOk(v) ? (livraisonPrevue(v) ? ' · livraison prévue le ' : ' · livrée le ') + v.dateLivraison : ' · pas de date de livraison')); }).join('\n') }),
-          h('button.btn.petit.fantome', { type: 'button', text: 'Voir par date de vente', onclick: function () { self.selon = 'vente'; AMX.memo.ecrire('ventes_selon', 'vente'); self.rendreCies(); self.rendre(); } }),
-          sansDate.length + prevues.length ? h('button.btn.petit.fantome', { type: 'button', text: 'Commandes vendues', onclick: function () { AMX.aller('ventes', 'commandes', { type: f.type || 'neuf' }); } }) : null
-          ]));
-          if (aVoir.length) lignes.push(h('div.ventes-hors-livraison.ventes-a-livrer', [h('span.doux', { text: 'À livrer : ' })].concat(aVoir.slice(0, 40).map(function (v) {
-          return h('a.ventes-a-livrer-lien', { href: '#', title: 'Ouvrir la vente ' + v.id, onclick: function (e) { e.preventDefault(); ouvrirFiche(v); } }, [h('b', { text: v.stock ? '# ' + v.stock : v.id }), h('span', { text: ' ' + (v.client || v.venduA || '') + ' · vendue ' + AMX.fmtDateCourte(v.dateVente) + (livraisonPrevue(v) ? ' · prévue ' + AMX.fmtDateCourte(v.dateLivraison) : ' · sans date') })]);
-          }), aVoir.length > 40 ? [h('span.doux', { text: ' … et ' + (aVoir.length - 40) + ' de plus' })] : [])));
-          }
-          }
+    }
     var dbl = doublonsDe(liste);
     if (dbl.length) {
       lignes.push(h('div.ventes-hors-livraison.attention', [
@@ -1994,10 +2011,8 @@
     return el;
   }
   /* 27 déc. : où est rendue la demande de crédit (Dealertrack). Rien si pas retrouvée, comptant, wholesale ou annulée. */
-  function iconeCredit(v) {
-    if (!AMX.creditDt || v.type === 'wholesale' || v.statut === 'annulee' || v.horsVente || /comptant/i.test(v.paiement || '')) return null;
-    return AMX.creditDt.icone(v.compagnie, v.client, v.dateLivraison || v.dateVente);
-  }
+  /* Une icône pour chaque vente : statut Dealertrack, refus, comptant, gros… (null : statuts pas disponibles). */
+  function iconeCredit(v) { return AMX.creditDt && AMX.creditDt.iconeVente ? AMX.creditDt.iconeVente(v) : null; }
   function puceEtat(v) {
     if (estRefusee(v)) return h('span.puce.alerte', { text: 'Refusée (rouge)', title: v.annuleRaison || v.horsVente || '' });
     if (v.statut === 'annulee') return h('span.puce', { text: /refus/i.test(v.annuleRaison || '') ? 'Annulée · refus de crédit' : 'Annulée', title: v.annuleRaison || '' });
@@ -2470,7 +2485,12 @@
     /* 26 oct. : ce que la comptabilité a inscrit dans les colonnes vertes du livre (lu à chaque relecture).
        Montré seulement à qui voit les montants ou a le droit « Ventes — comptabilité » (Maxime, 26 oct.). */
     var voitCompta = montants || AMX.ventes.peutCompta();
-    if (iconeCredit(v)) { corps.appendChild(h('h4', 'Crédit (Dealertrack)')); corps.appendChild(AMX.creditDt.bloc(v.compagnie, v.client, v.dateLivraison || v.dateVente)); }
+    var ec = AMX.creditDt && AMX.creditDt.etatVente ? AMX.creditDt.etatVente(v) : null;
+    if (ec) {
+      corps.appendChild(h('h4', 'Crédit (Dealertrack)'));
+      corps.appendChild(h('div.vsrc-ligne', [iconeCredit(v), h('span', { text: ec.texte })]));
+      if (v.type !== 'wholesale' && v.statut !== 'annulee' && !v.horsVente && v.paiement && !/comptant/i.test(v.paiement)) corps.appendChild(AMX.creditDt.bloc(v.compagnie, v.client, v.dateLivraison || v.dateVente));
+    }
     if (voitCompta) corps.appendChild(h('h4', 'Comptabilité'));
     var compta = voitCompta && Array.isArray(v.compta) ? v.compta : [];
     var lignesCompta = compta.map(function (x) { return [x[0], texteCompta(x[1])]; }).concat(compta.length && v.comptaLe ? [['Inscrite dans ScanAutomax', (v.comptaParNom || v.comptaPar || '') + ' · ' + AMX.fmtDate(v.comptaLe, true)]] : []);

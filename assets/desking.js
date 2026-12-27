@@ -562,9 +562,10 @@
     this.chargerProgs(); chargerEvaluations().then(function () { self.majEchanges(); });
     /* Une valeur vient d'être donnée ou confirmée : l'échange se met à jour tout seul. */
     this.surEval = function () { self.majEchanges(); }; document.addEventListener('amx:evalDemandes', this.surEval);
+    this.surCredit = function () { if (self.onglet === 'fi') self.calculer(); else if (self.redessinerSuivi) self.redessinerSuivi(); }; document.addEventListener('amx:creditDt', this.surCredit); if (A.creditDt) A.creditDt.charger();
     this.surRetour = function () { if (!self.detruit && self.o.echanges.length) chargerEvaluations(true).then(function () { self.majEchanges(); }); }; window.addEventListener('focus', this.surRetour);
   }
-  Vue.prototype.demonter = function () { this.detruit = true; document.removeEventListener('amx:evalDemandes', this.surEval); window.removeEventListener('focus', this.surRetour); BROUILLON = this.v ? this.paquet() : null; };
+  Vue.prototype.demonter = function () { this.detruit = true; document.removeEventListener('amx:evalDemandes', this.surEval); document.removeEventListener('amx:creditDt', this.surCredit); window.removeEventListener('focus', this.surRetour); BROUILLON = this.v ? this.paquet() : null; };
   Vue.prototype.remiseAZero = function () { var c = CIES[this.cie] || CIES.STM; this.id = ''; this.statut = ''; this.versions = []; this.suivi = suiviNeuf(); this.gardee = ''; this.suiviLu = 0; this.o = { client: '', telephone: '', actuel: '', prix: '', augmentation: '', rabaisConcession: '', frais: '', accResid: '', comptant: '', prov: c.prov, terme: 72, termeLoc: 48, km: 20000, garde: 0, freq: 12, credit: 0, date: ajd(), tauxBanque: '', tauxMain: false, luxe: '', luxeMain: '', kmDemo: '', centsKm: 10, conds: {}, retires: {}, ligneId: '', resId: '', residuelMain: '', cout: '', echanges: [], accessoires: [], produits: [], modeNeg: '' }; };
   Vue.prototype.tout = function () { this.dessiner(); this.calculer(); };
   Vue.prototype.paquet = function () { return { id: this.id, cie: this.cie, vin: this.v ? this.v.vin : '', o: clone(this.o), versions: clone(this.versions), statut: this.statut, suivi: clone(this.suivi), gardee: this.gardee, fiche: this.ficheCourte() }; };
@@ -1321,7 +1322,7 @@
         h('div', o.produits.map(function (z, i) { return h('div.dk-prod' + (voit ? '' : '.sans-cout'), [ch(z, 'nom', 'Produit', {}), ch(z, 'prix', 'Prix'), voit ? ch(z, 'cout', 'Coût') : null, h('button.btn.petit', { type: 'button', text: '×', 'aria-label': 'Enlever ' + (z.nom || 'ce produit'), onclick: function () { o.produits.splice(i, 1); self.calculer(); } })]); })),
         h('div.dk-puces', ['Garantie prolongée', 'Protection de remplacement', 'Pneus et jantes', 'Antirouille', 'Autre'].map(function (n) { return h('button.btn.petit', { type: 'button', text: '+ ' + n, onclick: function () { ajoute(n); } }); })),
         h('div.dk-totaux', [h('span', ['Produits : ', tot]), h('span', ['Paiement : ', paie])])]),
-      mode === 'comptant' ? h('section.dk-volet', [h('h3', '2. Crédit'), h('p', 'Vente comptant : aucune demande de crédit.')]) : h('section.dk-volet', [h('h3', '2. Demande de crédit dans Dealertrack'), cr.credit ? coche(cr.credit === 'approuve', cr.credit === 'approuve' ? 'Crédit approuvé' : 'Demande envoyée, réponse à venir', faitLe(cr)) : null,
+      mode === 'comptant' ? h('section.dk-volet', [h('h3', '2. Crédit'), h('p', 'Vente comptant : aucune demande de crédit.')]) : h('section.dk-volet', [h('h3', '2. Demande de crédit dans Dealertrack'), A.creditDt ? A.creditDt.bloc(this.cie || v.compagnie, o.client) : null, cr.credit ? coche(cr.credit === 'approuve', cr.credit === 'approuve' ? 'Crédit approuvé' : 'Demande envoyée, réponse à venir', faitLe(cr)) : null,
         h('details.dk-bloc', [h('summary', 'La transaction à inscrire dans Dealertrack'), h('div.dk-pc', fiche.map(aCopier))]),
         h('p.dk-aide', 'Le numéro d\'assurance sociale et les revenus s\'inscrivent seulement dans Dealertrack, jamais ici.'),
         h('div.dk-gestes', [h('button.btn', { type: 'button', text: 'Copier la transaction et ouvrir Dealertrack', onclick: function () { A.copier(enTexte(fiche), 'Transaction copiée.'); window.open('https://www.dealertrack.ca/', '_blank', 'noopener'); } }),
@@ -1447,18 +1448,22 @@
         pan.appendChild(h('p.dk-aide', { style: { margin: '10px 0 0' }, text: [NOM_ETAPE[x.etape] || '', ilYA(x.depuis || x.majLe), x.parNom, cies().length > 1 ? (x.compagnie === 'STM' ? 'Ste-Marie' : 'Hawkesbury') : ''].filter(Boolean).join(' · ') }));
         if (x.etape === 'perdu' && x.note) pan.appendChild(h('p.dk-aide', { text: x.note }));
         var ouv = h('button.btn.primaire', { type: 'button', text: x.statut === 'aapprouver' && data.dirige ? 'Voir et approuver' : 'Ouvrir le calcul complet', onclick: function () { ouvrir(x); } });
-        pan.appendChild(h('div.dk-pan-gestes', [ouv].concat(g.filter(function (b) { return !/^(Ouvrir le calcul|Voir et approuver)$/.test(b.textContent); }))));
+        var blocDt = A.creditDt && A.creditDt.bloc ? A.creditDt.bloc(x.compagnie, x.client, x.majLe || x.depuis) : null;
+      if (blocDt) pan.appendChild(blocDt);
+      pan.appendChild(h('div.dk-pan-gestes', [ouv].concat(g.filter(function (b) { return !/^(Ouvrir le calcul|Voir et approuver)$/.test(b.textContent); }))));
       };
       var liste = h('div.dk-l2-liste', { role: 'list', 'aria-label': 'Clients' }, tri.slice(0, max).map(function (x) {
         var pl = pilule(x), paie = paieDe(x), b = h('button.dk-lc', { type: 'button', role: 'listitem', title: 'Cliquer pour voir ; double-clic pour ouvrir le calcul', onclick: function () { if (etroit() || sel === x && b.classList.contains('choisi')) ouvrir(x); else montrer(x); }, ondblclick: function () { ouvrir(x); } }, [
           h('span.dk-av', { 'aria-hidden': 'true', text: initiales(x.client) }),
           h('span', [h('span.dk-lc-nom', { text: x.client || 'Sans nom' }), h('span.dk-lc-sous', { text: [x.vehicule, NOM_ETAPE[x.etape], ilYA(x.depuis || x.majLe)].filter(Boolean).join(' · ') })]),
-          h('span.dk-lc-droite', [paie ? h('span.dk-lc-paie', [paie, h('small', ' / mois')]) : null, h('span.dk-pill' + (pl[1] ? '.' + pl[1] : ''), { text: pl[0] })])
+          h('span.dk-lc-droite', [creditDe(x), paie ? h('span.dk-lc-paie', [paie, h('small', ' / mois')]) : null, h('span.dk-pill' + (pl[1] ? '.' + pl[1] : ''), { text: pl[0] })])
         ]); b._x = x; boutons.push(b); return b;
       }));
       if (tri.length > max) liste.appendChild(h('div.dk-l2-plus', [h('button.btn', { type: 'button', text: 'Afficher les ' + (tri.length - max) + ' autres', onclick: function () { f.plus = true; dessiner(); } })]));
       zone.appendChild(h('div.dk-l2', [liste, pan])); montrer(sel);
     };
+    var creditDe = function (x) { return A.creditDt ? A.creditDt.icone(x.compagnie, x.client, x.majLe || x.depuis) : null; };
+    self.redessinerSuivi = function () { if (zone.isConnected && data) dessiner(); };
     var dessiner = function () {
       A.vider(zone); A.vider(vues); var mots = norm(f.mot).split(' ').filter(Boolean), base = data.transactions.filter(function (x) { if (f.cie && x.compagnie !== f.cie) return false; if (f.par && x.parNom !== f.par) return false; var t = norm([x.client, x.telephone, x.vehicule, x.vin, x.parNom, x.id].join(' ')), tel = String(x.telephone || '').replace(/\D/g, ''); return mots.every(function (m) { return t.indexOf(m) >= 0 || (/^\d{3,}$/.test(m) && tel.indexOf(m) >= 0); }); });
       var V = { cours: base.filter(function (x) { return x.etape !== 'perdu'; }), relance: base.filter(aRelancer), appro: base.filter(function (x) { return x.statut === 'aapprouver'; }), perdu: base.filter(function (x) { return x.etape === 'perdu'; }) };

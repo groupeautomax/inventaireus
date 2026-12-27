@@ -682,6 +682,8 @@
     this.surSources = function () { self.rendre(); };
     document.addEventListener('amx:ventesSources', this.surSources);
     chargerSources();
+    document.addEventListener('amx:creditDt', this.surSources);   /* 27 déc. : statut Dealertrack */
+    if (AMX.creditDt) AMX.creditDt.charger();
     this.ouvrirDemandes();
   }
   /* ?id= ouvre la fiche, ?nouvelle=1 le formulaire — une seule fois par adresse (les vues Liste / Récapitulatif gardent les paramètres). */
@@ -690,7 +692,7 @@
     if (p.nouvelle && this.nouvelleFaite !== p.nouvelle) { this.nouvelleFaite = p.nouvelle; setTimeout(function () { AMX.ventes.declarer({ compagnie: self.compagnie }); }, 60); }
     if (p.id && this.idOuvert !== p.id) { this.idOuvert = p.id; setTimeout(function () { self.ouvrirId(p.id); }, 60); }
   };
-  VueVentes.prototype.demonter = function () { cache.vue = ''; cacheRecap.vue = ''; document.removeEventListener('amx:ventes', this.sur); document.removeEventListener('amx:compagnie', this.surCompagnie); document.removeEventListener('amx:profil', this.surProfil); document.removeEventListener('amx:ventesSources', this.surSources); };
+  VueVentes.prototype.demonter = function () { document.removeEventListener('amx:creditDt', this.surSources); cache.vue = ''; cacheRecap.vue = ''; document.removeEventListener('amx:ventes', this.sur); document.removeEventListener('amx:compagnie', this.surCompagnie); document.removeEventListener('amx:profil', this.surProfil); document.removeEventListener('amx:ventesSources', this.surSources); };
   VueVentes.prototype.naviguer = function (ctx) {
     this.params = (ctx && ctx.params) || {};
     var vue = vueDe(ctx);
@@ -1501,7 +1503,7 @@
     var ligne = h('div.vt2-ligne' + (v.statut === 'annulee' ? '.annulee' : ''), { role: 'button', tabindex: '0', dataset: { id: v.id }, onclick: function () { ouvrirFiche(v); }, onkeydown: function (e) { if (e.target === ligne && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); ouvrirFiche(v); } } }, [
       h('div.vt2-date', date),
       h('div.vt2-veh', [h('div.vt2-nom', { text: vehiculeTexte(v) || '—', title: v.vin || '' }), h('div.vt2-sous', [v.stock ? '# ' + v.stock : '', puceDoublon(v), puceCpo(v)].filter(Boolean))]),
-      h('div.vt2-cli', [h('div.vt2-nom2', [iconeSource(v), h('span', { text: v.client || v.venduA || '—' })].filter(Boolean)), h('div.vt2-sous', { text: [v.conseiller, !sansFI && v.directeur ? 'F&I ' + v.directeur : ''].filter(Boolean).join(' · ') })])
+      h('div.vt2-cli', [h('div.vt2-nom2', [iconeSource(v), iconeCredit(v), h('span', { text: v.client || v.venduA || '—' })].filter(Boolean)), h('div.vt2-sous', { text: [v.conseiller, !sansFI && v.directeur ? 'F&I ' + v.directeur : ''].filter(Boolean).join(' · ') })])
     ].concat(m ? [cfg.prix ? h('div.vt2-n.vt2-prix', [h('small', { text: 'Prix' }), h('span', { text: nombre(v.prixVente) === null ? '—' : argent(nombre(v.prixVente)) })]) : null, cfg.cout ? caseMontant('Coûtant', v.coutant) : null, cfg.cout ? caseMontant('Frais encan', v.fraisVente) : null, somme(cfg.cout ? 'Profit net' : sansFI ? 'Profit' : 'Front', profitWs(v, cfg), frontC(v)),
       sansFI ? null : (manque ? h('div.vt2-n', [h('small', { text: 'F&I' }), peutFI ? h('button.btn.primaire.ventes-completer', { type: 'button', text: 'Inscrire', onclick: stop(AMX.ventes.fi) }) : h('span', { text: 'à inscrire' })]) : somme('F&I', fiE(v), fiC(v)))].filter(Boolean) : [])
       .concat([h('div.vt2-etat', [etat]), btnActions]));
@@ -1991,6 +1993,11 @@
     if (avecTexte) el.appendChild(h('span.vsrc-txt', { text: texteSource(s) + (s.sur === 'verifier' ? ' (à vérifier)' : '') }));
     return el;
   }
+  /* 27 déc. : où est rendue la demande de crédit (Dealertrack). Rien si pas retrouvée, comptant, wholesale ou annulée. */
+  function iconeCredit(v) {
+    if (!AMX.creditDt || v.type === 'wholesale' || v.statut === 'annulee' || v.horsVente || /comptant/i.test(v.paiement || '')) return null;
+    return AMX.creditDt.icone(v.compagnie, v.client, v.dateLivraison || v.dateVente);
+  }
   function puceEtat(v) {
     if (estRefusee(v)) return h('span.puce.alerte', { text: 'Refusée (rouge)', title: v.annuleRaison || v.horsVente || '' });
     if (v.statut === 'annulee') return h('span.puce', { text: /refus/i.test(v.annuleRaison || '') ? 'Annulée · refus de crédit' : 'Annulée', title: v.annuleRaison || '' });
@@ -2069,7 +2076,7 @@
             .concat([self.vue === 'commandes' && joursDepuisVente(v) !== null ? h('div.sous' + (ageCommande(v) === 'vieilles' ? '.retard' : ''), { text: 'depuis ' + joursDepuisVente(v) + ' j', title: (dateLivraisonOk(v) ? 'Livraison prévue' : 'Pas livrée') + ' — jours depuis la date de vente' }) : null])
             .concat([self.filtres.drapeau === 'sansRdr' && self.sansRdr(v) ? h('div.sous.rdr.manque', { text: 'sans RDR', title: 'Neuf livré sans Date RDR au livre' }) : null])),
           h('td.vehicule', { title: v.vin || '' }, [h('div.nom', { text: vehiculeTexte(v) || '(véhicule à préciser)' }), v.stock ? h('div.vin', [h('span', { text: '# ' + v.stock }), puceDoublon(v)]) : null, simple && puceCpo(v) ? h('div', [puceCpo(v)]) : null]),
-          h('td', { title: [v.noClient ? 'No client ' + v.noClient : '', v.type === 'wholesale' && v.acheteDe ? 'acheté de ' + v.acheteDe : '', v.echangeStock || v.echangeModele || v.echangeVin ? 'échange ' + ([v.echangeStock, v.echangeModele].filter(Boolean).join(' ') || v.echangeVin) : ''].filter(Boolean).join(' · ') }, [h('div.vsrc-ligne', [iconeSource(v), h('span', { text: v.client || v.venduA || '—' })])]),
+          h('td', { title: [v.noClient ? 'No client ' + v.noClient : '', v.type === 'wholesale' && v.acheteDe ? 'acheté de ' + v.acheteDe : '', v.echangeStock || v.echangeModele || v.echangeVin ? 'échange ' + ([v.echangeStock, v.echangeModele].filter(Boolean).join(' ') || v.echangeVin) : ''].filter(Boolean).join(' · ') }, [h('div.vsrc-ligne', [iconeSource(v), iconeCredit(v), h('span', { text: v.client || v.venduA || '—' })].filter(Boolean))]),
           simple ? null : puceCpo(v) ? h('td', { title: (TYPES[v.type] || v.type) + ' · ' + (libCategorie(v.type, v.categorie) || '') + (v.paiement ? ' · ' + libPaiement(v.paiement) : '') }, [puceCpo(v)])   /* 6 nov. : pastille CPO (VW) */
             : h('td', { text: (self.filtres.type === 'tous' ? (TYPES[v.type] || v.type) + (libCategorie(v.type, v.categorie) && libCategorie(v.type, v.categorie) !== (TYPES[v.type] || v.type) ? ' · ' + libCategorie(v.type, v.categorie) : '') : (libCategorie(v.type, v.categorie) || TYPES[v.type] || v.type)) + (v.type === 'wholesale' && marcheDe(v) === 'US' && self.filtres.marche !== 'US' ? ' · É.-U.' : ''), title: (TYPES[v.type] || v.type) + (v.paiement ? ' · ' + libPaiement(v.paiement) : '') + (v.type === 'usage' && v.cpo ? ' · livre : « ' + v.cpo + ' »' : '') }),
           h('td.col-cons', { text: v.conseiller || '—' }),
@@ -2463,6 +2470,7 @@
     /* 26 oct. : ce que la comptabilité a inscrit dans les colonnes vertes du livre (lu à chaque relecture).
        Montré seulement à qui voit les montants ou a le droit « Ventes — comptabilité » (Maxime, 26 oct.). */
     var voitCompta = montants || AMX.ventes.peutCompta();
+    if (iconeCredit(v)) { corps.appendChild(h('h4', 'Crédit (Dealertrack)')); corps.appendChild(AMX.creditDt.bloc(v.compagnie, v.client, v.dateLivraison || v.dateVente)); }
     if (voitCompta) corps.appendChild(h('h4', 'Comptabilité'));
     var compta = voitCompta && Array.isArray(v.compta) ? v.compta : [];
     var lignesCompta = compta.map(function (x) { return [x[0], texteCompta(x[1])]; }).concat(compta.length && v.comptaLe ? [['Inscrite dans ScanAutomax', (v.comptaParNom || v.comptaPar || '') + ' · ' + AMX.fmtDate(v.comptaLe, true)]] : []);

@@ -167,8 +167,10 @@
     return { base: base, sansBase: base === null && inconnu, transport: tr, options: opts, pdsf: base === null ? 0 : Math.round((base + somme + main + clim) * 100) / 100, manque: manque, balance: balance, ok: balance && !manque.length };
   }
 
+  /* GM refuse les serveurs de Google (403) : aucun changement d'option possible par le script. À remettre à true seulement avec un relais que GM accepte. */
+  var RELAIS_GM = false;
   P0.batir = function (deja) {
-    if (deja && !deja.gm) { this.batirMain(deja); return; }
+    if (!RELAIS_GM || (deja && !deja.gm)) { this.batirMain(deja); return; }
     var self = this, postal = this.cie === 'HAWKS' ? 'K6A1A1' : 'J0L2L0', G = deja ? deja.gm : null, mains = Object.assign({}, (G && G.prix) || {}), mat = null, conf = null, groupes = [], attente = null, info = '', cherche = '', lecture = 0, occupe = false, panne = false, filtreAn = {}, bases = {};
     var sel = function (id) { return h('select.saisie', { id: 'bt-' + id }); }, champ = function (id, lib, el) { return h('div.champ', [h('label', { 'for': 'bt-' + id, text: lib }), el]); };
     var emplir = function (s, l, val) { A.vider(s); l.forEach(function (x) { s.appendChild(h('option', { value: String(x[0]), text: x[1] })); }); if (val !== undefined && l.some(function (x) { return String(x[0]) === String(val); })) s.value = String(val); };

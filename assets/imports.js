@@ -89,7 +89,7 @@
       etapes: ['Ouvrez Manheim (bouton « Ouvrir le portail »), onglet Achats.',
         'Cliquez le favori : photos, état et CARFAX des achats ; ceux absents du registre y entrent en violet.',
         'Facultatif : onglet Disponible, même favori, pour les opportunités d\'achat.'] },
-    carfaxapi: { texte: 'Rien à faire : depuis le branchement de l\'API officielle de CARFAX (Admin › CARFAX), ScanAutomax lit lui-même aux 20 minutes les rapports déjà achetés par la concession et pose les liens sur les véhicules (stock, achats entrés, évaluations récentes). « Commander le CARFAX » (panneau Occasion, évaluation, fiche d\'achat) achète un rapport, toujours confirmé. En rouge, l\'API ne répond plus : vérifiez les clés dans Admin › CARFAX (API).', page: ['admin'], pageTexte: 'Admin › CARFAX (API)' },
+    carfaxapi: { texte: 'Rien à faire : depuis le branchement de l\'API officielle de CARFAX (Admin › CARFAX), ScanAutomax lit lui-même aux 20 minutes les rapports déjà achetés par la concession et pose les liens sur les véhicules (stock, achats entrés, évaluations récentes). « Commander le CARFAX » (panneau Occasion, évaluation, fiche d\'achat) achète un rapport, toujours confirmé. En rouge, CARFAX a refusé ou raté les dernières lectures : la plupart du temps, ça se rétablit tout seul au passage suivant. Si le rouge reste toute la journée, avisez Maxime (les clés sont dans Admin › CARFAX, réservé au propriétaire).', page: ['admin'], pageTexte: 'Admin › CARFAX (API)' },
     eblock: { court: 'fiches eBlock', favori: 'eblock', page: ['outils', 'eblock'], pageTexte: 'Fiches eBlock',
       etapes: ['Ouvrez eBlock (bouton « Ouvrir le portail »), My Block › Buyer.',
         'Cliquez le favori : il lit les achats depuis janvier et les fiches des véhicules encore à l\'inventaire.',
@@ -115,6 +115,8 @@
   function texteEtat(x) {
     if (x.rien) return x.info ? x.info.charAt(0).toUpperCase() + x.info.slice(1) : 'Rien à importer';   /* 2 nov. : D2C là où l'export du DMS est maître */
     if (x.etat === 'fait') return 'Fait ' + quand(x.le) + (x.info ? ' · ' + x.info : '') + (x.avant ? ' · à refaire d\'ici ' + quand(x.avant, true) : '');
+    /* 28 déc. (Elaine) : CARFAX en échec — la vraie erreur et la dernière lecture réussie, plutôt que « À faire » */
+    if (x.echecs) return 'En échec — ' + x.echecs + ' passages ratés de suite' + (x.erreur ? ' (' + x.erreur + ')' : '') + (x.reussiLe ? ' · dernière lecture réussie ' + quand(x.reussiLe) : '');
     return x.jamais ? 'À faire — jamais fait' : 'À faire — dernier ' + quand(x.le) + (x.info ? ' · ' + x.info : '');
   }
 

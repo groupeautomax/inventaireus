@@ -347,6 +347,9 @@
     if (!codes.length) codes = AMX.codesPour ? AMX.codesPour('evaluations') : Object.keys(AMX.COMPAGNIES || {});
     var cie = prefill.compagnie && codes.indexOf(prefill.compagnie) >= 0 ? prefill.compagnie : (AMX.compagnieChoisie('evaluations') || (AMX.maConcession && AMX.maConcession()) || '');
     if (codes.indexOf(cie) < 0) cie = codes.length === 1 ? codes[0] : '';
+    /* 28 déc. (Maxime) : demandée depuis le Desking, l'évaluation va à la concession de la transaction, jamais à une autre. */
+    var fixe = !!(prefill.verrouCie && prefill.compagnie);
+    if (fixe && codes.indexOf(prefill.compagnie) < 0) { corps.appendChild(h('p', { style: { color: 'var(--rouge)' }, text: 'Cette transaction est à ' + nomCie(prefill.compagnie) + ' : votre compte ne peut pas y demander une évaluation.' })); return; }
     var memoChoix = String(AMX.memo.lire('evalDemande_evaluateur', 'disponible') || 'disponible').split(',').filter(Boolean), picker = null;
     var selCie = h('select.saisie', [h('option', { value: '', text: 'Choisir la concession' })].concat(codes.map(function (c) { return h('option', { value: c, text: nomCie(c), selected: c === cie }); })));
     var inVin = h('input.saisie.mono', { type: 'text', maxlength: '17', autocomplete: 'off', spellcheck: 'false', placeholder: 'NIV (17 caractères)', value: prefill.vin || '', style: { textTransform: 'uppercase' } });
@@ -401,7 +404,7 @@
       h('label.champ', [h('span', 'Téléphone'), inTel]),
       h('div.large', [elDetails, elChoix])
     ]));
-    if (codes.length > 1 && cie) corps.insertBefore(h('p.de-cie-ligne', [h('span', { text: nomCie(cie) }), h('button.lien', { type: 'button', text: 'changer', onclick: function (e) { e.target.parentNode.replaceWith(h('label.champ', [h('span', 'Concession'), selCie])); } })]), corps.firstChild);
+    if (codes.length > 1 && cie) corps.insertBefore(h('p.de-cie-ligne', [h('span', { text: nomCie(cie) }), fixe ? null : h('button.lien', { type: 'button', text: 'changer', onclick: function (e) { e.target.parentNode.replaceWith(h('label.champ', [h('span', 'Concession'), selCie])); } })].filter(Boolean)), corps.firstChild);
     dessinerEvaluateurs();
     var envoyer = function () {
       var vin = inVin.value.replace(/[^A-Za-z0-9]/g, '').toUpperCase();
@@ -411,7 +414,7 @@
       var fichiers = choix.fichiers(), videos = choix.videos();
       var choisis = picker ? picker.valeur() : ['disponible'];
       if (!sansChoix) AMX.memo.ecrire('evalDemande_evaluateur', choisis.join(','));
-      return AMX.post({ action: 'evalDemander', compagnie: selCie.value, vin: vin, km: inKm.value, client: inClient.value, telephone: inTel.value, note: inNote.value, photos: fichiers.length,
+      return AMX.post({ action: 'evalDemander', compagnie: fixe ? prefill.compagnie : selCie.value, vin: vin, km: inKm.value, client: inClient.value, telephone: inTel.value, note: inNote.value, photos: fichiers.length,
         annee: elVeh.dataset.annee || '', marque: elVeh.dataset.marque || '', modele: elVeh.dataset.modele || '', evaluateur: sansChoix ? 'disponible' : choisis.join(','), evaluateurs: sansChoix ? [] : choisis,
         detail: detail ? detail.get() : null }, { secours: false, delai: 60000 }).then(function (x) {
         if (!x || x.refuse || x.ok === false) throw new Error((x && x.erreur) || 'Refusé');

@@ -352,7 +352,7 @@
   /* La direction évalue sur place ; le représentant envoie la demande. */
   P0.faireEvaluer = function (x) {
     if (!this.portail && A.voitEvaluations && A.voitEvaluations()) { this.evaluerIci(x); return; }
-    if (A.evalDemandes) A.evalDemandes.demander({ compagnie: this.cie, vin: x.vin, km: String(x.km || ''), client: this.o.client, telephone: this.o.telephone, vehicule: [x.annee, x.marque, x.modele].filter(Boolean).join(' ') });
+    if (A.evalDemandes) A.evalDemandes.demander({ compagnie: this.cie, verrouCie: true, vin: x.vin, km: String(x.km || ''), client: this.o.client, telephone: this.o.telephone, vehicule: [x.annee, x.marque, x.modele].filter(Boolean).join(' ') });
   };
 
   I.memeClient = memeClient; I.autreClient = autreClient; I.verifierClient = verifier; I.nivDe = nivDe; I.listeOptions = listeOptions;

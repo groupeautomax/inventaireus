@@ -318,6 +318,9 @@
   /* « Représentant » vu par la direction : jamais le coûtant ni le profit */
   base.montants = P0.montants;
   P0.montants = function () { return !(neuf() && qui() === 'rep') && base.montants.call(this); };
+  /* La direction qui regarde « Représentant » voit la valeur comme lui : à lire seulement. */
+  base.valeurVerrou = P0.valeurVerrou;
+  P0.valeurVerrou = function () { return base.valeurVerrou.call(this) || qui() === 'rep'; };
   P0.placer = function () { base.placer.call(this); if (this.enRecu() && !this.formOuvert) { this.elCols.style.gridTemplateColumns = 'minmax(0, 1fr)'; this.elForm.hidden = true; } };
   var edCalc = P0.calculer, edEntete = P0.entete;
   var PARTIES = [['client', 'Client'], ['vehicule', 'Véhicule'], ['prix', 'Prix'], ['rabais', 'Rabais'], ['echange', 'Échange'], ['taxes', 'Taxes et frais'], ['payer', 'Paiement']];

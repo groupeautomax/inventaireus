@@ -457,6 +457,7 @@
     '@media (max-width: 980px) { .dk-cols { grid-template-columns: minmax(0, 1fr); } } @media (max-width: 560px) { .dk-idees li { flex-direction: column; align-items: stretch; } .dk-gestes { justify-content: flex-start; } }'
     ,'.dk-onglets { display: flex; gap: 4px; flex-wrap: wrap; border-bottom: 1px solid var(--ligne-forte); margin-bottom: 14px; } .dk-onglets button { border: 0; background: none; padding: 10px 14px; font-weight: 600; color: var(--encre-3); border-bottom: 3px solid transparent; margin-bottom: -1px; } .dk-onglets button[aria-selected=true] { color: var(--vert-fonce); border-color: var(--vert); }',
     '.dk-form details > summary { cursor: pointer; font-size: 15px; font-weight: 600; } .dk-form details[open] > summary { margin-bottom: 10px; } .dk-form summary small { float: right; font-weight: 500; color: var(--encre-3); font-size: 13px; font-variant-numeric: tabular-nums; }',
+    '.dk-lu { display: flex; align-items: center; min-height: 44px; font-size: 16px; }',
     '.dk-ech { border: 1px solid var(--ligne); border-radius: 8px; padding: 10px; margin-bottom: 10px; } .dk-ech-tete { display: flex; justify-content: space-between; gap: 8px; align-items: flex-start; margin-bottom: 8px; } .dk-ech-tete b { font-size: 14px; } .dk-ech small { color: var(--encre-3); display: block; font-size: 12.5px; } .dk-etat { font-size: 12.5px; font-weight: 600; color: var(--ambre); } .dk-etat.ok { color: var(--vert-fonce); } .dk-etat.non { color: var(--rouge); }',
     '.dk-prod { display: grid; grid-template-columns: minmax(0, 1fr) 84px 84px 30px; gap: 6px; margin-bottom: 6px; } .dk-prod.sans-cout { grid-template-columns: minmax(0, 1fr) 90px 30px; }',
     '.dk-acc .dk-prod { grid-template-columns: 1fr 1fr 30px; margin-bottom: 10px; } .dk-acc .dk-prod.sans-cout { grid-template-columns: 1fr 30px; } .dk-acc .dk-prod input:first-child { grid-column: 1 / -1; } .dk-page .dk-acc select.saisie { width: 100%; }',
@@ -564,9 +565,11 @@
     /* Une valeur vient d'être donnée ou confirmée : l'échange se met à jour tout seul. */
     this.surEval = function () { self.majEchanges(); }; document.addEventListener('amx:evalDemandes', this.surEval);
     this.surCredit = function () { if (self.onglet === 'fi') self.calculer(); else if (self.redessinerSuivi) self.redessinerSuivi(); }; document.addEventListener('amx:creditDt', this.surCredit); if (A.creditDt) A.creditDt.charger();
+    /* Tant qu'un échange attend sa valeur, on relit les évaluations chaque minute : elle paraît sans recharger la page. */
+    this.minuterieEval = setInterval(function () { if (self.detruit || document.hidden || !self.o.echanges.some(function (x) { return x.vin && !(x.etat === 'faite' && x.evalue && !x.expiree); })) return; chargerEvaluations(true).then(function () { self.majEchanges(); }); }, 60000);
     this.surRetour = function () { if (!self.detruit && self.o.echanges.length) chargerEvaluations(true).then(function () { self.majEchanges(); }); }; window.addEventListener('focus', this.surRetour);
   }
-  Vue.prototype.demonter = function () { this.detruit = true; document.removeEventListener('amx:evalDemandes', this.surEval); document.removeEventListener('amx:creditDt', this.surCredit); window.removeEventListener('focus', this.surRetour); BROUILLON = this.v ? this.paquet() : null; };
+  Vue.prototype.demonter = function () { this.detruit = true; clearInterval(this.minuterieEval); document.removeEventListener('amx:evalDemandes', this.surEval); document.removeEventListener('amx:creditDt', this.surCredit); window.removeEventListener('focus', this.surRetour); BROUILLON = this.v ? this.paquet() : null; };
   Vue.prototype.remiseAZero = function () { var c = CIES[this.cie] || CIES.STM; this.id = ''; this.statut = ''; this.versions = []; this.suivi = suiviNeuf(); this.gardee = ''; this.suiviLu = 0; this.o = { client: '', telephone: '', actuel: '', prix: '', augmentation: '', rabaisConcession: '', frais: '', accResid: '', comptant: '', prov: c.prov, terme: 72, termeLoc: 48, km: 20000, garde: 0, freq: 12, credit: 0, date: ajd(), tauxBanque: '', tauxMain: false, luxe: '', luxeMain: '', kmDemo: '', centsKm: 10, conds: {}, retires: {}, ligneId: '', resId: '', residuelMain: '', cout: '', echanges: [], accessoires: [], produits: [], modeNeg: '' }; };
   Vue.prototype.tout = function () { this.dessiner(); this.calculer(); };
   Vue.prototype.paquet = function () { return { id: this.id, cie: this.cie, vin: this.v ? this.v.vin : '', o: clone(this.o), versions: clone(this.versions), statut: this.statut, suivi: clone(this.suivi), gardee: this.gardee, fiche: this.ficheCourte() }; };
@@ -691,7 +694,9 @@
   Vue.prototype.puces = function (cle, valeurs, lib) { var self = this; return h('div.champ', [h('label', { text: lib }), h('div.dk-puces', { role: 'group', 'aria-label': lib }, valeurs.map(function (x) { return h('button', { type: 'button', 'aria-pressed': String(self.o[cle] === x[0]), text: x[1], onclick: function () { self.o[cle] = x[0]; if (cle === 'terme' || cle === 'prov') self.tauxAuto(); self.dessiner(); self.calculer(); } }); }))]); };
   Vue.prototype.bloc = function (titre, resume, corps, ouvert) { var d = h('details.dk-bloc', [h('summary', [titre, resume ? h('small', { text: resume }) : null])].concat(corps)), k = titre; this.ouverts = this.ouverts || {}; d.open = this.ouverts[k] !== undefined ? this.ouverts[k] : !!ouvert; var self = this; d.addEventListener('toggle', function () { self.ouverts[k] = d.open; }); return d; };
   function esp() { return h('div', { style: { height: '10px' } }); }
-  Vue.prototype.choixCie = function () { var self = this; return cies().length > 1 ? h('div.dk-puces', { style: { marginBottom: '10px' } }, cies().map(function (c) { return h('button', { type: 'button', 'aria-pressed': String(self.cie === c), text: c === 'STM' ? 'Ste-Marie' : 'Hawkesbury', onclick: function () { if (self.cie === c) return; self.cie = c; self.v = null; self.o.prov = CIES[c].prov; self.chargerProgs(); self.tout(); } }); })) : null; };
+  /* 28 déc. (Maxime) : une transaction reste à sa concession. Dès qu'elle est gardée ou qu'elle a un échange, le choix disparaît. */
+  Vue.prototype.cieVerrou = function () { return !!String(this.o.client || '').trim() && !!(this.id || this.o.echanges.length); };
+  Vue.prototype.choixCie = function () { var self = this; if (cies().length > 1 && this.cieVerrou()) return h('p.dk-aide', { text: CIES[this.cie].nom + '. Pour l\'autre concession, commencez une nouvelle transaction.' }); return cies().length > 1 ? h('div.dk-puces', { style: { marginBottom: '10px' } }, cies().map(function (c) { return h('button', { type: 'button', 'aria-pressed': String(self.cie === c), text: c === 'STM' ? 'Ste-Marie' : 'Hawkesbury', onclick: function () { if (self.cie === c) return; self.cie = c; self.v = null; self.o.prov = CIES[c].prov; self.chargerProgs(); self.tout(); } }); })) : null; };
   Vue.prototype.choixProvince = function () {
     var self = this, s = h('select.saisie', { 'aria-label': 'Province du client', onchange: function () { self.o.prov = s.value; self.tauxAuto(); self.tout(); } }, PROVS.map(function (x) { return h('option', { value: x[0], text: x[1] + ', ' + (x[0] === 'BC' ? 'TPS 5 % et TVP 7 à 20 %' : nomTaxe(x[0])) }); })); s.value = this.o.prov;
     return h('div.champ', [h('label', { text: 'Province du client (taxes)' }), s, this.o.prov !== (CIES[this.cie] || {}).prov ? h('p.dk-aide', { text: 'Taxes de la province où le véhicule sera immatriculé. Livraison hors province : preuve au dossier.' }) : null]);
@@ -717,15 +722,17 @@
   };
 
   /* ---------------- Échanges, branchés sur l'évaluation ---------------- */
+  /* 28 déc. (Maxime) : le représentant n'inscrit jamais la valeur de l'échange. Elle vient de l'évaluation, une fois confirmée par la direction. */
+  Vue.prototype.valeurVerrou = function () { return !!this.portail || /^(vendeur|bdc|evaluateur)$/.test(role()); };
   Vue.prototype.majEchanges = function () {
-    if (this.detruit) return; var c = evaluationsConnues(), chg = false; this.o.echanges.forEach(function (x) { var e = x.vin && c[x.vin]; if (!e) return; var avant = JSON.stringify([x.etat, x.evalue, x.marchand]); x.etat = e.etat; x.expiree = e.expiree; x.valideJusqu = e.valideJusqu; x.demande = e.demande; if (e.client) x.client = e.client; x.annee = x.annee || e.annee; x.marque = x.marque || e.marque; x.modele = x.modele || e.modele; if (e.marchand && !x.marchandMain) x.marchand = e.marchand;
-      if (e.valeur && e.valeur !== x.evalue) { if (!nombre(x.valeur) || nombre(x.valeur) === x.evalue) x.valeur = String(e.valeur); x.evalue = e.valeur; } if (avant !== JSON.stringify([x.etat, x.evalue, x.marchand])) chg = true; });
-    if (chg) this.tout();
+    if (this.detruit) return; var c = evaluationsConnues(), chg = false, recues = []; this.o.echanges.forEach(function (x) { var e = x.vin && c[x.vin]; if (!e) return; var avant = JSON.stringify([x.etat, x.evalue, x.marchand]); x.etat = e.etat; x.expiree = e.expiree; x.valideJusqu = e.valideJusqu; x.demande = e.demande; if (e.client) x.client = e.client; x.annee = x.annee || e.annee; x.marque = x.marque || e.marque; x.modele = x.modele || e.modele; if (e.marchand && !x.marchandMain) x.marchand = e.marchand;
+      if (e.valeur && e.valeur !== x.evalue) { if (!nombre(x.valeur) || nombre(x.valeur) === x.evalue) { x.valeur = String(e.valeur); recues.push([x.annee, x.modele].filter(Boolean).join(' ') + ' : ' + arg(e.valeur)); } x.evalue = e.valeur; } if (avant !== JSON.stringify([x.etat, x.evalue, x.marchand])) chg = true; });
+    if (chg) this.tout(); if (recues.length) A.toast('Valeur de l\'échange reçue. ' + recues.join(' ; '), 'ok');
   };
   /* 25 déc. (Maxime : « lier l'évaluation du système directement dans cette page ») : l'évaluation s'ouvre dans une fenêtre par-dessus
      la transaction ; en la fermant, ses montants reviennent dans l'échange. */
   Vue.prototype.evaluerIci = function (x) {
-    var self = this, u = location.pathname + '?dans=desking' + A.lien('outils', 'evaluation', Object.assign({ vin: x.vin }, x.km ? { km: String(nombre(x.km)) } : {}, this.o.client ? { client: this.o.client } : {}, this.o.telephone ? { telephone: this.o.telephone } : {}));
+    var self = this, u = location.pathname + '?dans=desking' + A.lien('outils', 'evaluation', Object.assign({ vin: x.vin, cie: this.cie }, x.km ? { km: String(nombre(x.km)) } : {}, this.o.client ? { client: this.o.client } : {}, this.o.telephone ? { telephone: this.o.telephone } : {}));
     var f = h('iframe.dk-eval-cadre', { src: u, title: 'Évaluation de l\'échange' });
     f.addEventListener('load', function () { try { var d = f.contentDocument, st = d.createElement('style'); st.textContent = '#cote, #cote-bord, .barre, #sous-barre, .page-nav, #maxai-bulle, .pwa-bandeau { display: none !important; } #appli { display: block !important; }'; d.head.appendChild(st); } catch (e) {} });
     A.modale({ titre: 'Évaluation de l\'échange', large: true, classe: 'dk-eval-voile', sansFocus: true, proteger: false, corps: f, boutons: [{ texte: 'Revenir à la transaction', classe: 'primaire' }],
@@ -741,12 +748,12 @@
     });
   };
   Vue.prototype.corpsEchanges = function () {
-    var self = this, o = this.o, corps = [], textes = [], majTextes = function () { textes.forEach(function (f) { f(); }); };
+    var self = this, o = this.o, verrou = this.valeurVerrou(), corps = [], textes = [], majTextes = function () { textes.forEach(function (f) { f(); }); };
     o.echanges.forEach(function (x, i) {
       var ch = function (k, lib) { var n = h('input.saisie', { type: 'text', inputmode: 'decimal', value: x[k] || '', placeholder: '0', 'aria-label': lib }); n.addEventListener('input', function () { x[k] = n.value; if (k === 'marchand') x.marchandMain = true; majTextes(); self.calculer(); }); return h('div.champ', [h('label', { text: lib }), n]); };
       var etat = x.etat === 'faite' && x.evalue ? h('span.dk-etat' + (x.expiree ? '.non' : '.ok'), { text: x.expiree ? 'Valeur échue : faites-la confirmer' : 'Évalué à ' + arg(x.evalue) + (x.valideJusqu ? ', valide jusqu\'au ' + dateAffiche(String(x.valideJusqu).slice(0, 10)) : '') }) : h('span.dk-etat', { text: ETAT_EVAL[x.etat] || 'Pas encore évalué' });
       var gestes = [], pEcart = h('p.dk-aide');
-      textes.push(function () { var vm = nombre(x.marchand), dif = vm ? nombre(x.valeur) - vm : 0; pEcart.hidden = self.portail || !dif; pEcart.textContent = dif > 0 ? 'On donne ' + arg(dif) + ' de plus que le montant au livre : enlevé du profit.' : 'On donne ' + arg(-dif) + ' de moins que le montant au livre : ajouté au profit.'; });
+      textes.push(function () { var vm = nombre(x.marchand), dif = vm ? nombre(x.valeur) - vm : 0; pEcart.hidden = verrou || !dif; pEcart.textContent = dif > 0 ? 'On donne ' + arg(dif) + ' de plus que le montant au livre : enlevé du profit.' : 'On donne ' + arg(-dif) + ' de moins que le montant au livre : ajouté au profit.'; });
       var idn = null;
       if (!x.vin) {
         var nv = h('input.saisie', { type: 'text', maxlength: 17, autocomplete: 'off', placeholder: '17 caractères', 'aria-label': 'NIV de l\'échange' });
@@ -760,11 +767,11 @@
       }
       if (!(x.etat === 'faite' && x.evalue && !x.expiree)) {
         if (!self.portail && A.voitEvaluations && A.voitEvaluations()) gestes.push(h('button.btn.petit.primaire', { type: 'button', text: 'Évaluer ici', onclick: function () { if (x.vin) self.evaluerIci(x); else self.nouvelEchange(x); } }));
-        if (A.evalDemandes && !(x.demande && !x.expiree)) gestes.push(h('button.btn.petit', { type: 'button', text: 'Demander l\'évaluation', onclick: function () { A.evalDemandes.demander({ compagnie: self.cie, vin: x.vin, km: String(x.km || ''), client: o.client, telephone: o.telephone, vehicule: [x.annee, x.marque, x.modele].filter(Boolean).join(' ') }); } }));
+        if (A.evalDemandes && !(x.demande && !x.expiree)) gestes.push(h('button.btn.petit', { type: 'button', text: 'Demander l\'évaluation', onclick: function () { A.evalDemandes.demander({ compagnie: self.cie, verrouCie: true, vin: x.vin, km: String(x.km || ''), client: o.client, telephone: o.telephone, vehicule: [x.annee, x.marque, x.modele].filter(Boolean).join(' ') }); } }));
       } else if (!self.portail && x.vin && A.voitEvaluations && A.voitEvaluations()) gestes.push(h('button.btn.petit', { type: 'button', text: 'Voir l\'évaluation', onclick: function () { self.evaluerIci(x); } }));
       var autre = x.client && A.desking.interne.autreClient(o, x.client) && !(x.confirme && A.desking.interne.memeClient(x.confirme, o.client)) ? h('div.dk-avis', [h('span', { text: 'Cet échange est au nom de ' + x.client + ', pas de ' + o.client + '. ' }), h('button.btn.petit', { type: 'button', text: 'Confirmer l\'échange', onclick: function () { A.desking.interne.verifierClient(o, x.client, function () { x.confirme = o.client; self.tout(); }); } })]) : null;
       corps.push(h('div.dk-ech', [h('div.dk-ech-tete', [h('div', [h('b', { text: [x.annee, x.marque, x.modele].filter(Boolean).join(' ') || 'Véhicule à identifier' }), h('small', { text: [x.vin ? 'NIV ' + x.vin.slice(-8) : '', x.km ? A.fmtNombre(nombre(x.km)) + ' km' : ''].filter(Boolean).join(' · ') }), etat]), h('button.btn.petit', { type: 'button', text: 'Enlever', 'aria-label': 'Enlever cet échange', onclick: function () { o.echanges.splice(i, 1); self.tout(); } })]),
-        autre, idn, h('div.dk-g3', [ch('valeur', 'Montant donné au client'), self.portail ? null : ch('marchand', 'Montant au livre (caché au client)'), ch('solde', 'Dette')]), pEcart, gestes.length ? h('div.dk-puces', { style: { marginTop: '8px' } }, gestes) : null]));
+        autre, idn, h('div.dk-g3', [verrou ? h('div.champ', [h('label', { text: 'Montant donné au client' }), h('b.dk-lu', { text: nombre(x.valeur) ? arg(nombre(x.valeur)) : 'En attente de la direction' })]) : ch('valeur', 'Montant donné au client'), verrou ? null : ch('marchand', 'Montant au livre (caché au client)'), ch('solde', 'Dette')]), pEcart, gestes.length ? h('div.dk-puces', { style: { marginTop: '8px' } }, gestes) : null]));
     });
     var pEq = h('p.dk-aide', { style: { marginBottom: '8px' } }); corps.push(pEq);
     textes.push(function () { var t = echanges(o.echanges), eq = t.valeur - t.solde; pEq.hidden = !(t.valeur || t.solde); pEq.textContent = eq >= 0 ? 'Équité du client : ' + arg(eq) + '.' : 'Équité négative : ' + arg(-eq) + ' ajoutés au prêt.'; });
@@ -996,6 +1003,7 @@
     var ac = gainDe(o.accessoires), pa = totalDe(o.accessoires), sansCout = o.accessoires.filter(function (q) { return nombre(q.prix) && !nombre(q.cout); }).length;
     l.push(lg('Profit sur le véhicule', av, '.dk-total')); if (pa) l.push(lg('Profit des accessoires', ac, '', sansCout ? 'Prix moins coût ; ' + sansCout + ' sans coût entré, pas compté' : 'Prix moins coût entré')); if (pr) l.push(lg('Profit des protections', ar, '', 'Prix moins coût entré')); if (pa || pr) l.push(lg('Profit total', av === null ? null : av + ar + ac, '.dk-total'));
     var gestes = [], de = o.echanges[0];
+    if (this.valeurVerrou()) de = null;
     if (de && e.rabaisConcession >= 500) gestes.push(h('button', { type: 'button', text: 'Montrer 500 $ de plus sur l\'échange, 500 $ de moins en rabais', onclick: function () { de.valeur = String(nombre(de.valeur) + 500); o.rabaisConcession = String(e.rabaisConcession - 500); self.tout(); } }));
     if (de && nombre(de.valeur) >= 500) gestes.push(h('button', { type: 'button', text: 'Montrer 500 $ de moins sur l\'échange, 500 $ de plus en rabais', onclick: function () { de.valeur = String(nombre(de.valeur) - 500); o.rabaisConcession = String(e.rabaisConcession + 500); self.tout(); } }));
     el.appendChild(h('section.dk-bloc.dk-prive', [h('h2', { text: 'Profit, caché au client' }), h('div.dk-puces', { style: { marginBottom: '10px' } }, dispo.map(function (m) { return h('button', { type: 'button', 'aria-pressed': String(m === mode), text: NOMS[m], onclick: function () { o.modeNeg = m; self.calculer(); } }); })),
@@ -1836,7 +1844,7 @@
     }
     Object.keys(this.curseurs).forEach(function (c) { var z = self.curseurs[c], n = nombre(o[c]); if (n > Number(z.s.max)) z.s.max = n; if (document.activeElement !== z.s) z.s.value = n; z.out.textContent = arg(n); });
     /* L'échange n'est redessiné que s'il a changé : on ne perd jamais la case où on écrit. */
-    var sig = cli ? 'client' : JSON.stringify([this.portail, o.echanges.map(function (y) { return [y.vin, y.annee, y.marque, y.modele, y.km, y.etat, y.evalue, y.expiree, y.valideJusqu, y.demande, y.client, y.confirme]; }), o.client, this.evalsN || 0]), vals = JSON.stringify(o.echanges.map(function (y) { return [y.valeur, y.marchand, y.solde]; }));
+    var sig = cli ? 'client' : JSON.stringify([this.portail, this.valeurVerrou(), o.echanges.map(function (y) { return [y.vin, y.annee, y.marque, y.modele, y.km, y.etat, y.evalue, y.expiree, y.valideJusqu, y.demande, y.client, y.confirme]; }), o.client, this.evalsN || 0]), vals = JSON.stringify(o.echanges.map(function (y) { return [y.valeur, y.marchand, y.solde]; }));
     if (sig !== this.sigEch || (vals !== this.valsEch && !this.elEch.contains(document.activeElement))) { A.vider(this.elEch); if (!cli) this.corpsEchanges().forEach(function (n) { self.elEch.appendChild(n); }); this.sigEch = sig; }
     this.valsEch = vals;
     if (this.viseRefaire && !compt && !cli) this.viseRefaire();

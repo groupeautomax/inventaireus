@@ -741,6 +741,7 @@
     // Boîte « Canada ou États-Unis ? » (8 oct.) : ce que l'utilisateur a tapé ou réglé pour ce NIV.
     this.us = { mmr: '', taux: null, tauxDate: '', tauxSource: '', ecartPct: null, ajustement: null, grosCA: '', grosCASource: '', grosPct: null, deadCost: false };
     this.exportForce = false;                 // « Comparer quand même » pour un NIV non exportable
+    this.cieDesking = cieDeDesking(ctx);      // 28 déc. : concession de la transaction (Einstein Desking), verrouillée
     this.rapide = rapideDe(ctx);              // 17 nov. : analyse rapide (?rapide=1), rien n'est enregistré
     this.lectureSeule = lectureDe(ctx);       // 17 nov. (S09FFB49AFC) : regarder une évaluation prise par un autre (?lecture=1)
 
@@ -774,6 +775,10 @@
     else this.ouvrirAvisApres(null, ctx);
     this.rendreDemande();
   }
+  /* 28 déc. (Maxime : « le système doit empêcher l'envoi de l'évaluation à une autre concession ») : ouverte depuis le Desking (&cie=),
+     l'évaluation est à la concession de la transaction. Une évaluation déjà gardée par une autre concession y reste. */
+  var CIE_DESKING = '';   /* gardée tant que la fenêtre du Desking est ouverte : l'adresse la perd en route */
+  function cieDeDesking(ctx) { var c = window.parent !== window && ctx && ctx.params && String(ctx.params.cie || '').toUpperCase(); if (c && AMX.COMPAGNIE_CONCESSION[c]) CIE_DESKING = AMX.COMPAGNIE_CONCESSION[c]; return CIE_DESKING; }
   /* 28 déc. : ouverte depuis Einstein Desking (&client=, &telephone=, &km=) : les cases vides se remplissent, jamais par-dessus. */
   function clientDeDesking(ctx, vin) { var p = (ctx && ctx.params) || {}; return vin && (p.client || p.telephone || p.km) ? { vin: vin.toUpperCase(), client: String(p.client || ''), telephone: String(p.telephone || ''), km: String(p.km || '') } : null; }
   /* 10 déc. : le lien du texto « avis d'un collègue » (&avis=1) ouvre la case « Avis de l'équipe » quand l'évaluation a fini
@@ -803,6 +808,7 @@
   /* 26 oct. (Maxime : « l'outil d'évaluation doit pouvoir être suivi facilement par concessionnaire ») : une nouvelle
      évaluation part sur la concession choisie en haut du site, sinon celle du compte, sinon la dernière utilisée ici. */
   Evaluation.prototype.concessionDepart = function () {
+    if (this.cieDesking) return this.cieDesking;
     var ok = AMX.concessionsPour('evaluations') || {};
     var site = AMX.COMPAGNIE_CONCESSION[AMX.compagnieChoisie('evaluations')] || '';
     var moi = AMX.COMPAGNIE_CONCESSION[(AMX.maConcession && AMX.maConcession()) || ''] || '';
@@ -810,6 +816,11 @@
   };
   Evaluation.prototype.rendreCie = function () {
     if (!this.elCieBadge || !this.elConcession) return;
+    if (this.cieDesking) {
+      var fixe = this.cieGardee || this.cieDesking;
+      if (!Array.prototype.some.call(this.elConcession.options, function (o) { return o.value === fixe; })) this.elConcession.appendChild(h('option', { value: fixe, text: AMX.CONCESSIONS_TOUTES[fixe] || fixe }));
+      this.elConcession.value = fixe; this.elConcession.disabled = true; this.elConcession.title = 'Concession de la transaction';
+    }
     var k = this.elConcession.value;
     this.elCieBadge.className = 'badge sans-point eval-cie ' + (COULEUR_CONCESSION[k] || 'gris');
     this.elCieBadge.textContent = AMX.CONCESSIONS_TOUTES[k] || k || '';
@@ -4153,7 +4164,9 @@
     if (data.marge !== undefined && data.marge !== '') this.elMarge.value = data.marge;
     this.poserReconDetail(data.reconDetail);
     poserChoix(this.elPrixType, data.prixType); this.elPrixNote.value = data.prixNote || '';
-    if (data.concession && AMX.concessionsPour('evaluations')[data.concession]) { this.elConcession.value = data.concession; this.rendreCie(); }
+    if (this.cieDesking && AMX.CONCESSIONS_TOUTES[data.concession]) this.cieGardee = data.concession;
+    if (data.concession && AMX.concessionsPour('evaluations')[data.concession]) this.elConcession.value = data.concession;
+    this.rendreCie();
     this.comparablesCharges = Array.isArray(data.comparables) ? data.comparables.filter(function (c) { return c && (c.prix || c.source); }) : [];
     this.derniereSauvegarde = (data.marche && typeof data.marche === 'object') ? data.marche : null;
     this.chargerRappels();
@@ -4204,7 +4217,7 @@
     this.ficheSource = '';
     this.comparablesCharges = [];
     this.derniereSauvegarde = null;
-    this.sauvegarde = null; clearTimeout(this.minuterieAuto);
+    this.sauvegarde = null; this.cieGardee = ''; if (this.cieDesking) this.rendreCie(); clearTimeout(this.minuterieAuto);
     this.rendreSauvegarde();
     this.remplirSuivi({});
     this.rappels = null; this.rappelsCle = ''; this.rendreRappels();

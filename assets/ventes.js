@@ -1035,6 +1035,9 @@
   VueVentes.prototype.aLivrerPossible = function () { return (this.vue || 'liste') === 'liste' && this.periode !== 'avenir' && !this.modeRachat(); };
   VueVentes.prototype.aLivrerActif = function () { return !!this.voirALivrer && this.aLivrerPossible(); };
   VueVentes.prototype.cacheALivrer = function () { var f = this.filtres; return this.aLivrerPossible() && !this.voirALivrer && !(f.recherche || '').trim() && !f.etat && !f.drapeau; };
+  /* 28 déc. (Annie Gagné, Hyundai : « je ne vois plus certains clients » ; OK de Maxime) : une vente à livrer dont le F&I reste à
+     inscrire demeure dans la liste ; elle passe derrière « À livrer » une fois le F&I inscrit. */
+  function cacheeALivrer(v) { return estCommande(v) && !besoinFI(v); }
   VueVentes.prototype.aLivrerListe = function () {
     var d = cache.rep, vus = {}; if (!d) return [];
     return d.ventes.concat(Array.isArray(d.venduesAutres) ? d.venduesAutres : []).filter(function (v) { if (vus[v.id] || !estCommande(v)) return false; vus[v.id] = 1; return true; });
@@ -1053,7 +1056,7 @@
   VueVentes.prototype.base = function () {
     if (this.aLivrerActif()) return this.aLivrerListe();
     var b = this.baseTout();
-    return this.cacheALivrer() ? b.filter(function (v) { return !estCommande(v); }) : b;
+    return this.cacheALivrer() ? b.filter(function (v) { return !cacheeALivrer(v); }) : b;
   };
   VueVentes.prototype.baseTout = function () {
     var d = cache.rep; if (!d) return [];
@@ -1147,7 +1150,7 @@
         else if (vendueDans(v, mc)) { e.vendues++; e.venduesAutres++; }
       }
       if (autre && !avecAutres) return;   /* ailleurs, elles ne sont pas dans la liste du mois */
-      if (!autre && cacheLes && estCommande(v)) {   /* cachée de la liste, mais trouvée par un état ou une case : le nombre = ce qu'on verra en cliquant */
+      if (!autre && cacheLes && cacheeALivrer(v)) {   /* cachée de la liste, mais trouvée par un état ou une case : le nombre = ce qu'on verra en cliquant */
         if (self.garde(v, 'etat') && e[v.statut] !== undefined) e[v.statut]++;
         if (self.garde(v, 'drapeau')) { if (v.livre === 'erreur') e.erreur++; if (besoinFI(v)) e.sansFI++; if (self.estRdr(v)) e.rdr++; if (self.sansRdr(v)) e.sansRdr++; if (vendueDans(v, mc)) e.vendues++; }
         return;
@@ -1266,7 +1269,7 @@
     var self = this, f = this.filtres, liste = this.visibles(), q = (f.recherche || '').trim();
     if (!this.elPortee) return;
     this.majALivrer();
-    var nCachees = this.cacheALivrer() ? this.aLivrerDuType().length : 0;
+    var nCachees = this.cacheALivrer() ? this.aLivrerDuType().filter(cacheeALivrer).length : 0;
     AMX.porteeChiffres(this.elPortee, { n: liste.length, unite: ['vente', 'ventes'],
       contexte: [libelleTypeOnglet(f.type) + (f.type === 'wholesale' && f.marche ? (f.marche === 'US' ? ' É.-U.' : ' Canada') : ''), this.vue === 'commandes' ? 'Commandes vendues, pas encore livrées' : this.periode === 'avenir' ? 'À livrer plus tard' : (this.periode === 'tout' ? 'Toutes les périodes' : capitale(this.periode.length === 4 ? 'année ' + this.periode : moisLibelle(this.periode)) + (this.parVente() ? ' · vendues' : ' · livrées')), this.compagnie ? (AMX.COMPAGNIES_TOUTES[this.compagnie] || this.compagnie) : ''],
       filtres: [this.aLivrerActif() ? 'à livrer' : '', this.vue === 'commandes' && f.age ? (AGES_COMMANDE.filter(function (g) { return g[0] === f.age; })[0] || ['', ''])[1].toLowerCase() : '', f.etat ? libelleEtatVente(f.etat) : '', f.drapeau ? libelleEtatVente(f.drapeau) : '', f.achat && f.type === 'wholesale' ? (f.achat === 'achat' ? 'Achats' : 'Échanges') : '', f.flotte && f.type === 'neuf' ? (f.flotte === 'flotte' ? nomFlotte(this.compagnie || '', true) : 'Détail (sans les flottes)') : '', f.cpo && f.type === 'usage' ? (FILTRES_CPO.filter(function (g) { return g[0] === f.cpo; })[0] || ['', ''])[1] : '', q ? '« ' + q + ' »' : ''],

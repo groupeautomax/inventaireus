@@ -128,7 +128,7 @@
   page('rapportsocc', ['rapports-occasion'], 'Rapports échanges et achats', 'resultat', 24, rapports);
   page('listes', ['listes'], 'Listes et audits', 'listes', 24, function () { return !!(AMX.perm('consulter') || AMX.perm('audit') || AMX.perm('changerStatut') || AMX.estAdmin()); });
   page('locbmw', ['location-bmw'], 'Location BMW', 'voiture', 26, locbmw);
-  page('desking', ['taux', 'offre-doc', 'desking', 'einstein-desking', 'einstein-conseils'], 'Einstein Desking', 'vente', 17, desking);
+  page('desking', ['taux', 'offre-doc', 'desking', 'desking-batir', 'einstein-desking', 'einstein-conseils'], 'Einstein Desking', 'vente', 17, desking);
   page('taux', ['taux'], 'Taux Einstein', 'resultat', 18, taux);
   page('lmb', ['lmb', 'lmb-dossiers'], 'LMB', 'kpi', 52, lmb);
   page('fluxgoogle', ['flux-google'], 'Annonces Google', 'voiture', 36, pub);

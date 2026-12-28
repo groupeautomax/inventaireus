@@ -769,10 +769,13 @@
 
     var vin = (ctx && ctx.params && ctx.params.vin) ? String(ctx.params.vin).trim() : '';
     this.demandeId = (ctx && ctx.params && ctx.params.demande) ? String(ctx.params.demande) : '';
+    this.clientDesking = clientDeDesking(ctx, vin);
     if (vin) { this.elNiv.value = vin; this.ouvrirAvisApres(this.charger(vin), ctx); }
     else this.ouvrirAvisApres(null, ctx);
     this.rendreDemande();
   }
+  /* 28 déc. : ouverte depuis Einstein Desking (&client=, &telephone=, &km=) : les cases vides se remplissent, jamais par-dessus. */
+  function clientDeDesking(ctx, vin) { var p = (ctx && ctx.params) || {}; return vin && (p.client || p.telephone || p.km) ? { vin: vin.toUpperCase(), client: String(p.client || ''), telephone: String(p.telephone || ''), km: String(p.km || '') } : null; }
   /* 10 déc. : le lien du texto « avis d'un collègue » (&avis=1) ouvre la case « Avis de l'équipe » quand l'évaluation a fini
      de se charger (le chargement referme les cases). */
   Evaluation.prototype.ouvrirAvisApres = function (pr, ctx) {
@@ -890,6 +893,7 @@
     var lec = lectureDe(ctx);
     if (lec !== !!this.lectureSeule) { this.lectureSeule = lec; this.rendreLecture(); }
     if (dem || (vin && vin !== this.vinCharge)) this.demandeId = dem;
+    if (vin) this.clientDesking = clientDeDesking(ctx, vin) || this.clientDesking;
     if (vin && vin !== this.vinCharge) { this.elNiv.value = vin; this.ouvrirAvisApres(this.charger(vin), ctx); }
     else this.ouvrirAvisApres(null, ctx);
     this.rendreDemande();
@@ -990,8 +994,13 @@
   /* Ce que le représentant a inscrit dans sa demande (km, client, et depuis le 2 nov. le détail : client et état du véhicule)
      remplit les cases encore vides, jamais par-dessus. Appelé à l'arrivée de la demande et après chaque remplissage de la page
      (le chargement de l'évaluation peut arriver après la demande et vider les cases). */
+  Evaluation.prototype.appliquerDesking = function () {
+    var c = this.clientDesking, vin = String(this.vinCourant || (this.elNiv && this.elNiv.value) || '').trim().toUpperCase(); if (!c || !this.elClient || vin !== c.vin) return;
+    var mettre = function (el, v) { if (v && el && !String(el.value || '').trim()) { el.value = v; return true; } return false; };
+    mettre(this.elClient, c.client); mettre(this.elClientTel, c.telephone); if (mettre(this.elKm, c.km)) { try { this.elKm.dispatchEvent(new Event('input')); } catch (e) {} }
+  };
   Evaluation.prototype.appliquerDemande = function () {
-    var x = this.demande, self = this;
+    var x = this.demande, self = this; this.appliquerDesking();
     if (!x || !this.elClient || (this.demandeId && x.id !== this.demandeId)) return;
     var vin = String(this.vinCourant || (this.elNiv && this.elNiv.value) || '').trim().toUpperCase();
     if (vin && x.vin !== vin) return;
@@ -2578,6 +2587,7 @@
        le bouton dit « Mettre en inventaire » (la fiche d'achat préremplie, puis Enregistrer) ; « Ouvrir un BT » envoie la demande de
        travaux au service (même fenêtre que le suivi service), dès que le véhicule est au registre Détail. */
     if (vinOk) this.elFiche.appendChild(h('button.btn.petit.primaire', { type: 'button', title: ficheExiste ? 'Ouvrir la fiche d\'achat de ce véhicule (elle proposera d\'importer cette évaluation)' : 'Créer la fiche d\'achat de ce véhicule, préremplie avec cette évaluation : à l\'enregistrement, le véhicule entre à l\'inventaire', html: I.achat + '<span>' + (ficheExiste ? 'Fiche d\'achat' : 'Mettre en inventaire') + '</span>', onclick: function () { self.versFicheAchat(vin); } }));
+    if (vinOk && !this.rapide && AMX.desking && AMX.desking.peutVoir && AMX.desking.peutVoir() && !/[?&]dans=desking/.test(location.search)) this.elFiche.appendChild(h('button.btn.petit', { type: 'button', title: 'Mettre ce véhicule en échange dans une transaction', html: '<span>Ouvrir dans le Desking</span>', onclick: function () { self.versDesking(vin); } }));
     if (vinOk && AMX.demandes && AMX.demandes.demander && AMX.perm && AMX.perm('changerStatut')) {
       var auDetail = !!(veh && String(veh._feuille || '').toUpperCase() === 'DETAIL');
       var dem = null; try { dem = AMX.demandes.parVin ? AMX.demandes.parVin(vin) : null; } catch (eD) { dem = null; }
@@ -2606,6 +2616,12 @@
   // Conserve l'analyse (sauvegarde automatique) puis ouvre la fiche d'achat du
   // NIV : les champs connus ici voyagent aussi dans l'adresse, au cas où la
   // sauvegarde n'aurait pas eu le temps.
+  Evaluation.prototype.versDesking = function (vin) {
+    var p = { echange: vin }, t = function (el) { return el ? String(el.value || '').trim() : ''; };
+    if (t(this.elClient)) p.client = t(this.elClient); if (t(this.elClientTel)) p.telephone = t(this.elClientTel); if (t(this.elKm)) p.km = t(this.elKm);
+    var partir = function () { if (AMX.evaluations && AMX.evaluations.vider) AMX.evaluations.vider(); AMX.aller('vente', 'desking', p); }, q = this.parametresPrets() && !this.lectureSeule ? this.sauvegarderAuto() : Promise.resolve();
+    Promise.resolve(q).then(partir, partir);
+  };
   Evaluation.prototype.versFicheAchat = function (vin) {
     var self = this;
     var params = { vin: vin, source: 'evaluation' };

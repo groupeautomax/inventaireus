@@ -323,7 +323,7 @@
   var PARTIES = [['client', 'Client'], ['vehicule', 'Véhicule'], ['prix', 'Prix'], ['rabais', 'Rabais'], ['echange', 'Échange'], ['taxes', 'Taxes et frais'], ['payer', 'Paiement']];
   function clientDe(v) { return String(v.o.client || '').trim(); }
   function vehDe(v) { return [v.annee, v.marque, v.modele, v.version].filter(Boolean).join(' ') || v.vin || ''; }
-  P0.enRecu = function () { return neuf() && !!this.v && !this.flotte && !/^(suivi|paiement|contrats|client|negocier|programmes)$/.test(this.onglet); };
+  P0.enRecu = function () { return neuf() && !!this.v && !this.flotte && !/^(suivi|paiement|contrats|client|programmes)$/.test(this.onglet); };
   P0.estRapide = function () { return qui() === 'dir' && this.edMode !== 'transaction' && !this.id && !clientDe(this); };
   P0.versPartie = function (p) {
     this.partie = p; if (this.formOuvert) { this.formOuvert = false; this.placer(); }
@@ -397,7 +397,8 @@
     }
     if (p === 'prix') return h('section.dk-bloc', [h('h2', 'Le prix'), h('div.ep-champs', [this.champ('prix', 'Prix du collant GM'), this.champ('augmentation', 'Augmentation de prix')])]);
     var im = A.photosD2c && A.photosD2c.image && A.photosD2c.image(this.v.vin);
-    return h('section.dk-bloc', [h('h2', 'Le véhicule'), im && im.url ? h('img.ep-photo', { src: im.url, alt: '' }) : null, h('p', [h('strong', { text: vehDe(this.v) })]), h('p.dk-aide', { text: [this.v.stock ? '# ' + this.v.stock : '', this.v.vin].filter(Boolean).join(' · ') }),
+    return h('section.dk-bloc', [h('h2', 'Le véhicule'), im && im.url ? h('img.ep-photo', { src: im.url, alt: '' }) : null, h('p', [h('strong', { text: vehDe(this.v) })]), h('p.dk-aide', { text: [this.v.stock ? '# ' + this.v.stock : '', this.v.bati ? 'À commander' : this.v.vin].filter(Boolean).join(' · ') }), this.v.bati ? I.listeOptions(this.v) : null,
+      this.v.bati ? h('button.btn', { type: 'button', style: { marginRight: '8px' }, text: 'Modifier l\'unité', onclick: function () { self.batir(self.ficheCourte()); } }) : null,
       h('button.btn', { type: 'button', text: 'Changer de véhicule', onclick: function () { self.edVieux = self.v; self.v = null; self.onglet = 'transaction'; self.tout(); window.scrollTo(0, 0); } })]);
   };
   P0.recu = function (r) {
@@ -406,9 +407,14 @@
     z.hidden = false; A.vider(z);
     var M = this.edMontants || {}, k = r ? this.modeChoisi(r) : '', x = r && r.parMode[k];
     Object.keys(Z).forEach(function (q) { if (tr && Z[q].m) M[q] = Z[q].m.textContent; }); this.edMontants = M;
+    /* Négocier : même transaction, même reçu. Les montants suivent chaque changement. */
+    if (on === 'negocier' && x && r.e) {
+      var e0 = r.e, moins = function (n) { return n ? '−' + arg(n) : arg(0); }, net = e0.echange - e0.solde + (k === 'comptant' ? 0 : e0.comptant);
+      M = this.edMontants = Object.assign({}, M, { prix: arg(e0.prix + e0.frais + e0.protections), rabais: moins(e0.rabaisConcession + (x.avant || 0) + (x.primes || 0) + (x.gouv || 0)), echange: net > 0 ? moins(net) : net < 0 ? '+' + arg(-net) : arg(0), taxes: k === 'location' ? 'Comprises' : '+' + arg((x.taxes || 0) + (x.luxe || 0)) });
+    }
     var prix = nombre(o.prix); if (!prix) M = {};
     var paie = !x || !prix ? '' : k === 'comptant' ? arg(x.total) : x.possible ? arg(I.parFrequence(x, o.freq), 2) : 'à voir';
-    var detail = { client: o.telephone || '', vehicule: this.v.stock ? '# ' + this.v.stock : '', payer: !prix ? '' : x && x.possible && k !== 'comptant' ? I.NOMS[k] + ', ' + x.terme + ' mois' : k ? I.NOMS[k] || '' : '' };
+    var detail = { client: o.telephone || '', vehicule: this.v.stock ? '# ' + this.v.stock : this.v.bati ? 'À commander' : '', payer: !prix ? '' : x && x.possible && k !== 'comptant' ? I.NOMS[k] + ', ' + x.terme + ' mois' : k ? I.NOMS[k] || '' : '' };
     var val = { client: clientDe(this) || 'À inscrire', vehicule: vehDe(this.v), payer: paie };
     var ligne = function (t, d, m, actif, f, non) { z.appendChild(h('button.ep-l' + (actif ? '.on' : ''), { type: 'button', 'aria-current': actif ? 'step' : null, disabled: non ? 'disabled' : null, onclick: f }, [h('span', [t, d ? h('small', { text: d }) : null]), h('em', { text: m || '' })])); };
     PARTIES.forEach(function (p) { if (rap && p[0] === 'client') return; ligne(p[1], detail[p[0]], p[0] in val ? val[p[0]] : M[p[0]], tr && self.partie === p[0], function () { self.versPartie(p[0]); }); });
@@ -420,12 +426,19 @@
       });
     }
     var i = -1; PARTIES.forEach(function (p, n) { if (p[0] === self.partie) i = n; }); var suite = null;
-    if (rap) suite = ['En faire une transaction ›', function () { self.edMode = 'transaction'; self.edClientOk = true; self.versPartie('client'); }];
+    if (rap && on !== 'negocier') suite = ['En faire une transaction ›', function () { self.edMode = 'transaction'; self.edClientOk = true; self.versPartie('client'); }];
+    else if (on === 'negocier') suite = ['‹ Retour à la transaction', function () { self.versPartie('payer'); }];
     else if (tr && i >= 0 && i < PARTIES.length - 1) suite = ['Suite : ' + PARTIES[i + 1][1].toLowerCase() + ' ›', function () { self.versPartie(PARTIES[i + 1][0]); }];
     else if (!clientDe(this)) suite = ['Suite : client ›', function () { self.versPartie('client'); }];
     else { var g = this.edOu().g; if (g) suite = [(g.dit || g.t) + ' ›', function () { if (g.etape || g.va === 'offre') self.presenter(g.etape ? 'client' : 'offre'); else self.passerA(g.va || 'etat'); }]; }
     z.appendChild(h('div.ep-fin', [h('small', { text: k === 'comptant' ? 'Total' : I.LF && I.LF[o.freq] ? I.LF[o.freq] : 'Paiement' }), h('b', { text: paie || '—' }), suite ? h('button.btn.primaire', { type: 'button', text: suite[0], onclick: suite[1] }) : null,
       h('div.ep-deux', [h('button.btn', { type: 'button', text: 'Montrer au client', onclick: function () { self.presenter('client'); } }), rap ? null : h('button.btn', { type: 'button', text: 'Sauvegarder', onclick: function () { self.sauver(); } })])]));
+  };
+  /* « Négocier » reste dans la transaction : rabais et comptant sous la main, rien à recommencer. */
+  P0.enTeteNegocier = function () {
+    var self = this, o = this.o; if (!this.enRecu()) return null;
+    var ch = function (k, lib) { var i = h('input.saisie', { type: 'text', inputmode: 'decimal', id: 'ep-n-' + k, value: o[k] || '', placeholder: '0', autocomplete: 'off' }); i.addEventListener('change', function () { o[k] = i.value; setTimeout(function () { if (!self.detruit) self.tout(); }, 0); }); return h('div.champ', [h('label', { 'for': 'ep-n-' + k, text: lib }), i]); };
+    return h('section.dk-bloc', [h('div.bt-negocie', [h('h2', { text: clientDe(this) ? 'Négocier avec ' + clientDe(this) : 'Négocier' }), h('button.btn', { type: 'button', text: '‹ Retour à la transaction', onclick: function () { self.versPartie('payer'); } })]), h('div.ep-champs', [ch('rabaisConcession', 'Rabais de la concession'), ch('comptant', 'Comptant du client')])]);
   };
   P0.calculer = function () {
     edCalc.call(this); if (this.detruit || !this.elRes) return;
@@ -434,6 +447,7 @@
     if (tr && !this.partie) this.partie = 'payer';
     if (tr && !nombre(this.o.prix) && !/^(client|vehicule)$/.test(this.partie)) this.partie = 'prix';
     var p = tr ? this.partie : '', fiche = p === 'client' || p === 'vehicule';
+    if (on && this.onglet === 'negocier') this.elOnglets.hidden = true;
     this.elRes.classList.toggle('ep-duo', on); this.el.classList.toggle('ep-page', on);
     var garde = this.elPart && this.elPartP === p && this.elPart.contains(document.activeElement);
     if (this.elPart && !garde) { if (this.elPart.parentNode) this.elPart.parentNode.removeChild(this.elPart); this.elPart = null; }

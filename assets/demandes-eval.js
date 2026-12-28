@@ -967,6 +967,7 @@
     fichePhotos(elPhotos, x);
 
     var boutons = [{ texte: 'Fermer', classe: 'fantome' }];
+    if (x.vin && x.etat !== 'annulee' && /^(STM|HAWKS)$/.test(x.compagnie || '') && AMX.desking && AMX.desking.peutVoir && AMX.desking.peutVoir()) boutons.push({ texte: 'Ouvrir dans le Desking', action: function (fermer) { fermer(); AMX.aller('vente', 'desking', Object.assign({ echange: x.vin }, x.client ? { client: x.client } : {}, x.telephone ? { telephone: x.telephone } : {}, x.km ? { km: String(x.km) } : {})); } });
     var geste = monAction(x, d, portail);
     if (geste && geste.texte !== 'Répondre' && geste.texte !== 'Indiquer le résultat') boutons.push({ texte: geste.texte, classe: 'primaire', action: function (fermer) { fermer(); geste.faire(); } });
     var mf = AMX.modale({ titre: titreVeh, corps: corps, large: true, classe: 'fe-voile', proteger: false, boutons: boutons });

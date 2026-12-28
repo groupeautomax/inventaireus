@@ -1,6 +1,5 @@
 /* einstein-desking.js — 27 déc. 2026 (Maxime : « fais des tuiles », « une forme de calendrier », « séparer le travail F&I et représentant »,
    « appelle-le Einstein Desking »). La présentation seulement : le calcul, les sauvegardes et les offres restent dans desking.js.
-   « Ancien Desking » (mémoire desking_ancien, par appareil) rend la page d'avant.
    Où est rendu le dossier : l'étape du serveur (approche, envoyee, conclue = Vente ; commercial = Financement ; vendu = Livraison), puis
    o.parcours.relais { livre, fini, coches } et o.parcours.dates { S, B, L, G }, sauvés avec la transaction.
    CONFIDENTIEL : jamais un montant ou un taux GM ici. */
@@ -9,7 +8,10 @@
   var A = AMX, h = A.h, D = A.desking, I = D && D.interne; if (!I) return;
   var Vue = I.Vue, P0 = Vue.prototype, nombre = I.nombre, arg = I.arg, clone = I.clone, base = {};
   ['calculer', 'pageSuivi', 'pageEtat', 'dessinerEtapes', 'ecran', 'sauver', 'pageFi', 'signee', 'chargerSauvee'].forEach(function (k) { base[k] = P0[k]; });
-  function neuf() { return !A.memo.lire('desking_ancien', false); }
+  function neuf() { return true; }
+  /* 28 déc. (Maxime : « l'ancienne version est plus claire ») : la transaction reprend l'écran en étapes numérotées, le calcul ouvert à
+     gauche et le paiement à droite. RECU = true ramène le reçu à droite des v725 à v733. */
+  var RECU = false;
 
   /* ------------------------------------------------------------ Qui fait quoi */
   var NOM = { rep: 'représentant', fi: 'F&I' }, comme = '';
@@ -64,14 +66,11 @@
   P0.entete = function () {
     css(); var self = this, n = neuf(); if (n && !this.edOcc && A.occMarche) { this.edOcc = true; A.occMarche.charger().then(function () { if (!self.detruit && self.v && /^(transaction|etat)$/.test(self.onglet)) self.calculer(); }, function () {}); }
     var z = h('div.entete-page.ed-tete');
-    var bascule = h('button.btn.fantome', { type: 'button', text: n ? 'Ancien Desking' : 'Revenir à Einstein Desking', onclick: function () {
-      var go = function () { A.memo.ecrire('desking_ancien', n); comme = ''; self.refaireTete(); self.pageMontee = ''; self.refaire = true; self.tout(); window.scrollTo(0, 0); };
-      go();
-    } }), nouv = h('button.btn.primaire', { type: 'button', text: compte() === 'dir' ? 'Calcul direction' : 'Nouveau calcul', onclick: function () { self.quitter('transaction'); } }); this.elNouv = nouv;
-    if (!n) { z.appendChild(h('div', [h('h1', 'Desking GM'), h('p', { text: 'Montez la transaction, présentez-la au client et suivez-le jusqu\'à la vente.' })])); z.appendChild(h('div.actions', [bascule, nouv])); }
+    var nouv = h('button.btn.primaire', { type: 'button', text: compte() === 'dir' ? 'Calcul direction' : 'Nouveau calcul', onclick: function () { self.quitter('transaction'); } }); this.elNouv = nouv;
+    if (!n) { z.appendChild(h('div', [h('h1', 'Desking GM'), h('p', { text: 'Montez la transaction, présentez-la au client et suivez-le jusqu\'à la vente.' })])); z.appendChild(h('div.actions', [nouv])); }
     else {
-      z.appendChild(h('div.ed-titre', [h('img', { src: 'assets/einstein-desking.png', alt: '', width: 76, height: 76 }), h('h1', 'Einstein Desking')]));
-      z.appendChild(h('div.actions', [bascule, nouv]));
+      z.appendChild(h('div.ed-titre', [h('img', { src: 'assets/einstein-desking.png', alt: '', width: 48, height: 48 }), h('h1', 'Einstein Desking')]));
+      z.appendChild(h('div.actions', [nouv]));
       if (compte() === 'dir') z.appendChild(h('div.ed-roles', [h('div.segment', { role: 'group', 'aria-label': 'Travail de' }, [['', 'Direction'], ['rep', 'Représentant'], ['fi', 'F&I']].map(function (x) { return h('button' + (comme === x[0] ? '.actif' : ''), { type: 'button', 'aria-pressed': String(comme === x[0]), text: x[1], onclick: function () { comme = x[0]; self.refaireTete(); self.refaire = true; self.calculer(); } }); }))]));
       else z.appendChild(h('div.ed-roles', [h('span.ed-chez.ed-' + compte(), { text: compte() === 'fi' ? 'F&I : crédit, produits, contrat et GM' : 'Représentant : vente et livraison' })]));
     }
@@ -229,7 +228,7 @@
 
   /* ------------------------------------------------------------ Les étapes du haut, à la couleur de chacun */
   P0.dessinerEtapes = function (r) {
-    base.dessinerEtapes.call(this, r); if (!neuf() || !this.v) return;
+    base.dessinerEtapes.call(this, r); if (!RECU || !neuf() || !this.v) return;
     var ol = this.elEtapes.querySelector('.dk-etapes'), c = ['rep', 'rep', 'fi', 'rep', 'fi', 'fi'];
     if (ol) { [].forEach.call(ol.querySelectorAll('button'), function (b, i) { b.classList.add('ed-e-' + c[i]); var t = b.querySelector('small'); if (t) t.textContent = (c[i] === 'fi' ? 'F&I · ' : 'Représentant · ') + t.textContent; }); }
     [].forEach.call(this.elEtapes.querySelectorAll('.dk-gestes button'), function (b) { if (b.textContent === 'Dossier du client') { b.classList.remove('fantome'); } });
@@ -287,9 +286,21 @@
     i.addEventListener('input', remplir); this.edViseRemplir = remplir;
     return h('div.ed-viser', [h('div.champ', [h('label', { 'for': 'ed-vise', text: 'Le client veut payer (par mois)' }), i]), rep]);
   };
+  /* Les conseils et la grille durée × comptant attendent derrière un bouton : l'écran reste le calcul et le paiement. */
+  P0.edClassique = function (hero, r, k) {
+    var self = this, b = h('div.ed-plus');
+    if (D.conseils) b.appendChild(h('button.btn', { type: 'button', text: 'Conseils d\'Einstein', onclick: function () { self.edFenetre('Conseils d\'Einstein', function () { return D.conseils.carte(self, self.r, self.modeChoisi(self.r), Object.assign({}, OUTILS, { option: function (m) { return self.edOption(m); } })); }); } }));
+    b.appendChild(h('button.btn', { type: 'button', text: 'Comparer durées et comptants', onclick: function () { self.edFenetre('Comparer durées et comptants', function () { return self.edGrille(self.r, self.modeChoisi(self.r)); }); } }));
+    (hero.querySelector('.dk-s-txt') || hero).appendChild(b);
+  };
+  P0.edFenetre = function (titre, faire) {
+    var self = this, z = h('div.dk-page.ed-fen'); z.appendChild(faire()); this.edFen = { z: z, faire: faire };
+    A.modale({ titre: titre, large: true, proteger: false, sansFocus: true, corps: z, boutons: [{ texte: 'Revenir à la transaction', classe: 'primaire' }], onFermer: function () { self.edFen = null; } });
+  };
   P0.ecran = function (el, r) {
-    base.ecran.call(this, el, r); var cli = this.onglet === 'client', n = neuf(), rien = !n || (this.flotte && !cli); this.elRes.classList.toggle('ed-ecran', !rien && !cli); if (rien) return;
+    base.ecran.call(this, el, r); var cli = this.onglet === 'client', n = neuf(), rien = !n || (this.flotte && !cli); this.elRes.classList.toggle('ed-ecran', RECU && !rien && !cli); if (rien) return;
     var self = this, o = this.o, k = this.modeChoisi(r), hero = el.querySelector('.dk-s-hero'), l = (o.options || []).slice(0, 3);
+    if (!cli && !RECU) { this.edClassique(hero, r, k); return; }
     if (!cli) { var d = h('div.ed-droite'); hero.parentNode.insertBefore(d, hero); d.appendChild(hero); if (D.conseils) d.appendChild(D.conseils.carte(this, r, k, Object.assign({}, OUTILS, { option: function (m) { return self.edOption(m); } }))); d.appendChild(this.edGrille(r, k)); if (this.edCible && this.edViseRemplir) this.edViseRemplir(); return; }
     var vus = l.map(function (q) { return { q: q, x: calc(self, q.m, q.t, q.c, q.km) }; }).filter(function (y) { return y.x.possible || y.q.m === 'comptant'; }); if (vus.length < 2) return;
     var ici = this.edOption(k); hero.hidden = true;
@@ -326,7 +337,7 @@
   var PARTIES = [['client', 'Client'], ['vehicule', 'Véhicule'], ['prix', 'Prix'], ['rabais', 'Rabais'], ['echange', 'Échange'], ['taxes', 'Taxes et frais'], ['payer', 'Paiement']];
   function clientDe(v) { return String(v.o.client || '').trim(); }
   function vehDe(v) { return [v.annee, v.marque, v.modele, v.version].filter(Boolean).join(' ') || v.vin || ''; }
-  P0.enRecu = function () { return neuf() && !!this.v && !this.flotte && !/^(suivi|paiement|contrats|client|programmes)$/.test(this.onglet); };
+  P0.enRecu = function () { return RECU && neuf() && !!this.v && !this.flotte && !/^(suivi|paiement|contrats|client|programmes)$/.test(this.onglet); };
   P0.estRapide = function () { return qui() === 'dir' && this.edMode !== 'transaction' && !this.id && !clientDe(this); };
   P0.versPartie = function (p) {
     this.partie = p; if (this.formOuvert) { this.formOuvert = false; this.placer(); }
@@ -439,7 +450,7 @@
   };
   /* « Négocier » reste dans la transaction : rabais et comptant sous la main, rien à recommencer. */
   P0.enTeteNegocier = function () {
-    var self = this, o = this.o; if (!this.enRecu()) return null;
+    var self = this, o = this.o; if (!this.v || this.flotte) return h('span');
     var ch = function (k, lib) { var i = h('input.saisie', { type: 'text', inputmode: 'decimal', id: 'ep-n-' + k, value: o[k] || '', placeholder: '0', autocomplete: 'off' }); i.addEventListener('change', function () { o[k] = i.value; setTimeout(function () { if (!self.detruit) self.tout(); }, 0); }); return h('div.champ', [h('label', { 'for': 'ep-n-' + k, text: lib }), i]); };
     return h('section.dk-bloc', [h('div.bt-negocie', [h('h2', { text: clientDe(this) ? 'Négocier avec ' + clientDe(this) : 'Négocier' }), h('button.btn', { type: 'button', text: '‹ Retour à la transaction', onclick: function () { self.versPartie('payer'); } })]), h('div.ep-champs', [ch('rabaisConcession', 'Rabais de la concession'), ch('comptant', 'Comptant du client')])]);
   };
@@ -457,6 +468,7 @@
     var cache = function (z, oui) { if (z) z.classList.toggle('ep-cache', !!oui); };
     cache(this.elCorps, tr && p !== 'payer'); cache(this.elPlus, tr && p !== 'payer'); cache(this.elLeviers, tr && (fiche || !nombre(this.o.prix)));
     Object.keys(this.zones || {}).forEach(function (k) { var li = self.zones[k].m && self.zones[k].m.closest('li'); cache(li, tr && k !== p); });
+    if (this.edFen && this.r && this.v && !this.edFen.z.contains(document.activeElement && /INPUT/.test(document.activeElement.tagName) ? document.activeElement : null)) { A.vider(this.edFen.z); this.edFen.z.appendChild(this.edFen.faire()); }
     if (!on) { if (this.elRecu) this.elRecu.hidden = true; return; }
     if ((fiche || p === 'prix') && !garde) { this.elPartP = p; this.elPart = h('div.ep-part', [this.edPart(p)]); this.elRes.insertBefore(this.elPart, this.elRes.firstChild); }
     this.recu(this.r);
@@ -464,6 +476,7 @@
 
   function css() {
     if (document.getElementById('css-einstein-desking')) return; var s = document.createElement('style'); s.id = 'css-einstein-desking'; s.textContent = [
+      '.ed-plus { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; } .ed-plus .btn { background: transparent; color: #fff; border-color: rgba(255,255,255,.35); } .ed-plus .btn:hover { background: rgba(255,255,255,.12); }',
       '.ed-tete { flex-wrap: wrap; } .ed-titre { display: flex; gap: 12px; align-items: center; } .ed-titre img { flex: none; border-radius: 50%; background: #fff; padding: 3px; border: 1px solid var(--ligne); } .ed-titre h1 { margin: 0; } .ed-roles { flex-basis: 100%; display: flex; gap: 10px; align-items: center; flex-wrap: wrap; font-size: 13.5px; color: var(--encre-3); }',
       '.ed-rep { background: #dbe8fb; color: #0f3b78; } .ed-fi { background: #ebe0f8; color: #50217f; } .ed-tard { background: #fde0dc; color: #8c1d13; } .ed-fait { background: var(--gris-bg); color: var(--encre-3); } .ed-chez { display: inline-block; align-self: flex-start; border-radius: 8px; padding: 3px 9px; font-size: 13px; font-weight: 700; } .ed-chez:not(.ed-rep):not(.ed-fi) { background: var(--gris-bg); color: var(--encre); }',
       '.ed-outils { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 4px; } .dk-page .ed-outils input.saisie { width: 260px; } .dk-page .ed-outils select.saisie { width: 190px; } .ed-coche { display: inline-flex; gap: 6px; align-items: center; font-size: 13.5px; } .ed-gt { display: flex; gap: 10px; align-items: baseline; margin: 18px 0 10px; } .ed-gt h2 { font-size: 18px; margin: 0; } .ed-gt small { color: var(--encre-3); font-size: 14px; }',

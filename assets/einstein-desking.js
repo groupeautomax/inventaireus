@@ -396,7 +396,7 @@
       return h('section.dk-bloc', [h('h2', 'Le client'), h('div.ep-champs', [ch('client', 'Nom', 'text'), ch('telephone', 'Téléphone', 'tel')])]);
     }
     if (p === 'prix') return h('section.dk-bloc', [h('h2', 'Le prix'), h('div.ep-champs', [this.champ('prix', 'Prix du collant GM'), this.champ('augmentation', 'Augmentation de prix')])]);
-    var im = A.photosD2c && A.photosD2c.image && A.photosD2c.image(this.v.vin);
+    var im = I.imageVeh(this.v);
     return h('section.dk-bloc', [h('h2', 'Le véhicule'), im && im.url ? h('img.ep-photo', { src: im.url, alt: '' }) : null, h('p', [h('strong', { text: vehDe(this.v) })]), h('p.dk-aide', { text: [this.v.stock ? '# ' + this.v.stock : '', this.v.bati ? 'À commander' : this.v.vin].filter(Boolean).join(' · ') }), this.v.bati ? I.listeOptions(this.v) : null,
       this.v.bati ? h('button.btn', { type: 'button', style: { marginRight: '8px' }, text: 'Modifier l\'unité', onclick: function () { self.batir(self.ficheCourte()); } }) : null,
       h('button.btn', { type: 'button', text: 'Changer de véhicule', onclick: function () { self.edVieux = self.v; self.v = null; self.onglet = 'transaction'; self.tout(); window.scrollTo(0, 0); } })]);

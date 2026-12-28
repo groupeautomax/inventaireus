@@ -34,6 +34,10 @@
     '.exu-puce.dent { background: var(--bleu-bg); color: var(--bleu); } .exu-puce.direct { background: var(--violet-bg); color: var(--violet); }',
     '.exu-puce.ambre { background: var(--ambre-bg); color: var(--ambre); } .exu-puce.ok { background: var(--vert-clair); color: var(--vert-fonce); } .exu-puce.rouge { background: var(--rouge-bg); color: var(--rouge); }',
     '.exu-vide { padding: 26px; text-align: center; color: var(--encre-3); border: 1px dashed var(--ligne); border-radius: 12px; }',
+    '.exu-ph4 { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; } .exu-ph4-etat { font-weight: 700; }',
+    '.exu-ph4-t { position: relative; padding: 0; border: 3px solid var(--ligne); border-radius: 12px; overflow: hidden; background: var(--gris-bg); cursor: pointer; aspect-ratio: 4 / 3; }',
+    '.exu-ph4-t img { width: 100%; height: 100%; object-fit: cover; display: block; } .exu-ph4-t.choisie { border-color: var(--vert-fonce); box-shadow: 0 0 0 3px var(--vert-clair); }',
+    '.exu-ph4-t span { position: absolute; left: 0; right: 0; bottom: 0; padding: 5px 8px; font-size: 13px; font-weight: 700; color: #fff; background: rgba(20, 26, 31, .78); } .exu-ph4-t.choisie span { background: var(--vert-fonce); } .exu-ph4-t span[hidden] { display: none; }',
     /* Nouvelle load : grille de véhicules avec photo */
     '.exu-groupe { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 10px; padding: 10px 14px; border-radius: 12px; background: var(--fond-2, #F4F6F8); font-size: 15px; }',
     '.exu-groupe b { font-size: 16px; } .exu-groupe span { color: var(--encre-3); } .exu-groupe .btn { margin-left: auto; }',
@@ -788,12 +792,54 @@
       });
     }, function (e) { AMX.toast(e.message, 'erreur'); });
   };
+  /* 28 déc. (Julien Paquette : Mr Dent n'a besoin que de 4 photos — camion, tableau de bord, collant des pneus, collant avec la date
+     de fabrication) : Einstein coche ces 4-là, on corrige au besoin, et seules les photos cochées partent. */
+  var ROLES_PHOTO = [['general', 'Camion'], ['cluster', 'Tableau de bord'], ['pneus', 'Collant des pneus'], ['fabrication', 'Date de fabrication']];
+  VueExport.prototype.choisirPhotos = function (l, v, a) {
+    var self = this, choisies = [], roles = {}, touche = false, max = a.max || 4;
+    var etat = h('p.exu-ph4-etat', { 'aria-live': 'polite' }), grille = h('div.exu-ph4'), tuiles = {};
+    var dessiner = function () {
+      a.liste.forEach(function (p) {
+        var t = tuiles[p.url], on = choisies.indexOf(p.url) >= 0, r = ROLES_PHOTO.filter(function (x) { return roles[x[0]] === p.url; }).map(function (x) { return x[1]; }).join(' + ');
+        t.classList.toggle('choisie', on); t.setAttribute('aria-pressed', on ? 'true' : 'false'); t.lastChild.textContent = on ? (r || 'Choisie') : r; t.lastChild.hidden = !t.lastChild.textContent;
+      });
+      if (m) m.boutons([{ texte: 'Annuler' }, { texte: choisies.length ? 'Envoyer ' + choisies.length + ' photo' + (choisies.length > 1 ? 's' : '') + ' à ' + l.importateurNom : 'Choisissez les photos', classe: 'primaire', action: envoyer }]);
+    };
+    var poser = function (c) {
+      roles = c || {}; if (touche) { dessiner(); return; }
+      choisies = []; ROLES_PHOTO.forEach(function (x) { var u = roles[x[0]]; if (u && tuiles[u] && choisies.indexOf(u) < 0) choisies.push(u); });
+      var manque = ROLES_PHOTO.filter(function (x) { return !tuiles[roles[x[0]]]; }).map(function (x) { return x[1].toLowerCase(); });
+      etat.textContent = manque.length ? 'Pas trouvé par Einstein : ' + manque.join(', ') + '. Touchez la bonne photo, ou prenez-la dans l\'app.' : 'Einstein a choisi ces photos : vérifiez, puis envoyez.';
+      dessiner();
+    };
+    var envoyer = function () {
+      if (!choisies.length) { AMX.toast('Choisissez au moins une photo.', 'erreur'); return false; }
+      AMX.toast('Lecture et envoi des photos…', 'info');
+      return self.agir({ action: 'exuPhotos', id: l.id, vin: v.vin, photos: choisies.slice(), renvoyer: !!a.dejaEnvoye }, { delai: 240000 }).then(function () { return true; }, function () { return false; });
+    };
+    a.liste.forEach(function (p, i) {
+      var t = h('button.exu-ph4-t', { type: 'button', 'aria-label': 'Photo ' + (i + 1), onclick: function () {
+        var k = choisies.indexOf(p.url); touche = true;
+        if (k >= 0) choisies.splice(k, 1); else if (choisies.length >= max) { AMX.toast(max + ' photos au plus : décochez-en une d\'abord.', 'erreur'); return; } else choisies.push(p.url);
+        dessiner();
+      } }, [h('img', { src: AMX.vignetteDrive(p.url, 400), alt: '', loading: 'lazy' }), h('span', { hidden: true })]);
+      tuiles[p.url] = t; grille.appendChild(t);
+    });
+    var m = null;
+    m = AMX.modale({ titre: 'Photos pour ' + l.importateurNom, large: true, proteger: false, corps: h('div', [
+      h('p', { text: [v.annee, v.marque, v.modele].filter(Boolean).join(' ') + ' — ' + max + ' photos au plus, à ' + a.a + '.' + (a.dejaEnvoye ? ' Déjà envoyées le ' + jour(a.dejaEnvoye) + '.' : '') }), etat, grille]) });
+    var garde = a.choix && ROLES_PHOTO.every(function (x) { return tuiles[a.choix[x[0]]]; });
+    if (garde) { poser(a.choix); return; }
+    etat.textContent = 'Einstein cherche le camion, le tableau de bord et les deux collants… Vous pouvez déjà choisir.'; dessiner();
+    post({ action: 'exuPhotosProposer', id: l.id, vin: v.vin }, { delai: 240000 }).then(function (r) { if (touche) etat.textContent = 'Les photos reconnues par Einstein portent leur nom.'; poser(r.choix); }, function (e) { etat.textContent = 'Einstein n\'a pas pu choisir (' + e.message + '). Touchez les 4 photos.'; });
+  };
   /* Photos d'un véhicule à l'importateur : aperçu (nombre), puis envoi au clic. */
   VueExport.prototype.photos = function (l, v) {
     var self = this;
     post({ action: 'exuPhotos', id: l.id, vin: v.vin, apercu: true }).then(function (r) {
       var a = r.apercu;
       if (!a.n) { AMX.toast('Aucune photo de ce véhicule dans ScanAutomax.', 'erreur'); return; }
+      if (a.choisir && a.liste && a.liste.length) { self.choisirPhotos(l, v, a); return; }
       AMX.confirmer('Envoyer les photos ?', a.n + ' photo(s) du ' + [v.annee, v.marque, v.modele].filter(Boolean).join(' ') + ' (sur ' + a.total + ' dans ScanAutomax) à ' + a.a + '.' + (a.dejaEnvoye ? ' Déjà envoyées le ' + jour(a.dejaEnvoye) + '.' : ''), { ok: a.dejaEnvoye ? 'Renvoyer' : 'Envoyer' }).then(function (oui) {
         if (!oui) return;
         AMX.toast('Lecture et envoi des photos…', 'info');

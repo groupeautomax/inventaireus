@@ -864,7 +864,7 @@
     var pReg = AMX.inventaire && AMX.inventaire.tout ? AMX.inventaire.tout(!!manuel).then(function (l) { self.registre = indexRegistre(l); }).catch(function () {}) : Promise.resolve();
     var pMois = Promise.all(mois.map(function (m) { return AMX.get({ ventes: 1, mois: m }, { discret: true }).catch(function () { return null; }); }));
     var pTq = AMX.get({ torque: 1, gz: true }, { discret: true }).then(function (d) { self.torque = indexTorque(d && d.evaluations); }).catch(function () {});
-    var pEst = AMX.get({ coutsEstimes: 1 }, { discret: true }).then(function (d) { self.estimes = d && d.coutsEstimes ? d.parVin || {} : {}; }).catch(function () {});
+    var pEst = AMX.get({ coutsEstimes: 1 }, { discret: true }).then(function (d) { self.estimes = d && d.coutsEstimes ? d.parVin || {} : {}; REGLES = lireRegles(d); }).catch(function () { REGLES = null; });
     return Promise.all([pMois, pOl, pReg, pTq, pEst]).then(function (res) {
       var vus = {}, out = [], montants = true;
       res[0].forEach(function (d) { if (!d) return; if (d.montants === false) montants = false; [].concat(d.ventes || [], d.venduesAutres || []).forEach(function (v) {
@@ -893,18 +893,18 @@
       return x;
     }).filter(function (x) { if (x.cout > 0 && x.cout < COUT_BT_MAX) { exclus.push(x); return false; } return true; });
   };
-  /* 11 déc. (Maxime) : au détail, la commission est 25 % du profit de l'auto (front : réel, sinon prévu) ; si on l'avait vendue au
-     gros, la commission aurait été un % du profit au gros (OpenLane − coûtant) : Hyundai Longueuil 2,5 %, Ste Marie et Hawkesbury
-     7,5 %, VW et BMW 0 %. Net = profit − commission ; Détail vs gros = net au détail − net au gros (positif = le détail a rapporté plus).
-     (Le F&I est ajouté plus bas.) */
-  /* Suite (Maxime) : le F&I de la transaction (réel, sinon prévu) s'ajoute au détail, lui aussi moins 25 % ; puis on retire l'intérêt
-     du financement du véhicule pendant qu'il était en stock : prix payé (coûtant) × 5 % × jours (entrée au registre → vente) ÷ 365.
-     Au gros, on suppose la vente tout de suite : pas d'intérêt. Sans date d'entrée connue, pas d'intérêt (dit dans la case). */
-  /* Suite (Maxime) : au gros, 300 $ de frais d'encan (transport compris) ; au détail, le profit COMPTABILISÉ du Livre des ventes (il
-     comprend les bons de travail), sinon le prévu, dit « prévu » ; la valeur au gros = celle d'OpenLane au moment de l'achat quand on
-     la trouve : moyenne des ventes à l'encan du même modèle-année dans les 45 jours autour de l'entrée au registre (3 ventes et plus),
-     ramenée au km, sinon la valeur d'aujourd'hui (dit « valeur d'aujourd'hui »). */
-  var COMM_DETAIL = 0.25, COMM_GROS = { HYUNDAI: 0.025, STM: 0.075, HAWKS: 0.075, VW: 0, BMW: 0 }, TAUX_INTERET = 0.05, FRAIS_ENCAN = 300, FENETRE_ACHAT_J = 45;
+  /* 11 déc. (Maxime) : net au détail = profit de l'auto (réel, sinon prévu) + F&I − commission − intérêt du financement pendant les
+     jours en stock (coûtant × taux × jours ÷ 365 ; sans date d'entrée connue, pas d'intérêt, dit dans la case). Net au gros =
+     OpenLane − coûtant − frais d'encan − commission au gros de la concession. Détail vs gros = la différence (positif = le détail a
+     rapporté plus). La valeur au gros = celle d'OpenLane au moment de l'achat quand on la trouve : moyenne des ventes à l'encan du
+     même modèle-année dans les 45 jours autour de l'entrée au registre (3 ventes et plus), ramenée au km, sinon celle d'aujourd'hui.
+     29 déc. : les taux et les frais ne sont PLUS écrits ici (dépôt public) : le script les sert à la direction seulement
+     (?coutsEstimes=1 → regles, CoutsEstimes.gs). Sans eux, les nets restent à « — ». */
+  var REGLES = null, FENETRE_ACHAT_J = 45;
+  function lireRegles(d) {
+    var g = d && d.regles, ok = g && [g.commDetail, g.interet, g.encan].every(function (n) { return typeof n === 'number' && isFinite(n) && n >= 0; }) && g.commGros && typeof g.commGros === 'object';
+    return ok ? g : null;
+  }
   function valeurAchat(vin, dAchat, km) {
     var d = DETAILS[vin]; if (!d || d === 'attente' || !dAchat) return null;
     var toutes = ventesDe(d), t0 = dAchat.getTime();
@@ -956,17 +956,17 @@
     x.compta = compta && nombre(v.profitReel) !== null;
     x.front = front; x.fi = compta && nombre(v.profitFIReel) !== null ? nombre(v.profitFIReel) : (nombre(v.profitFIPrevu) !== null ? nombre(v.profitFIPrevu) : nombre(v.profitFIReel));
     var brut = front === null ? null : front + (x.fi || 0);
-    x.comDet = brut === null ? null : Math.round(Math.max(0, front) * COMM_DETAIL) + Math.round(Math.max(0, x.fi || 0) * COMM_DETAIL);
+    x.comDet = brut === null || !REGLES ? null : Math.round(Math.max(0, front) * REGLES.commDetail) + Math.round(Math.max(0, x.fi || 0) * REGLES.commDetail);
     var dv = AMX.dateDe(v.dateVente), paye = x.cout > 0 ? x.cout : (entree && entree.cout > 0 ? entree.cout : null);
     x.jours = entree && dv ? Math.max(0, Math.round((dv - entree.d) / 86400000)) : null;
-    x.interets = x.jours !== null && paye ? Math.round(paye * TAUX_INTERET * x.jours / 365) : null;
-    x.netDet = brut === null ? null : brut - x.comDet - (x.interets || 0);
-    var taux = COMM_GROS[v.compagnie]; x.tauxGros = taux === undefined ? null : taux;
+    x.interets = REGLES && x.jours !== null && paye ? Math.round(paye * REGLES.interet * x.jours / 365) : null;
+    x.netDet = x.comDet === null ? null : brut - x.comDet - (x.interets || 0);
+    var taux = REGLES ? REGLES.commGros[v.compagnie] : undefined; x.tauxGros = typeof taux === 'number' ? taux : null;
     var vin = String(v.vin || '').toUpperCase(), kmV = nombre(x.r && x.r.km);
     if (vin && entree && x.cout > 0) demanderDetail(vin);
     var va = vin && entree ? valeurAchat(vin, entree.d, kmV) : null;
     x.olGros = va ? va.valeur : x.olv; x.olGrosSrc = va ? 'achat' : (x.olv ? 'aujourdhui' : ''); x.olGrosN = va ? va.n : 0;
-    x.profitGros = (x.olGros !== null && x.olGros > 0 && x.cout > 0) ? Math.round(x.olGros - x.cout - FRAIS_ENCAN) : null;
+    x.profitGros = (REGLES && x.olGros !== null && x.olGros > 0 && x.cout > 0) ? Math.round(x.olGros - x.cout - REGLES.encan) : null;
     x.comGros = x.profitGros === null || x.tauxGros === null ? null : Math.round(Math.max(0, x.profitGros) * x.tauxGros);
     x.netGros = x.comGros === null ? null : x.profitGros - x.comGros;
     x.diff = x.netDet !== null && x.netGros !== null ? x.netDet - x.netGros : null;
@@ -1032,8 +1032,8 @@
       var sComDet = avecDiff.reduce(function (s, x) { return s + x.comDet; }, 0), sComGros = avecDiff.reduce(function (s, x) { return s + x.comGros; }, 0);
       var mieuxGros = avecDiff.filter(function (x) { return x.diff < 0; });
       this.elCorps.appendChild(h('div.evo-tuiles', [
-        tuile(null, 'Net au détail', signe(sNetDet), 'auto + F&I − commission 25 % (' + argent(sComDet) + ') − intérêts 5 % (' + argent(avecDiff.reduce(function (s, x) { return s + (x.interets || 0); }, 0)) + ')', ''),
-        tuile(null, 'Net si vendu au gros', signe(sNetGros), 'OpenLane à l\'achat − coûtant − 300 $ d\'encan − commission (' + argent(sComGros) + ')', ''),
+        tuile(null, 'Net au détail', signe(sNetDet), 'auto + F&I − commission (' + argent(sComDet) + ') − intérêts (' + argent(avecDiff.reduce(function (s, x) { return s + (x.interets || 0); }, 0)) + ')', ''),
+        tuile(null, 'Net si vendu au gros', signe(sNetGros), 'OpenLane à l\'achat − coûtant − frais d\'encan − commission (' + argent(sComGros) + ')', ''),
         tuile(null, 'Détail vs gros', signe(sNetDet - sNetGros), 'moyenne ' + signe((sNetDet - sNetGros) / avecDiff.length) + ' par vente', sNetDet - sNetGros < 0 ? 'rouge' : 'vert'),
         tuile('grosMieux', 'Le gros aurait rapporté plus', String(mieuxGros.length), 'net au gros plus haut que le net au détail', mieuxGros.length ? 'rouge' : ''),
         tuile('nonCompta', 'Profit pas encore comptabilisé', String(avecDiff.filter(function (x) { return !x.compta; }).length), 'calcul fait avec le profit prévu', ''),
@@ -1068,12 +1068,12 @@
           x.cout > 0 ? [h('div', { text: argent(x.cout) }), x.coutSrc && x.coutSrc !== 'livre' ? h('div.mini', { text: 'estimé · ' + ({ registre: 'registre', dms: 'échange DMS', torque: 'Torque' })[x.coutSrc] }) : null] : [h('span.doux', { text: '—' })]),
         h('td.num', olCell),
         h('td.num.evo-ecart.' + (tonV(x) || 'neutre'), x.ecart === null ? [h('span.doux', { text: '—' })] : [h('div', { text: signe(x.ecart) }), h('div.mini', { text: pct(x.pct) })]),
-        h('td.num', { title: x.front === null ? '' : 'Profit de l\'auto ' + signe(x.front) + ' + F&I ' + signe(x.fi || 0) + ' − commission 25 % ' + argent(x.comDet) + (x.interets !== null ? ' − intérêts 5 % sur ' + x.jours + ' j ' + argent(x.interets) : ' (date d\'entrée inconnue : pas d\'intérêts)') },
+        h('td.num', { title: x.netDet === null ? '' : 'Profit de l\'auto ' + signe(x.front) + ' + F&I ' + signe(x.fi || 0) + ' − commission ' + argent(x.comDet) + (x.interets !== null ? ' − intérêts sur ' + x.jours + ' j ' + argent(x.interets) : ' (date d\'entrée inconnue : pas d\'intérêts)') },
           x.netDet === null ? [h('span.doux', { text: '—' })] : [h('div', { text: signe(x.netDet) }), h('div.mini', { text: 'auto ' + signe(x.front) + ' · F&I ' + signe(x.fi || 0) + (x.compta ? ' · compta.' : ' · prévu') }),
             h('div.mini', { text: 'comm. ' + argent(x.comDet) + (x.interets !== null ? ' · int. ' + argent(x.interets) + ' (' + x.jours + ' j)' : ' · int. ? ') })]),
-        h('td.num', { title: x.netGros === null ? '' : 'OpenLane ' + argent(x.olGros) + (x.olGrosSrc === 'achat' ? ' au moment de l\'achat (' + x.olGrosN + ' ventes à l\'encan ±' + FENETRE_ACHAT_J + ' j)' : ' (valeur d\'aujourd\'hui : pas assez de ventes à l\'encan autour de l\'achat)') + ' − coûtant ' + argent(x.cout) + ' − frais d\'encan et transport ' + argent(FRAIS_ENCAN) + ' − commission ' + argent(x.comGros) },
+        h('td.num', { title: x.netGros === null ? '' : 'OpenLane ' + argent(x.olGros) + (x.olGrosSrc === 'achat' ? ' au moment de l\'achat (' + x.olGrosN + ' ventes à l\'encan ±' + FENETRE_ACHAT_J + ' j)' : ' (valeur d\'aujourd\'hui : pas assez de ventes à l\'encan autour de l\'achat)') + ' − coûtant ' + argent(x.cout) + ' − frais d\'encan et transport ' + argent(REGLES.encan) + ' − commission ' + argent(x.comGros) },
           x.netGros === null ? [h('span.doux', { text: x.tauxGros === null ? '—' : (x.cout > 0 ? 'OpenLane ?' : 'coûtant ?') })] : [h('div', { text: signe(x.netGros) }),
-            h('div.mini', { text: 'OL ' + argent(x.olGros) + (x.olGrosSrc === 'achat' ? ' à l\'achat' : ' aujourd\'hui') }), h('div.mini', { text: 'encan ' + argent(FRAIS_ENCAN) + ' · comm. ' + argent(x.comGros) + ' (' + pctTaux(x.tauxGros) + ')' })]),
+            h('div.mini', { text: 'OL ' + argent(x.olGros) + (x.olGrosSrc === 'achat' ? ' à l\'achat' : ' aujourd\'hui') }), h('div.mini', { text: 'encan ' + argent(REGLES.encan) + ' · comm. ' + argent(x.comGros) + ' (' + pctTaux(x.tauxGros) + ')' })]),
         h('td.num.evo-ecart.' + (x.diff === null ? 'neutre' : x.diff < 0 ? 'rouge' : 'vert'), { text: x.diff === null ? '—' : signe(x.diff) })
       ]);
       tr.addEventListener('click', function () { AMX.aller('vente', 'ventes', { id: v.id }); });
@@ -1085,7 +1085,7 @@
     var exV = this.exclus || [];
     if (exV.length) this.elCorps.appendChild(h('details.carte.evo-exclus', [h('summary', { text: exV.length + ' vente' + (exV.length > 1 ? 's' : '') + ' exclue' + (exV.length > 1 ? 's' : '') + ' : le coûtant au livre est sous ' + argent(COUT_BT_MAX) + ', ce n\'est qu\'un bon de travail (le vrai coûtant manque)' }),
       h('table.evo-table', [h('tbody', exV.map(function (x) { var v = x.r.vente || {}; return h('tr', [h('td', { text: vehicule(x.r) }), h('td', { text: (v.stock ? '# ' + v.stock + ' · ' : '') + (AMX.CONCESSIONS_TOUTES[AMX.COMPAGNIE_CONCESSION[v.compagnie]] || v.compagnie || '') + (v.dateVente ? ' · ' + String(v.dateVente).slice(0, 10) : '') }), h('td.num', { text: 'coûtant ' + argent(x.cout) }), h('td.num', { text: x.prix ? 'vendu ' + argent(x.prix) : '' })]); }))])]));
-    this.elCorps.appendChild(h('p.doux.evo-note', { text: 'Écart = prix de vente au Livre des ventes moins la valeur OpenLane au km du véhicule (même calcul que la comparaison de l\'inventaire) : au-dessus en vert, plus de ' + SEUIL_PCT + ' % sous OpenLane en rouge. La valeur OpenLane est celle de la dernière lecture, pas forcément celle du jour de la vente. Net au détail = profit de l\'auto + F&I comptabilisés au Livre des ventes (bons de travail compris ; sinon le prévu) − 25 % de commission − intérêts (coûtant × 5 % × jours en stock ÷ 365) ; net si vendu au gros = (OpenLane au moment de l\'achat, sinon d\'aujourd\'hui − coûtant − 300 $ d\'encan et transport) − commission au gros (Hyundai Longueuil 2,5 %, Ste Marie et Hawkesbury 7,5 %, VW et BMW 0 %) ; au gros, pas d\'intérêt (vente tout de suite). Les ventes sans prix de vente au livre (VW ne l\'inscrit pas) ne sont pas comparées ; un coûtant de moins de 5 000 $ n\'est qu\'un bon de travail : ces ventes sont exclues.' }));
+    this.elCorps.appendChild(h('p.doux.evo-note', { text: 'Écart = prix de vente au Livre des ventes moins la valeur OpenLane au km du véhicule (même calcul que la comparaison de l\'inventaire) : au-dessus en vert, plus de ' + SEUIL_PCT + ' % sous OpenLane en rouge. La valeur OpenLane est celle de la dernière lecture, pas forcément celle du jour de la vente. Net au détail = profit de l\'auto + F&I comptabilisés au Livre des ventes (bons de travail compris ; sinon le prévu) − commission − intérêts (coûtant × taux × jours en stock ÷ 365) ; net si vendu au gros = (OpenLane au moment de l\'achat, sinon d\'aujourd\'hui − coûtant − frais d\'encan et transport) − commission au gros de la concession ; au gros, pas d\'intérêt (vente tout de suite). Les ventes sans prix de vente au livre (VW ne l\'inscrit pas) ne sont pas comparées ; un coûtant de moins de 5 000 $ n\'est qu\'un bon de travail : ces ventes sont exclues.' }));
   };
   VueVentes.prototype.lireOpenlane = function () {
     var cle = cleTache(this.concession, 'vente');
@@ -1098,8 +1098,8 @@
     if (typeof XLSX === 'undefined') { AMX.toast('La bibliothèque Excel n\'est pas encore chargée. Réessayez.', 'erreur'); return; }
     var self = this, liste = this.lignes().filter(function (x) { return self.garde(x); });
     var rows = liste.map(function (x) { var v = x.r.vente; return { 'Vendu le': v.dateVente, 'Type': v.type === 'wholesale' ? 'Wholesale' : 'Détail', 'Concession': AMX.CONCESSIONS_TOUTES[AMX.COMPAGNIE_CONCESSION[v.compagnie]] || v.compagnie, 'Conseiller': v.conseiller, '# stock': v.stock, 'NIV': x.vin,
-      'Année': x.r.annee, 'Marque': x.r.marque, 'Modèle': x.r.modele, 'KM (OpenLane)': nombre(x.r.km), 'Prix vendu': x.prix, 'Coûtant': x.cout, 'Source du coûtant': x.coutSrc ? NOMS_SRC_COUT[x.coutSrc] + (x.coutSrc !== 'livre' ? ' (estimé)' : '') : '', 'OpenLane (au km)': x.olv, 'Source OpenLane': x.olSource, 'Écart $ (vendu − OpenLane)': x.ecart === null ? null : Math.round(x.ecart), 'Écart %': x.pct === null ? null : Math.round(x.pct * 10) / 10, 'Profit de l\'auto (front)': x.front, 'F&I': x.fi, 'Commission détail (25 % auto + F&I)': x.comDet, 'Jours en stock': x.jours, 'Intérêts (5 %)': x.interets, 'Net au détail': x.netDet,
-      'Profit comptabilisé': x.compta ? 'oui' : 'non (prévu)', 'OpenLane pour le gros': x.olGros, 'Moment de la valeur OpenLane': x.olGrosSrc === 'achat' ? 'à l\'achat' : 'aujourd\'hui', 'Frais d\'encan et transport': FRAIS_ENCAN,
+      'Année': x.r.annee, 'Marque': x.r.marque, 'Modèle': x.r.modele, 'KM (OpenLane)': nombre(x.r.km), 'Prix vendu': x.prix, 'Coûtant': x.cout, 'Source du coûtant': x.coutSrc ? NOMS_SRC_COUT[x.coutSrc] + (x.coutSrc !== 'livre' ? ' (estimé)' : '') : '', 'OpenLane (au km)': x.olv, 'Source OpenLane': x.olSource, 'Écart $ (vendu − OpenLane)': x.ecart === null ? null : Math.round(x.ecart), 'Écart %': x.pct === null ? null : Math.round(x.pct * 10) / 10, 'Profit de l\'auto (front)': x.front, 'F&I': x.fi, 'Commission détail (auto + F&I)': x.comDet, 'Jours en stock': x.jours, 'Intérêts': x.interets, 'Net au détail': x.netDet,
+      'Profit comptabilisé': x.compta ? 'oui' : 'non (prévu)', 'OpenLane pour le gros': x.olGros, 'Moment de la valeur OpenLane': x.olGrosSrc === 'achat' ? 'à l\'achat' : 'aujourd\'hui', 'Frais d\'encan et transport': REGLES ? REGLES.encan : null,
       'Profit au gros (OpenLane − coûtant − encan)': x.profitGros, 'Taux commission gros': x.tauxGros, 'Commission gros': x.comGros, 'Net au gros': x.netGros, 'Détail vs gros': x.diff }; });
     var wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows), 'Ventes vs OpenLane');
     XLSX.writeFile(wb, 'ventes-openlane-' + new Date().toISOString().slice(0, 10) + '.xlsx');

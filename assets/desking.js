@@ -537,7 +537,9 @@
   function evaluationsConnues() {
     var out = {}, portail = !!(A.representantEval && A.representantEval()), reg = !portail && A.evaluations && A.evaluations.enCache ? A.evaluations.enCache() : null, dem = A.evalDemandes ? A.evalDemandes.enCache() : null;
     ((reg && reg.evaluations) || []).forEach(function (r) { if (!r.vin) return; var su = r.suivi || {}; out[String(r.vin).toUpperCase()] = { vin: String(r.vin).toUpperCase(), annee: r.annee, marque: r.marque, modele: r.modele, version: r.version, km: r.km, client: su.client || '', valeur: nombre(su.valeurClient) || 0, marchand: nombre(r.prixAchat) || 0, le: r.dateMaj || '', etat: nombre(su.valeurClient) ? 'faite' : 'sansvaleur' }; });
-    ((dem && dem.demandes) || []).forEach(function (x) {
+    /* 29 déc. : de la plus vieille à la plus récente, pour qu'une réévaluation remplace l'ancien montant. Une demande refusée ne cache jamais une évaluation faite. */
+    var rang = function (x) { return x.etat === 'refusee' ? 0 : 1; };
+    ((dem && dem.demandes) || []).slice().sort(function (x, y) { return (rang(x) - rang(y)) || String(x.creeLe).localeCompare(String(y.creeLe)); }).forEach(function (x) {
       if (!x.vin || x.etat === 'annulee') return; var k = String(x.vin).toUpperCase(), a = out[k] || { vin: k }, m = /^(\d{4})\s+(\S+)\s+(.*)$/.exec(String(x.vehicule || '')) || [];
       a.annee = a.annee || x.annee || m[1] || ''; a.marque = a.marque || x.marque || m[2] || ''; a.modele = a.modele || x.modele || m[3] || ''; a.km = a.km || x.km || ''; a.client = a.client || x.client || ''; a.demande = x.id; a.valideJusqu = x.valideJusqu || ''; a.expiree = !!x.expiree; a.etat = x.etat; a.le = a.le || x.creeLe || x.le || '';
       if (x.etat === 'faite' && Number(x.valeur)) a.valeur = Number(x.valeur); if (!portail && Number(x.valeurEvaluateur)) a.marchand = Number(x.valeurEvaluateur); out[k] = a;

@@ -20,7 +20,7 @@
   window.AMX = window.AMX || {};
 
   AMX.AIDE_CONTENU = {
-    version: '28 décembre 2026',
+    version: '29 décembre 2026',
 
     frequentes: ['inv-statut', 'inv-stock-km', 'achat-quand', 'svc-autoriser', 'svc-rdv-prendre', 'avis-repondre', 'eval-lancer', 'dem-connexion', 'app-installer', 'app-android', 'inv-recherche', 'svc-refus', 'offre-publier', 'offre-signer', 'dep-deconnecte', 'dep-lent'],
 
@@ -873,6 +873,7 @@
     ],
 
     nouveautes: [
+      { date: '29 décembre 2026', titre: 'Einstein Desking : un échange réévalué prend son nouveau montant', texte: 'Quand un échange est évalué une deuxième fois, le montant confirmé le plus récent entre dans la transaction, au lieu de l\'ancien.' },
       { date: '28 décembre 2026', titre: 'Einstein Desking : bâtir n\'importe quel modèle GM 2027', texte: '« Bâtir une unité neuve » offre maintenant tous les Chevrolet, GMC, Buick et Cadillac 2027 qui ont un barème de prix, avec les versions, les couleurs, les intérieurs et les options au PDSF officiel. Une option qui ne va pas avec un choix est enlevée, une option obligatoire est ajoutée, et le nouveau prix est montré avant d\'accepter. Si GM ne publie pas un prix, une case demande de l\'inscrire. Pour un autre modèle : « Autre modèle : remplir à la main ».' },
       { date: '28 décembre 2026', titre: 'Einstein Desking : l\'écran en étapes est de retour', texte: 'La transaction reprend les six étapes numérotées en haut, le calcul ouvert à gauche et le paiement à droite. « Conseils d\'Einstein » et « Comparer durées et comptants » s\'ouvrent sous le paiement.' },
       { date: '28 décembre 2026', titre: 'Einstein Desking : la valeur de l\'échange vient de l\'évaluation', texte: 'Le représentant ne peut plus inscrire la valeur de l\'échange. Il demande l\'évaluation ; dès que la direction confirme le montant, il paraît tout seul dans la transaction. L\'évaluation demandée depuis le Desking va toujours à la concession de la transaction : aucune autre ne peut être choisie.' },

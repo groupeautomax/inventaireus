@@ -2173,22 +2173,6 @@
     if (v && !Array.prototype.some.call(sel.options, function (o) { return o.value === v; })) sel.appendChild(h('option', { value: v, text: v }));
     sel.value = v;
   }
-  function reduirePhoto(fichier) {
-    return new Promise(function (res, rej) {
-      var url = URL.createObjectURL(fichier), img = new Image();
-      img.onload = function () {
-        try {
-          var k = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight)), c = document.createElement('canvas');
-          c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
-          c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-          URL.revokeObjectURL(url);
-          res(c.toDataURL('image/jpeg', 0.82).replace(/^data:image\/jpeg;base64,/, ''));
-        } catch (e) { rej(e); }
-      };
-      img.onerror = function () { URL.revokeObjectURL(url); rej(new Error('Image illisible')); };
-      img.src = url;
-    });
-  }
 
   Evaluation.prototype.construireSuivi = function () {
     var self = this;
@@ -2498,26 +2482,14 @@
     });
   };
 
-  Evaluation.prototype.ajouterPhotos = function (fichiers) {
-    var self = this, vin = this.photosVin, n = 0, suite = Promise.resolve();
+  Evaluation.prototype.ajouterPhotos = function (fichiers) {   /* 31 déc. : photos-envoi.js — trois à la fois, rien ne se perd */
+    var self = this, vin = this.photosVin;
     if (!vin) return;
     this.btnPhotos.classList.add('occupe');
-    fichiers.forEach(function (f, i) {
-      suite = suite.then(function () {
-        if (fichiers.length > 1) AMX.toast('Envoi de la photo ' + (i + 1) + ' / ' + fichiers.length + '…', 'info', 1500);
-        return reduirePhoto(f).then(function (b64) {
-          return AMX.post({ action: 'uploadPhoto', vin: vin, angle: '', description: 'Évaluation', montant: '', imageBase64: b64, mimeType: 'image/jpeg' }, { delai: 120000 });
-        }).then(function (d) {
-          if (!d || d.ok === false || d.refuse) throw new Error((d && (d.erreur || d.message)) || 'refusée par le serveur');
-          n++;
-        });
-      });
-    });
-    suite.catch(function (e) { AMX.toast('Photo non envoyée — ' + AMX.erreurTexte(e), 'erreur'); }).then(function () {
-      self.btnPhotos.classList.remove('occupe');
-      if (n) AMX.toast(n + ' photo' + (n > 1 ? 's' : '') + ' ajoutée' + (n > 1 ? 's' : '') + ' au NIV ' + vin, 'ok');
-      self.rendrePhotos(true);
-    });
+    AMX.toast('Envoi de ' + fichiers.length + ' photo' + (fichiers.length > 1 ? 's' : '') + '…', 'info', 2500);
+    AMX.photosEnvoyer(vin, fichiers, { description: 'Évaluation' }).then(function (b) {
+      AMX.toast(AMX.photosPhrase(b, 'ajoutée'), b.echecs ? 'erreur' : (b.attente ? 'attention' : 'ok'), b.echecs || b.attente ? 9000 : 4000);
+    }).then(function () { self.btnPhotos.classList.remove('occupe'); self.rendrePhotos(true); });
   };
 
   /* ----------------------------- Liens ---------------------------------- */

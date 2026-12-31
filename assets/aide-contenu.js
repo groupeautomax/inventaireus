@@ -873,6 +873,7 @@
     ],
 
     nouveautes: [
+      { date: '31 décembre 2026', titre: 'Les photos ne se perdent plus', texte: 'Chaque photo est gardée sur votre appareil jusqu\'à ce que le serveur l\'ait reçue. Si la page se ferme ou si l\'écran se verrouille, l\'envoi reprend à la prochaine ouverture du site sur le même appareil. L\'évaluateur voit aussi quand il manque des photos.' },
       { date: '31 décembre 2026', titre: 'Admin : copier la clé MarketCheck en un clic', texte: 'Dans Admin › Données du marché, le propriétaire peut copier la clé vers le petit script, pour préparer une analyse de marché plus rapide. La clé ne s\'affiche jamais.' },
       { date: '31 décembre 2026', titre: 'Évaluation : la valeur du marché reste sur la même version', texte: 'Quand la recherche est élargie à tout le modèle, « Même version seulement » se coche toute seule s\'il reste au moins 3 annonces de votre version. Vous pouvez la décocher : votre choix reste.' },
       { date: '31 décembre 2026', titre: 'Livre des ventes : votre choix Détail ou Flotte est retenu', texte: 'Dans l\'onglet Neuf, le livre se rouvre sur votre dernier choix (Tous, Détail ou Flotte), pour chaque concession, sur le même appareil.' },

@@ -251,22 +251,6 @@
       }
     };
   }
-  function reduirePhoto(fichier) {
-    return new Promise(function (res, rej) {
-      var url = URL.createObjectURL(fichier), img = new Image();
-      img.onload = function () {
-        try {
-          var k = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight)), c = document.createElement('canvas');
-          c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
-          c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-          URL.revokeObjectURL(url);
-          res(c.toDataURL('image/jpeg', 0.82).replace(/^data:image\/jpeg;base64,/, ''));
-        } catch (e) { rej(e); }
-      };
-      img.onerror = function () { URL.revokeObjectURL(url); rej(new Error('Image illisible')); };
-      img.src = url;
-    });
-  }
   function erreur(e) { AMX.toast(AMX.erreurTexte(e), 'erreur', 8000); }
 
   /* Où en est une demande : la couleur de sa carte, son libellé, son chronomètre. */
@@ -474,19 +458,12 @@
     });
     suite.catch(function (e) { AMX.toast('Vidéo non envoyée — ' + AMX.erreurTexte(e), 'erreur', 8000); }).then(function () { if (n) AMX.toast(n + ' vidéo' + (n > 1 ? 's' : '') + ' jointe' + (n > 1 ? 's' : '') + ' à la demande', 'ok'); });
   }
-  function envoyerPhotos(vin, fichiers) {
-    /* 9 déc. (SAFAF85452C, Gabriel, BMW) : 3 photos à la fois au lieu d'une après l'autre. */
-    var n = 0, suite = Promise.resolve(), un = function (f) {
-      return reduirePhoto(f).then(function (b64) { return AMX.post({ action: 'uploadPhoto', vin: vin, angle: '', description: 'Évaluation', montant: '', imageBase64: b64, mimeType: 'image/jpeg' }, { delai: 120000 }); })
-        .then(function (r) { if (!r || r.ok === false || r.refuse) throw new Error((r && (r.erreur || r.message)) || 'refusée'); n++; });
-    };
-    for (var i = 0; i < fichiers.length; i += 3) (function (lot, de) {
-      suite = suite.then(function () {
-        AMX.toast('Envoi des photos ' + (de + 1) + ' à ' + (de + lot.length) + ' / ' + fichiers.length + '…', 'info', 1500);
-        return Promise.all(lot.map(un));
-      });
-    })(fichiers.slice(i, i + 3), i);
-    suite.catch(function (e) { AMX.toast('Photo non envoyée — ' + AMX.erreurTexte(e), 'erreur'); }).then(function () { if (n) AMX.toast(n + ' photo' + (n > 1 ? 's' : '') + ' jointe' + (n > 1 ? 's' : '') + ' au NIV', 'ok'); if (AMX.photosOublier) AMX.photosOublier(vin); });
+  function envoyerPhotos(vin, fichiers) {   /* 31 déc. : photos-envoi.js — gardées sur l'appareil, réessayées, reprises */
+    var s = fichiers.length > 1 ? 's' : '';
+    AMX.toast('Envoi de ' + fichiers.length + ' photo' + s + '… gardez la page ouverte un instant.', 'info', 4000);
+    AMX.photosEnvoyer(vin, fichiers, { description: 'Évaluation' }).then(function (b) {
+      AMX.toast(AMX.photosPhrase(b), b.echecs ? 'erreur' : (b.attente ? 'attention' : 'ok'), b.echecs || b.attente ? 9000 : 4000);
+    });
   }
 
   /* ------------------------------ Gestes sur une demande ------------------------------ */
@@ -863,7 +840,7 @@
     return h('div.fe-ligne', [h('span.fe-l', { text: titre }), h('div.fe-puces', codes.map(function (c) { return h('span.puce' + (negatif && negatif(c) ? '.alerte' : ''), { text: libListe(liste, c) }); }))]);
   }
   function fichePhotos(el, x) {
-    var vin = x.vin, liste = [];
+    var vin = x.vin, liste = [], annoncees = 0;
     ((x.crm && x.crm.photos) || []).forEach(function (u) { if (/^https:/.test(String(u))) liste.push({ url: String(u), petit: String(u) }); });
     var montrer = function () {
       AMX.vider(el);
@@ -873,6 +850,7 @@
       var ouvrirGalerie = function (ev) { if (ev) ev.preventDefault(); AMX.galerie(liste.map(function (q) { return { url: q.plein || q.grand || q.url }; }), courant); };
       var lienGrand = h('a.fe-grande-lien', { href: liste[0].url, title: 'Agrandir (zoom)', onclick: ouvrirGalerie }, [grand]);
       el.appendChild(lienGrand);
+      if (annoncees > liste.length) el.appendChild(h('div.fe-sans-photo', { text: liste.length + ' photo' + (liste.length > 1 ? 's' : '') + ' reçue' + (liste.length > 1 ? 's' : '') + ' sur ' + annoncees + ' : demandez les autres au représentant.' }));   /* 31 déc. */
       if (liste.length > 1) el.appendChild(h('div.fe-bande', liste.map(function (ph, i) {
         return h('button.fe-vignette' + (i === 0 ? '.actif' : ''), { type: 'button', 'aria-label': 'Photo ' + (i + 1), onclick: function (e) {
           grand.src = ph.grand || ph.url; lienGrand.href = ph.url; courant = i;
@@ -883,6 +861,7 @@
     montrer();
     if (typeof AMX.photosDe === 'function' && vin) AMX.photosDe(vin).then(function (p) {
       (p || []).forEach(function (q) { var u = typeof q === 'string' ? q : (q && q.url) || ''; if (!u) return; liste.push({ url: u, grand: AMX.vignetteDrive ? AMX.vignetteDrive(u, 1000) : u, plein: AMX.vignetteDrive ? AMX.vignetteDrive(u, 2400) : u, petit: AMX.vignetteDrive ? AMX.vignetteDrive(u, 200) : u }); });
+      annoncees = x.photos || 0;
       if (!liste.length) x = Object.assign({}, x, { photos: 0 });
       montrer();
     }).catch(function () { x = Object.assign({}, x, { photos: 0 }); montrer(); });

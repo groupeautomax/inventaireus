@@ -335,40 +335,9 @@
 
   /* 19 déc. (Maxime : « Oui, remplace-le ») : ajouter des photos à un NIV depuis la fiche, sans passer par l'ancienne page
      scan.html. Réduites à 1600 px, 3 à la fois ; une photo refusée n'arrête pas les autres. → { ok, echecs, erreur } */
-  function reduirePhoto(fichier) {
-    return new Promise(function (res, rej) {
-      var url = URL.createObjectURL(fichier), img = new Image();
-      img.onload = function () {
-        try {
-          var k = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight)), c = document.createElement('canvas');
-          c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
-          c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-          URL.revokeObjectURL(url);
-          res(c.toDataURL('image/jpeg', 0.82).replace(/^data:image\/jpeg;base64,/, ''));
-        } catch (e) { rej(e); }
-      };
-      img.onerror = function () { URL.revokeObjectURL(url); rej(new Error('image illisible')); };
-      img.src = url;
-    });
-  }
-  AMX.ajouterPhotos = function (vin, fichiers, surAvance) {
+  AMX.ajouterPhotos = function (vin, fichiers, surAvance) {   /* 31 déc. : photos-envoi.js, rien ne se perd */
     vin = String(vin || '').trim().toUpperCase();
-    var bilan = { ok: 0, echecs: 0, erreur: '' }, suivant = 0;
-    var un = function () {
-      if (suivant >= fichiers.length) return Promise.resolve();
-      var f = fichiers[suivant++];
-      return reduirePhoto(f).then(function (b64) {
-        return AMX.post({ action: 'uploadPhoto', vin: vin, imageBase64: b64, mimeType: 'image/jpeg' }, { delai: 120000 });
-      }).then(function (r) {
-        if (!r || r.ok === false || r.refuse) throw new Error((r && (r.erreur || r.message)) || 'refusée par le serveur');
-        bilan.ok++;
-      }).catch(function (e) { bilan.echecs++; bilan.erreur = AMX.erreurTexte(e); }).then(function () {
-        if (surAvance) surAvance(bilan.ok + bilan.echecs, fichiers.length);
-        return un();
-      });
-    };
-    return Promise.all([un(), un(), un()]).then(function () {
-      AMX.photosOublier(vin);
+    return AMX.photosEnvoyer(vin, fichiers, { surAvance: surAvance }).then(function (bilan) {
       return vignettesLire().then(function (m) { delete m[vin]; return bilan; });
     });
   };

@@ -478,6 +478,7 @@
     this.refus = ''; this.erreur = '';
     this.enChargement = false;
     this.selection = (ctx && ctx.params && ctx.params.u) ? String(ctx.params.u) : '';   // #/admin?u=courriel
+    this.sujetDemande = String((ctx && ctx.params && ctx.params.sujet) || '');   // #/admin?sujet=marche ouvre une carte directement
     this.brouillons = {};         // courriel (minuscule) → { role, actif, acheteur, note, ecarts, departement… }
     this.onglets = null;          // 3 nov. : exceptions d'onglets par compte (GET ?utilisateursOnglets=1) — { courriel: { 'tuile/onglet': bool } }
     this.ongletsInfo = null;      // { cles, roles } du serveur, ou { erreur }
@@ -568,7 +569,7 @@
     this.elRetour = h('div.admin-retour');
     this.voir = '';
     this.elAgencement = h('div.agencement.sans-rail', [h('div.admin-principal', [this.elTableau, this.elRetour, filtre, this.elListe, this.elNote, this.elRoles, this.elReglagesAvis, this.elJournal, this.elAlertes, this.elEchanges, this.elOpenlane, this.elExport, this.elDemandes, this.elEvalRegl, this.elCf, this.elCfxResume, this.elCfxAna, this.elCfx2, this.elTrx, this.elRevue, this.elIa, this.elVid, this.elParametres]), this.elPanneau]);
-    this.montrer(this.selection ? 'comptes' : '');
+    this.montrer(this.selection ? 'comptes' : this.sujetDemande);
 
     this.elPage = h('div.page.etroite.admin-page', [entete, this.elVide, this.elAgencement]);
     this.conteneur.appendChild(this.elPage);
@@ -588,12 +589,14 @@
     this.elCle = h('input#adm-cle-marketcheck', { type: 'password', autocomplete: 'off', spellcheck: 'false', placeholder: 'Collez la clé API MarketCheck ici' });
     this.elCle.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); self.enregistrerCle(); } });
     this.btnCle = h('button.btn.primaire#adm-cle-enregistrer', { type: 'button', html: I.ok + '<span>Enregistrer la clé</span>', onclick: function () { self.enregistrerCle(); } });
+    this.btnCleCopier = h('button.btn.cache#adm-cle-copier', { type: 'button', text: 'Copier la clé vers le petit script', onclick: function () { self.copierCle(); } });   // 31 déc. : analyse plus rapide
     this.btnCleRetirer = h('button.btn.danger.petit#adm-cle-retirer', { type: 'button', text: 'Retirer la clé', onclick: function () { self.retirerCle(); } });
     var voir = h('button.btn.petit.fantome', { type: 'button', text: 'Afficher', onclick: function () { var p = self.elCle.type === 'password'; self.elCle.type = p ? 'text' : 'password'; voir.textContent = p ? 'Masquer' : 'Afficher'; } });
     var corps = [
       h('p.doux.petit', { style: { margin: 0 }, text: 'L\'analyse de marché de la fiche d\'évaluation (Inventaire › Évaluations) interroge MarketCheck : annonces actives et ventes récentes au Canada et aux États-Unis. La clé est gardée sur le serveur, jamais renvoyée au navigateur ni enregistrée dans l\'app.' }),
       h('div.ligne-cle', [h('div.champ', [h('label', { 'for': 'adm-cle-marketcheck', text: 'Clé API MarketCheck' }), this.elCle]), voir, this.btnCle, this.btnCleRetirer]),
       h('div', [h('span.etiquette', { text: 'État : ' }), this.elEtatCle]),
+      h('div', [this.btnCleCopier]),
       h('details', [h('summary.doux.petit', { style: { cursor: 'pointer' }, text: 'Obtenir ou renouveler une clé (plan gratuit : 500 appels par mois)' }), h('ol', [
         h('li', 'Créez un compte sur marketcheck.com (connexion Google avec le courriel du travail), plan Free.'),
         h('li', 'Dans le tableau de bord, créez une application (« ScanAutomax ») : la clé API s\'affiche.'),
@@ -1072,6 +1075,7 @@
       if (self.detruit) return;
       if (!d || d.refuse || !d.ok || !d.parametres) { self.rendreEtatCle(null); self.rendreEtatSms(null); return; }
       self.rendreEtatCle(d.parametres.MARKETCHECK_KEY || { present: false });
+      self.btnCleCopier.classList.toggle('cache', !d.peutCopierCle);
       self.rendreEtatSms(d.parametres);
     }).catch(function () { if (!self.detruit) { self.rendreEtatCle(null); self.rendreEtatSms(null); } });
   };
@@ -1086,6 +1090,16 @@
       AMX.toast('Clé MarketCheck enregistrée sur le serveur.', 'ok');
     }).catch(function (e) { AMX.toast('Clé non enregistrée — ' + AMX.erreurTexte(e), 'erreur'); })
       .then(function () { self.btnCle.classList.remove('occupe'); });
+  };
+  VueAdmin.prototype.copierCle = function () {
+    var b = this.btnCleCopier; if (b.disabled) return;
+    b.disabled = true; b.classList.add('occupe');
+    AMX.post({ action: 'copierCleMarche' }).then(function (d) {
+      AMX.verifier(d, 'La clé n\'a pas été copiée');
+      b.textContent = 'Clé copiée';
+      AMX.toast('Clé copiée vers le petit script (…' + (d.fin || '') + ').', 'ok');
+    }).catch(function (e) { b.disabled = false; AMX.toast('Clé non copiée — ' + AMX.erreurTexte(e), 'erreur'); })
+      .then(function () { b.classList.remove('occupe'); });
   };
   VueAdmin.prototype.retirerCle = function () {
     var self = this;

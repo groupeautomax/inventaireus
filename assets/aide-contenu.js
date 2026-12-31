@@ -873,6 +873,7 @@
     ],
 
     nouveautes: [
+      { date: '31 décembre 2026', titre: 'Admin : copier la clé MarketCheck en un clic', texte: 'Dans Admin › Données du marché, le propriétaire peut copier la clé vers le petit script, pour préparer une analyse de marché plus rapide. La clé ne s\'affiche jamais.' },
       { date: '31 décembre 2026', titre: 'Évaluation : la valeur du marché reste sur la même version', texte: 'Quand la recherche est élargie à tout le modèle, « Même version seulement » se coche toute seule s\'il reste au moins 3 annonces de votre version. Vous pouvez la décocher : votre choix reste.' },
       { date: '31 décembre 2026', titre: 'Livre des ventes : votre choix Détail ou Flotte est retenu', texte: 'Dans l\'onglet Neuf, le livre se rouvre sur votre dernier choix (Tous, Détail ou Flotte), pour chaque concession, sur le même appareil.' },
       { date: '29 décembre 2026', titre: 'Einstein Desking : un échange réévalué prend son nouveau montant', texte: 'Quand un échange est évalué une deuxième fois, le montant confirmé le plus récent entre dans la transaction, au lieu de l\'ancien.' },

@@ -29,6 +29,10 @@
   function estFlotte(v) { return !!v && v.type === 'neuf' && String(v.categorie || '') === 'fleet'; }
   function nomFlotte(cie, plusieurs) { return cie === 'BMW' ? 'Fleet / Employé' : (plusieurs ? 'Flottes' : 'Flotte'); }
   function choixFlotte(x) { return x === 'flotte' || x === 'detail' ? x : ''; }
+  /* 30 déc. (S55AF5FBDB5 : « section flotte… premier coup d'oeil pour notre MTD ») : le choix
+     Tous · Détail · Flotte est retenu sur l'appareil, par concession — on rouvre le livre sur « Détail » si c'est le dernier choix. */
+  function flotteMemo(cie) { return choixFlotte(AMX.memo.lire('ventes_flotte_' + (cie || 'tous'), '')); }
+  function flotteRetenir(cie, x) { AMX.memo.ecrire('ventes_flotte_' + (cie || 'tous'), choixFlotte(x)); }
   /* 9 nov. (Maxime : « le livre STM a maintenant un onglet USA ; le mettre sous l'onglet Wholesale — wholesale US et wholesale
      Canada pour distinguer les deux ; même chose pour Hawks ») : sous-onglets du Wholesale (filtres.marche, gardé sur l'appareil). */
   var MARCHES_WHOLESALE = [['CA', 'Wholesale Canada'], ['US', 'Wholesale É.-U.'], ['', 'Les deux']];
@@ -668,7 +672,7 @@
     this.filtres = { etat: this.params.etat || '', type: typeOnglet(this.params.type) || typeOnglet(AMX.memo.lire('ventes_onglet', '')) || 'neuf', drapeau: '', recherche: '', age: 'recentes', achat: '', cpo: '', flotte: '', marche: (function (m) { return m === 'US' || m === '' ? m : 'CA'; })(self.params.marche !== undefined ? String(self.params.marche).toUpperCase() : AMX.memo.lire('ventes_marche', 'CA')) };
     if (this.filtres.type === 'usage' && FILTRES_CPO.some(function (g) { return g[0] && g[0] === self.params.cpo; })) this.filtres.cpo = self.params.cpo;   /* 6 nov. : filtre CPO (Occasion) */
     if (this.filtres.type === 'wholesale' && (this.params.achat === 'achat' || this.params.achat === 'echange')) this.filtres.achat = this.params.achat;   /* 3 nov. : Type d'achat (Wholesale) */
-    if (this.filtres.type === 'neuf') this.filtres.flotte = choixFlotte(this.params.flotte);   /* 19 nov. : Détail ou flotte (Neuf) */
+    if (this.filtres.type === 'neuf') this.filtres.flotte = this.params.flotte !== undefined ? choixFlotte(this.params.flotte) : flotteMemo(this.compagnie);   /* 19 nov. : Détail ou flotte (Neuf) ; 30 déc. : dernier choix retenu */
     this.filtresEx = { genre: '', type: '', recherche: '' };   /* 2 nov. : vue « Exclues » */
     this.filtresRef = { genre: '', type: '', recherche: '' };   /* 3 nov. : vue « Refusées » */
     this.construire();
@@ -901,7 +905,7 @@
     if (t !== 'neuf' && (this.filtres.drapeau === 'rdr' || this.filtres.drapeau === 'sansRdr')) this.filtres.drapeau = '';
     if (this.filtres.drapeau === 'vendues' || this.filtres.drapeau === 'livrees' || this.filtres.drapeau === 'annulVendues' || this.filtres.drapeau === 'aComptabiliser') this.filtres.drapeau = '';   /* 19 nov. : ces cases sont propres à l'onglet qu'on quitte */
     if (t !== 'wholesale') this.filtres.achat = '';
-    if (t !== 'neuf') this.filtres.flotte = '';
+    if (t !== 'neuf') this.filtres.flotte = ''; else this.filtres.flotte = flotteMemo(this.compagnie);   /* 30 déc. : retour à Neuf = dernier choix */
     if (t !== 'usage') this.filtres.cpo = '';
     if (this.vue === 'recap') { this.rendreTypes(); this.chargerRecap(false); return; }
     this.rendre();
@@ -1247,7 +1251,7 @@
     var self = this, f = this.filtres, cie = this.compagnie || '';
     var boutons = FLOTTES_NEUF.map(function (g) {
       var actif = (f.flotte || '') === g[0], b = h(ui2 ? 'b' : 'span.n', { text: '0' }), lib = g[0] === 'flotte' ? nomFlotte(cie) : g[1]; self.nbFlotte[g[0]] = b;
-      return h((ui2 ? 'button.inv2-pastille' : 'button') + (actif ? '.actif' : ''), { type: 'button', 'data-flotte': g[0] || 'tous', 'aria-pressed': actif ? 'true' : 'false', title: g[0] === 'detail' ? 'Tout ce qui n\'est pas une flotte : stock, locate, commande, démo, courtoisie' : (g[0] === 'flotte' ? 'Ventes de catégorie « ' + (cie === 'BMW' ? 'Fleet/Employé' : 'Flotte') + ' » au livre' : ''), onclick: function () { self.filtres.flotte = g[0]; self.rendre(); } }, ui2 ? [h('span', { text: lib }), b] : [lib + ' ', b]);
+      return h((ui2 ? 'button.inv2-pastille' : 'button') + (actif ? '.actif' : ''), { type: 'button', 'data-flotte': g[0] || 'tous', 'aria-pressed': actif ? 'true' : 'false', title: g[0] === 'detail' ? 'Tout ce qui n\'est pas une flotte : stock, locate, commande, démo, courtoisie' : (g[0] === 'flotte' ? 'Ventes de catégorie « ' + (cie === 'BMW' ? 'Fleet/Employé' : 'Flotte') + ' » au livre' : ''), onclick: function () { self.filtres.flotte = g[0]; flotteRetenir(self.compagnie, g[0]); self.rendre(); } }, ui2 ? [h('span', { text: lib }), b] : [lib + ' ', b]);
     });
     var titre = 'Détail ou flotte';
     if (!ui2) return h('div.segment#ventes-flottes-choix', { role: 'group', 'aria-label': titre }, boutons);
@@ -2313,7 +2317,7 @@
       var boutonsR = FLOTTES_NEUF.map(function (g) {
         var actif = (r.flotte || '') === g[0], lib = g[0] === 'flotte' ? nomFlotte(cieR) : g[1], nb = g[0] === 'flotte' ? String(r.nFlottes || 0) : '';
         return h((ui2r ? 'button.inv2-pastille' : 'button') + (actif ? '.actif' : ''), { type: 'button', 'data-flotte': g[0] || 'tous', 'aria-pressed': actif ? 'true' : 'false', title: g[0] === 'detail' ? 'Tout ce qui n\'est pas une flotte' : (g[0] === 'flotte' ? 'Ventes de catégorie « ' + (cieR === 'BMW' ? 'Fleet/Employé' : 'Flotte') + ' » au livre, cette année' : 'Détail et flottes ensemble'),
-          onclick: function () { if ((self.filtres.flotte || '') === g[0]) return; self.filtres.flotte = g[0]; self.chargerRecap(); } },
+          onclick: function () { if ((self.filtres.flotte || '') === g[0]) return; self.filtres.flotte = g[0]; flotteRetenir(self.compagnie, g[0]); self.chargerRecap(); } },
           ui2r ? [h('span', { text: lib })].concat(nb ? [h('b', { text: nb })] : []) : [lib + (nb ? ' ' : '')].concat(nb ? [h('span.n', { text: nb })] : []));
       });
       el.appendChild(ui2r ? h('div.ventes-achats#ventes-recap-flottes', { role: 'group', 'aria-label': 'Détail ou flotte' }, [h('span.tit', { text: 'Détail ou flotte' })].concat(boutonsR))

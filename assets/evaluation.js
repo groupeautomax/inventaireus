@@ -3038,6 +3038,14 @@
       this.elMarche.appendChild(h('div.chargement', [h('span', { html: I.rafraichir }), 'Recherche des annonces ' + (pays === 'us' ? 'américaines' : 'canadiennes') + ' et des ventes récentes…']));
       return;
     }
+    /* 31 déc. (S75F62486C0 : Santa Fe comparé à des versions plus luxueuses) : quand la recherche a été élargie
+       à tout le modèle, « Même version seulement » se coche d'office s'il reste au moins 3 annonces de la version — sauf si
+       l'utilisateur a déjà choisi lui-même. Moins de 3 : on garde tout le modèle, comme avant. */
+    if (a && a.versionElargie && !this.memeVersionManuelle && !this.filtres.memeVersion) {
+      var vAuto = this.elVersion.value.trim().toLowerCase();
+      var nAuto = vAuto ? ((a.actifs && a.actifs.annonces) || []).filter(function (x) { return String(x.version || '').toLowerCase().indexOf(vAuto) >= 0; }).length : 0;
+      if (nAuto >= 3) { this.filtres.memeVersion = true; this.memeVersionAuto = true; }
+    }
     if (!a) {
       var prets = this.parametresPrets();
       var attente = h('div.eval-attente', [
@@ -3084,7 +3092,7 @@
         mini('Prix moyen', fmt(act.prix && act.prix.moyenne), act.prix ? fmt(act.prix.min) + ' – ' + fmt(act.prix.max) : ''),
         mini('Jours affichés', fmtJ(act.jours && act.jours.moyenne), act.jours ? fmtJ(act.jours.min) + ' – ' + fmtJ(act.jours.max) : '')
       ]),
-      a.versionElargie ? h('p.eval-note', { text: 'Trop peu d\'annonces pour la version « ' + (a.version || this.elVersion.value) + ' » : la recherche a été élargie à tout le modèle.' }) : null,
+      a.versionElargie ? h('p.eval-note', { text: 'Trop peu d\'annonces pour la version « ' + (a.version || this.elVersion.value) + ' » : la recherche a été élargie à tout le modèle.' + (this.memeVersionAuto && this.filtres.memeVersion ? ' « Même version seulement » est cochée pour écarter les autres versions ; « + 1 an » ajoute des annonces.' : ' Cochez « Même version seulement » plus bas pour écarter les autres versions, ou « + 1 an » pour en ajouter.') }) : null,
       this.boutonAnnees(a, pays, act.n || 0)
     ]);
     var statVen = h('div.eval-stat', [
@@ -3101,7 +3109,7 @@
     // Filtres + table des comparables
     var liste = this.annoncesRetenues(a);
     var caseVersion = h('input', { type: 'checkbox', checked: this.filtres.memeVersion ? true : undefined, disabled: this.elVersion.value.trim() ? undefined : true });
-    caseVersion.addEventListener('change', function () { self.filtres.memeVersion = caseVersion.checked; self.rendreMarche(); });
+    caseVersion.addEventListener('change', function () { self.filtres.memeVersion = caseVersion.checked; self.memeVersionManuelle = true; self.memeVersionAuto = false; self.rendreMarche(); });
     var caseKm = h('input', { type: 'checkbox', checked: this.filtres.kmProche ? true : undefined, disabled: nombre(this.elKm.value) === null ? true : undefined });
     caseKm.addEventListener('change', function () { self.filtres.kmProche = caseKm.checked; self.rendreMarche(); });
     /* 24 nov. (Analyse IA) : ventes récentes, sans < 1 000 km, sans les 3 extrêmes */
@@ -4206,6 +4214,7 @@
     this.elStyle.value = ''; this.styleManuel = false;
     this.elCarburant.value = ''; this.elMotricite.value = ''; this.elCabine.value = ''; this.vehManuel = {}; this.filtresManuels = {};
     this.filtres.traction = ''; this.tractionVehicule = ''; this.tractionManuelle = false;   /* 21 déc. : le filtre du véhicule d'avant ne reste pas */
+    this.filtres.memeVersion = false; this.memeVersionManuelle = false; this.memeVersionAuto = false;   /* 31 déc. (S75F62486C0) */
     this.elMoteur.value = ''; this.filtres.moteur = ''; this.modeleMarcheChoisi = '';
     this.filtres.carburant = ''; this.filtres.cabine = ''; this.majCabine();
     this.poserReconDetail(null); this.elPrixType.value = ''; this.elPrixNote.value = '';

@@ -873,6 +873,8 @@
     ],
 
     nouveautes: [
+      { date: '31 décembre 2026', titre: 'Évaluation : la valeur du marché reste sur la même version', texte: 'Quand la recherche est élargie à tout le modèle, « Même version seulement » se coche toute seule s\'il reste au moins 3 annonces de votre version. Vous pouvez la décocher : votre choix reste.' },
+      { date: '31 décembre 2026', titre: 'Livre des ventes : votre choix Détail ou Flotte est retenu', texte: 'Dans l\'onglet Neuf, le livre se rouvre sur votre dernier choix (Tous, Détail ou Flotte), pour chaque concession, sur le même appareil.' },
       { date: '29 décembre 2026', titre: 'Einstein Desking : un échange réévalué prend son nouveau montant', texte: 'Quand un échange est évalué une deuxième fois, le montant confirmé le plus récent entre dans la transaction, au lieu de l\'ancien.' },
       { date: '28 décembre 2026', titre: 'Einstein Desking : bâtir n\'importe quel modèle GM 2027', texte: '« Bâtir une unité neuve » offre maintenant tous les Chevrolet, GMC, Buick et Cadillac 2027 qui ont un barème de prix, avec les versions, les couleurs, les intérieurs et les options au PDSF officiel. Une option qui ne va pas avec un choix est enlevée, une option obligatoire est ajoutée, et le nouveau prix est montré avant d\'accepter. Si GM ne publie pas un prix, une case demande de l\'inscrire. Pour un autre modèle : « Autre modèle : remplir à la main ».' },
       { date: '28 décembre 2026', titre: 'Einstein Desking : l\'écran en étapes est de retour', texte: 'La transaction reprend les six étapes numérotées en haut, le calcul ouvert à gauche et le paiement à droite. « Conseils d\'Einstein » et « Comparer durées et comptants » s\'ouvrent sous le paiement.' },
